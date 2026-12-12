@@ -67,6 +67,45 @@ struct WorkspaceTests {
         #expect(!workspace.enabled(.open))
     }
 
+    @Test func arrowsFollowTheActiveSurface() throws {
+        let workspace = Workspace()
+        let down = try event("\u{f701}", code: 125, flags: .function)
+        let upArrow = try event("\u{f700}", code: 126, flags: .function)
+        #expect(workspace.handleKey(down, editing: false))
+        #expect(workspace.inbox.selectedIndex == 1)
+        workspace.run(.open)
+        #expect(!workspace.handleKey(down, editing: false))
+        #expect(!workspace.handleKey(upArrow, editing: false))
+        workspace.togglePalette()
+        #expect(workspace.handleKey(down, editing: true))
+        #expect(workspace.highlight == 1)
+        #expect(workspace.handleKey(upArrow, editing: true))
+        #expect(workspace.highlight == 0)
+        #expect(workspace.inbox.selectedIndex == 1)
+    }
+
+    @Test func paletteRestoresThePreviousResponderOnlyInTheSameMode() {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 450), styleMask: .borderless,
+            backing: .buffered, defer: false)
+        let monitor = WindowKeys.KeyMonitor(workspace: Workspace())
+        let reader = NSTextView()
+        let search = NSTextView()
+        window.contentView = monitor
+        monitor.addSubview(reader)
+        monitor.addSubview(search)
+        window.makeFirstResponder(reader)
+        monitor.updatePaletteFocus(visible: true, reading: false)
+        window.makeFirstResponder(search)
+        monitor.updatePaletteFocus(visible: false, reading: false)
+        #expect(window.firstResponder === reader)
+        monitor.updatePaletteFocus(visible: true, reading: false)
+        window.makeFirstResponder(search)
+        monitor.updatePaletteFocus(visible: false, reading: true)
+        #expect(window.firstResponder !== reader)
+    }
+
     @Test func typingAndNavigatingAreSeparate() throws {
         let workspace = Workspace()
         let next = try event("j", code: 38)

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct ThreadReader: View {
     let thread: MailThread
+    let reading: Bool
+    @FocusState private var focused: Bool
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -14,6 +16,7 @@ struct ThreadReader: View {
                         MessageHeader(message: thread.latest, expanded: true)
                     }
                     HTMLMessage(markup: markup)
+                        .focused($focused)
                 }
             } else {
                 ScrollView {
@@ -25,11 +28,12 @@ struct ThreadReader: View {
                     }
                     .padding(.bottom, theme.readerInset)
                 }
+                .focused($focused)
             }
         }
-        .id(thread.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(.background)
+        .onChange(of: reading, initial: true) { _, reading in focused = reading }
     }
 
     private var subject: some View {

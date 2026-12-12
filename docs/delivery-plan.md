@@ -52,7 +52,9 @@ before connecting it to delivery.
 Prove sync and rendering against fixtures and an isolated mailbox first. Add the headless
 CLI, local SQLite storage, account and mailbox identity, threading, search, alias filters
 and incremental sync. Test malformed MIME, duplicate Gmail labels, reconnects and restart.
-Block remote content by default. Keep personal data out of diagnostics.
+Block remote content by default. Keep personal data out of diagnostics. Before enabling live
+HTML mail, make form controls and editable regions inert and test that they cannot capture input
+or turn typing into mail commands.
 
 With explicit authorization for each live account, try a bounded read-only sync. Verify
 that previewing unread mail leaves it unread on the provider. Reopen the app offline

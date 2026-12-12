@@ -9,11 +9,29 @@ struct WindowKeys: NSViewRepresentable {
 
     func updateNSView(_ view: KeyMonitor, context _: Context) {
         view.workspace = workspace
+        view.updatePaletteFocus(visible: workspace.palette, reading: workspace.reading)
     }
 
     final class KeyMonitor: NSView {
         var workspace: Workspace
         private var monitor: Any?
+        private weak var previousFocus: NSView?
+        private var showingPalette = false
+        private var wasReading = false
+
+        func updatePaletteFocus(visible: Bool, reading: Bool) {
+            guard showingPalette != visible, let window else { return }
+            showingPalette = visible
+            if visible {
+                wasReading = reading
+                previousFocus = window.firstResponder as? NSView
+            } else {
+                if wasReading == reading, let previousFocus, previousFocus.window === window {
+                    window.makeFirstResponder(previousFocus)
+                }
+                previousFocus = nil
+            }
+        }
 
         init(workspace: Workspace) {
             self.workspace = workspace
@@ -37,9 +55,6 @@ struct WindowKeys: NSViewRepresentable {
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
                 let handled = workspace.handleKey(event, editing: editor?.isEditable == true)
-                if handled && !workspace.palette && editor?.isFieldEditor == true {
-                    window.makeFirstResponder(nil)
-                }
                 return handled ? nil : event
             }
         }

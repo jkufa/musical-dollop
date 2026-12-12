@@ -51,6 +51,7 @@ struct MailWindow: View {
                     )
                     .clipped()
                     .accessibilityHidden(workspace.reading)
+                    .disabled(workspace.reading)
                     .layoutPriority(1)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
@@ -197,7 +198,8 @@ private struct ReaderPane: View {
             .background(.background)
             Divider()
             if let thread = workspace.inbox.selected {
-                ThreadReader(thread: thread)
+                ThreadReader(thread: thread, reading: workspace.reading)
+                    .id(thread.id)
             } else {
                 ContentUnavailableView("No messages", systemImage: "tray")
             }

@@ -17,7 +17,7 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens a locally si
 | Key | Action |
 | --- | --- |
 | J / K | Next or previous thread, including while reading |
-| ↓ / ↑ | Move through the list or palette |
+| ↓ / ↑ | Move through the list or palette, or scroll while reading full-width |
 | Return / double-click | Open a thread across the window |
 | Escape | Close the palette or return to the list |
 | ⌘K | Find a command, then run it with Return |
@@ -26,6 +26,7 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens a locally si
 | ⌘⇧L | Switch between the curated inbox and 10,000 generated threads |
 
 Unread, Conversations and Newsletters are fixed sample views. Reading leaves the fixtures unchanged.
+Closing the palette returns focus to the previous view when it’s still available.
 The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
 
 ## Product direction

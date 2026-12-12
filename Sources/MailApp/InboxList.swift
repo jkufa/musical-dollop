@@ -8,6 +8,7 @@ struct InboxList: NSViewRepresentable {
     let onSelect: (Int) -> Void
     let onOpen: () -> Void
     @Environment(\.mailTheme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -51,6 +52,7 @@ struct InboxList: NSViewRepresentable {
         func apply(_ next: InboxList, theme: MailTheme) {
             applying = true
             defer { applying = false }
+            table.isEnabled = next.isEnabled
 
             let changedInbox = list?.threads != next.threads
             let changedStyle = self.theme != theme
