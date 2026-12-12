@@ -42,6 +42,11 @@ struct DelightApp: App {
             CommandGroup(after: .toolbar) {
                 Button("Commands…") { workspace.togglePalette() }
                     .keyboardShortcut("k")
+                menuItem(.jump, key: "j", modifiers: .command)
+                menuItem(.nextSection, key: .tab, modifiers: .control)
+                menuItem(.previousSection, key: .tab, modifiers: [.control, .shift])
+                Divider()
+                menuItem(.zen, key: "z", modifiers: [.command, .option])
                 menuItem(.sidebar, key: "s", modifiers: [.command, .option])
                 menuItem(.density, key: "d", modifiers: [.command, .shift])
                 Divider()
@@ -62,7 +67,7 @@ struct MailWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if workspace.sidebar && !workspace.reading {
+            if workspace.sidebar && !workspace.zen {
                 Sidebar(workspace: workspace)
                     .frame(width: 188)
                 Divider()
@@ -70,12 +75,12 @@ struct MailWindow: View {
             HSplitView {
                 ConversationList(workspace: workspace)
                     .frame(
-                        minWidth: workspace.reading ? 0 : 285,
-                        idealWidth: workspace.reading ? 0 : 350, maxWidth: workspace.reading ? 0 : 390
+                        minWidth: workspace.zen ? 0 : 285,
+                        idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
                     )
                     .clipped()
-                    .accessibilityHidden(workspace.reading)
-                    .disabled(workspace.reading)
+                    .accessibilityHidden(workspace.zen)
+                    .disabled(workspace.zen)
                     .layoutPriority(1)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
@@ -122,7 +127,7 @@ private struct Sidebar: View {
             .menuStyle(.borderlessButton)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            ForEach(Mailbox.allCases.filter { workspace.space.destinations.contains($0.folder) }) { folder in
+            ForEach(workspace.space.sections) { folder in
                 let selected = workspace.mailbox == folder
                 Button {
                     workspace.choose(folder)
@@ -191,9 +196,17 @@ private struct ConversationList: View {
                 if !workspace.sidebar {
                     ToolButton(.sidebar, workspace: workspace)
                 }
-                Text(workspace.mailbox.rawValue)
-                    .font(.headline)
-                    .lineLimit(1)
+                Button {
+                    workspace.run(.jump)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(workspace.mailbox.rawValue).font(.headline).lineLimit(1)
+                        Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("Jump to section (⌘J)")
                 Text(workspace.inbox.threads.count, format: .number)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
@@ -210,7 +223,6 @@ private struct ConversationList: View {
                 threads: workspace.inbox.threads,
                 selectedIndex: workspace.inbox.selectedIndex,
                 onSelect: workspace.select,
-                onOpen: { workspace.run(.open) },
                 space: workspace.space
             )
         }
@@ -224,30 +236,36 @@ private struct ReaderPane: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                ToolButton(
-                    .open, workspace: workspace,
-                    symbol: workspace.reading ? "arrow.left" : "arrow.up.left.and.arrow.down.right")
-                Spacer()
-                if workspace.reading { ToolButton(.compose, workspace: workspace) }
-                ToolButton(.reply, workspace: workspace)
-                ToolButton(.replyAll, workspace: workspace)
-                Divider().frame(height: 15).padding(.horizontal, 4)
-                ToolButton(.archive, workspace: workspace)
-                ToolButton(.move, workspace: workspace)
-                Divider().frame(height: 15).padding(.horizontal, 4)
-                Button {
-                    workspace.togglePalette()
-                } label: {
-                    Label("Commands", systemImage: "command").labelStyle(.iconOnly)
-                        .frame(width: 23, height: 24)
+                if workspace.zen {
+                    Button("Exit Zen Mode", systemImage: "viewfinder") { workspace.run(.zen) }
+                        .buttonStyle(.borderless)
+                        .help("Exit Zen Mode (⌥⌘Z)")
+                    Spacer()
+                    ToolButton(.reply, workspace: workspace)
+                    ToolButton(.replyAll, workspace: workspace)
+                } else {
+                    ToolButton(.zen, workspace: workspace)
+                    Spacer()
+                    ToolButton(.reply, workspace: workspace)
+                    ToolButton(.replyAll, workspace: workspace)
+                    Divider().frame(height: 15).padding(.horizontal, 4)
+                    ToolButton(.settle, workspace: workspace)
+                    ToolButton(.move, workspace: workspace)
+                    Divider().frame(height: 15).padding(.horizontal, 4)
+                    Button {
+                        workspace.togglePalette()
+                    } label: {
+                        Label("Commands", systemImage: "command").labelStyle(.iconOnly)
+                            .frame(width: 23, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Commands (⌘K)")
+                    Divider().frame(height: 15).padding(.horizontal, 6)
+                    ToolButton(.previous, workspace: workspace)
+                    ToolButton(.next, workspace: workspace)
                 }
-                .buttonStyle(.borderless)
-                .help("Commands (⌘K)")
-                Divider().frame(height: 15).padding(.horizontal, 6)
-                ToolButton(.previous, workspace: workspace)
-                ToolButton(.next, workspace: workspace)
             }
-            .padding(.leading, workspace.reading ? 84 : 14)
+            .padding(.leading, workspace.zen ? 84 : 14)
             .padding(.trailing, 16)
             .frame(height: theme.toolbarHeight)
             .background(.background)
@@ -260,7 +278,9 @@ private struct ReaderPane: View {
                     Text(notice).lineLimit(2)
                     Spacer()
                     if workspace.session.showUndo {
-                        Button("Undo") { workspace.run(.undo) }
+                        Button(workspace.session.mail.lastDestination == .settled ? "Undo settle" : "Undo") {
+                            workspace.run(.undo)
+                        }
                     }
                     Button("Dismiss", systemImage: "xmark") { workspace.clearNotice() }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -279,7 +299,7 @@ private struct ReaderPane: View {
             if !workspace.composingNew {
                 if let thread = workspace.inbox.selected {
                     ThreadReader(
-                        thread: thread, reading: workspace.reading && workspace.editor == nil,
+                        thread: thread, reading: workspace.zen && workspace.editor == nil,
                         replying: workspace.editor != nil
                     )
                     .id(thread.id)

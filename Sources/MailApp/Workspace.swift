@@ -4,7 +4,7 @@ import MailCore
 @Observable
 final class SpaceSession {
     var mail: AccountMail
-    var reading = false
+    var zen = false
     var editor: DraftEditor?
     var notice: String?
     var showUndo = false
@@ -24,7 +24,7 @@ final class Workspace {
     var inbox: Inbox { session.mail.inbox }
     var mailbox: Mailbox { session.mail.mailbox }
     var largeSample: Bool { session.mail.largeSample }
-    var reading: Bool { session.reading }
+    var zen: Bool { session.zen }
     var editor: DraftEditor? { session.editor }
     var drafts: [DraftEditor] { library.editors.filter { $0.draft.space == space } }
     var reply: DraftEditor? {
@@ -51,7 +51,7 @@ final class Workspace {
 
     func choose(_ folder: Mailbox) {
         session.editor = nil
-        session.reading = false
+        session.zen = false
         session.mail.choose(folder)
         clearNotice()
     }
@@ -70,9 +70,9 @@ final class Workspace {
 
     func title(for command: MailCommand) -> String {
         switch command {
-        case .open: reading ? "Back to list" : "Open thread"
+        case .zen: zen ? "Exit Zen Mode" : "Enter Zen Mode"
         case .density: density == .comfortable ? "Use compact rows" : "Use comfortable rows"
-        case .sidebar: sidebar ? "Hide sidebar" : "Show sidebar"
+        case .sidebar: sidebar && !zen ? "Hide sidebar" : "Show sidebar"
         case .samples: largeSample ? "Restore sample inbox" : "Load 10,000 threads"
         case .space(let target): "Switch to " + target.rawValue
         case .reply: reply == nil ? "Reply" : "Resume reply"
@@ -84,11 +84,13 @@ final class Workspace {
 
     func enabled(_ command: MailCommand) -> Bool {
         switch command {
-        case .open: inbox.selected != nil && !composingNew
+        case .zen: zen || inbox.selected != nil || editor != nil
         case .previous: !composingNew && (inbox.selectedIndex ?? 0) > 0
         case .next: !composingNew && (inbox.selectedIndex ?? 0) < inbox.threads.count - 1
-        case .sidebar, .density: !reading
-        case .samples: !reading && space == .work && editor == nil
+        case .density: !zen
+        case .section(let folder): space.sections.contains(folder)
+        case .drafts: !drafts.isEmpty
+        case .samples: !zen && space == .work && editor == nil
         case .space(let target): target != space
         default: messageEnabled(command)
         }
@@ -98,7 +100,7 @@ final class Workspace {
         switch command {
         case .reply: inbox.selected != nil && !composingNew && editor == nil
         case .replyAll: enabled(.reply) && reply == nil && inbox.selected?.latest.copies.isEmpty == false
-        case .archive: enabled(.move) && mailbox != .archive
+        case .settle: enabled(.move) && mailbox.folder == .inbox
         case .undo: session.mail.lastDestination != nil && editor == nil
         case .move: inbox.selected != nil && editor == nil
         case .file(let folder): enabled(.move) && space.destinations.contains(folder) && folder != mailbox.folder
@@ -111,19 +113,21 @@ final class Workspace {
 
     func run(_ command: MailCommand) {
         guard enabled(command) else { return }
-        if command == .move || command == .schedule {
+        if [.move, .schedule, .jump, .drafts].contains(command) {
             showPalette(step: command)
             return
         }
         if palette { togglePalette() }
         switch command {
-        case .open: session.reading.toggle()
+        case .zen: session.zen.toggle()
         case .next, .previous:
             session.editor = nil
             clearNotice()
             session.mail.move(by: command == .next ? 1 : -1)
         case .density: density = density == .compact ? .comfortable : .compact
-        case .sidebar: sidebar.toggle()
+        case .sidebar:
+            sidebar = zen || !sidebar
+            session.zen = false
         case .samples: session.mail.toggleSample()
         case .space(let target): space = target
         default: performMessageAction(command)
@@ -132,7 +136,13 @@ final class Workspace {
 
     private func performMessageAction(_ command: MailCommand) {
         switch command {
-        case .archive: file(.archive)
+        case .section(let folder): choose(folder)
+        case .nextSection, .previousSection:
+            let sections = space.sections
+            guard let index = sections.firstIndex(of: mailbox) else { return }
+            let offset = command == .nextSection ? 1 : -1
+            choose(sections[(index + offset + sections.count) % sections.count])
+        case .settle: file(.settled)
         case .file(let folder): file(folder)
         case .undo:
             session.mail.undo()
@@ -143,8 +153,8 @@ final class Workspace {
 
     private func file(_ folder: Mailbox) {
         session.mail.file(in: folder)
-        if inbox.selected == nil { session.reading = false }
-        session.notice = folder == .archive ? "Archived" : "Moved to " + folder.rawValue
+        if inbox.selected == nil { session.zen = false }
+        session.notice = folder == .settled ? "Settled" : "Moved to " + folder.rawValue
         session.showUndo = true
     }
 
@@ -173,9 +183,19 @@ final class Workspace {
         }
     }
 
+    var settlesOnSend: Bool {
+        guard let draft = editor?.draft, let thread = draft.threadID else { return false }
+        return draft.space == space && mailbox.folder == .inbox && thread == inbox.selected?.id
+    }
+
     func send() {
         guard editor?.draft.ready == true else { return }
+        let settle = settlesOnSend
         finishDraft("Sent · Simulation")
+        if settle {
+            file(.settled)
+            session.notice = "Replied and settled · Simulation"
+        }
     }
 
     func finishDraft(_ message: String?) {
@@ -197,13 +217,17 @@ final class Workspace {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let options: [MailCommand]
         switch step {
+        case .jump:
+            options = space.sections.map(MailCommand.section) + [.drafts]
+        case .drafts: options = drafts.map { .resume($0.id) }
         case .move: options = space.destinations.map(MailCommand.file)
         case .schedule: options = [.later, .tomorrow, .failure]
         default:
             options =
                 [
-                    .open, .compose, .reply, .replyAll, .fold, .schedule, .archive, .undo, .move, .next,
-                    .previous, .space(.work), .space(.personal), .density, .sidebar, .samples,
+                    .jump, .compose, .reply, .replyAll, .fold, .schedule, .settle, .undo, .move, .next,
+                    .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
+                    .nextSection, .previousSection,
                 ]
                 + drafts.map { .resume($0.id) }
         }
@@ -229,9 +253,7 @@ final class Workspace {
     }
 
     func confirm() {
-        if !palette {
-            run(.open)
-        } else if results.indices.contains(highlight) {
+        if palette, results.indices.contains(highlight) {
             run(results[highlight])
         }
     }

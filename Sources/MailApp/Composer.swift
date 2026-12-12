@@ -27,7 +27,7 @@ struct Composer: View {
             actions
         }
         .padding(16)
-        .frame(maxWidth: theme.composerWidth)
+        .frame(maxWidth: editor.draft.threadID == nil ? theme.composerWidth : .infinity)
         .background(.background)
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
         .padding(.horizontal, theme.rowInset)
@@ -62,7 +62,7 @@ struct Composer: View {
             Button {
                 workspace.send()
             } label: {
-                Label("Send", systemImage: "paperplane")
+                Label(workspace.settlesOnSend ? "Send & Settle" : "Send", systemImage: "paperplane")
             }
             .buttonStyle(.borderedProminent)
             .help("Simulate send (⌘↩)")

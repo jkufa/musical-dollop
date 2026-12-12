@@ -6,8 +6,12 @@ public enum MailSpace: String, Codable, CaseIterable, Sendable {
         self == .work ? "studio@example.com" : "me@example.com"
     }
 
+    public var sections: [Mailbox] {
+        Mailbox.allCases.filter { destinations.contains($0.folder) }
+    }
+
     public var destinations: [Mailbox] {
-        [.inbox, self == .work ? .projects : .receipts, .archive]
+        [.inbox, self == .work ? .projects : .receipts, .settled]
     }
 }
 
@@ -18,7 +22,7 @@ public enum Mailbox: String, CaseIterable, Identifiable, Sendable {
     case newsletters = "Newsletters"
     case projects = "Projects"
     case receipts = "Receipts"
-    case archive = "Archive"
+    case settled = "Settled"
 
     public var id: Self { self }
 
@@ -46,6 +50,7 @@ public struct AccountMail: Sendable {
     public private(set) var mailbox = Mailbox.inbox
     public private(set) var largeSample = false
     private var threads: [MailThread]
+    private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
     private struct Filing: Sendable {
         let id: Int
@@ -64,8 +69,10 @@ public struct AccountMail: Sendable {
 
     public mutating func choose(_ folder: Mailbox) {
         guard mailbox != folder, space.destinations.contains(folder.folder) else { return }
+        selections[mailbox] = inbox.selected?.id
         mailbox = folder
         reload()
+        if let selected = selections[mailbox] { select(selected) }
     }
 
     public mutating func select(_ identifier: Int) { inbox.select(id: identifier) }

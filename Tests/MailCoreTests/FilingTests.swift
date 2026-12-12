@@ -2,22 +2,34 @@ import MailCore
 import Testing
 
 struct FilingTests {
-    @Test func archiveAdvancesAndUndoRestoresFilteredSelection() {
+    @Test func settleAdvancesAndUndoRestoresFilteredSelection() {
         var account = AccountMail(space: .work, threads: SampleMail.work())
         account.choose(.unread)
         account.move(by: 1)
         let original = account.inbox
         let next = original.threads[2]
-        account.file(in: .archive)
+        account.file(in: .settled)
         #expect(account.inbox.selected == next)
-        account.choose(.archive)
+        account.choose(.settled)
         #expect(account.inbox.selected == original.selected)
         account.undo()
         #expect(account.mailbox == .unread)
         #expect(account.inbox.selected == original.selected)
         #expect(account.inbox.threads == original.threads)
-        account.choose(.archive)
+        account.choose(.settled)
         #expect(account.inbox.threads.isEmpty)
+    }
+
+    @Test func eachSectionRemembersItsSelection() {
+        var account = AccountMail(space: .work, threads: SampleMail.work())
+        account.select(5)
+        account.choose(.unread)
+        account.move(by: 1)
+        let selected = account.inbox.selected
+        account.choose(.inbox)
+        #expect(account.inbox.selected?.id == 5)
+        account.choose(.unread)
+        #expect(account.inbox.selected == selected)
     }
 
     @Test func filingUsesOnlyTheCurrentSpacesFolders() {
@@ -31,7 +43,7 @@ struct FilingTests {
         #expect(account.inbox.selected == nil)
         account.choose(.receipts)
         #expect(account.inbox.selected == first)
-        account.file(in: .archive)
+        account.file(in: .settled)
         account.undo()
         #expect(account.mailbox == .receipts)
         #expect(account.inbox.selected == first)

@@ -11,7 +11,7 @@ struct InboxListTests {
         let workspace = Workspace()
         let list = InboxList(
             threads: workspace.inbox.threads, selectedIndex: 0,
-            onSelect: workspace.select, onOpen: { workspace.run(.open) }
+            onSelect: workspace.select
         )
         let host = NSHostingView(rootView: list.disabled(false))
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
@@ -31,7 +31,7 @@ struct InboxListTests {
         let workspace = Workspace(threads: SampleMail.inbox(count: 10_000))
         let list = InboxList(
             threads: workspace.inbox.threads, selectedIndex: 7_199,
-            onSelect: workspace.select, onOpen: { workspace.run(.open) }
+            onSelect: workspace.select
         )
         let host = NSHostingView(rootView: list.environment(\.mailTheme, MailTheme(density: .comfortable)))
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
@@ -58,11 +58,9 @@ struct InboxListTests {
         _ = NSApplication.shared
         let workspace = Workspace(threads: SampleMail.work(count: 500))
         let work = InboxList(
-            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select,
-            onOpen: { workspace.run(.open) }, space: .work)
+            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select, space: .work)
         let personal = InboxList(
-            threads: SampleMail.inbox(count: 1), selectedIndex: 0, onSelect: workspace.select,
-            onOpen: { workspace.run(.open) }, space: .personal)
+            threads: SampleMail.inbox(count: 1), selectedIndex: 0, onSelect: workspace.select, space: .personal)
         let host = NSHostingView(rootView: work)
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
         host.layoutSubtreeIfNeeded()
@@ -86,8 +84,7 @@ struct InboxListTests {
         let draft = try #require(workspace.editor)
         draft.draft.body = "A note"
         let list = InboxList(
-            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select,
-            onOpen: { workspace.run(.open) }, space: .personal)
+            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select, space: .personal)
         let host = NSHostingView(rootView: list)
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
         host.layoutSubtreeIfNeeded()

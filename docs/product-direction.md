@@ -29,23 +29,26 @@ walking into a different room and finding everything where you left it.
 ## Reading and acting
 
 Group conversation controls together, leave a gap, then group filing controls. Keep controls
-in stable positions as selection changes. Reading mode can hide secondary actions. Use solid
+in stable positions as selection changes. Zen Mode hides the sidebar, list and secondary actions. Use solid
 reading surfaces and reserve system materials for floating controls. Check contrast over
 mid-gray content when testing glass. Defer custom contrast handling.
 
-Return opens the selected thread from the list. It never sends mail there. The command palette
-shows applicable actions with their shortcuts alongside them.
+Selecting a thread displays it immediately. Return confirms a palette choice or adds a line in
+the editor. Use ⌥⌘Z to enter or leave Zen Mode without changing the draft. Jump between sections
+with ⌘J or cycle through mailboxes with Control-Tab. The command palette shows applicable actions
+with their shortcuts alongside them.
 
 | Action | Behavior |
 | --- | --- |
 | New Message | Start a draft from the active account. |
 | Reply or Reply All | Open the draft under the relevant message and show who will receive it. |
-| Archive | Advance to the next thread. Undo brings back the archived thread and selection. |
+| Settle | Clear the thread from the inbox and advance. Undo restores the thread and selection. |
 | Move to Folder | Choose the destination inside the palette, scoped to the current account. |
 | Remind Me | Pick a time inside the palette. Escape returns to the preceding step. |
 
-“Mark Complete” is an open naming and behavior question. Start with Archive until there’s a
-reason to distinguish a finished task from a filed message.
+Try “Settle” for finishing an inbox conversation. A successful immediate reply settles only its
+source thread. Keep scheduled replies in the inbox until sent. Undo restores the inbox position
+and leaves delivery alone. The mapping from Settled to provider folders is still open.
 
 When the last thread leaves a Space’s inbox, let the list give way to a small illustration and
 a scoped message such as “Work inbox is clear.” Keep Undo available. Use a system symbol
@@ -53,8 +56,8 @@ as the placeholder while the illustration style is undecided.
 
 ## Writing
 
-Use one continuous editor. Aim for about 65 characters per line in plain-text replies, with
-natural wrapping in narrower windows. Keep Cc and Bcc available on demand.
+Let the inline reply fill the reader pane in both layouts. Use one continuous editor with
+natural wrapping. Keep Cc and Bcc available on demand.
 
 Borrow one interaction from Things. Just as a task expands into its details, a reply opens
 under the message it belongs to. Keep surrounding messages in view. When the draft folds
@@ -104,8 +107,8 @@ untouched. Use the same sample mail for side-by-side previews in light and dark 
 
 ## First walkthrough
 
-1. Open a work thread with Return, begin a reply, and collapse the draft.
-2. Switch to Personal, archive its final message, and verify that only Personal is marked clear.
+1. Select a work thread and try Zen Mode, begin a reply, and collapse the draft.
+2. Switch to Personal, settle its final message, and verify that only Personal is marked clear.
 3. Return to Work. Check the selected row, scroll position, draft, caret and From address.
 4. Schedule the reply. Verify that success and failure each make the next step clear in a glance.
 5. Repeat with the keyboard, a different list density and Reduce Motion enabled.

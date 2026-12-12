@@ -9,7 +9,7 @@ struct ConversationTests {
     @Test func walkthroughKeepsDraftAndFilingInSeparateSpaces() throws {
         let workspace = Workspace()
         workspace.choose(.conversations)
-        workspace.run(.open)
+        workspace.run(.zen)
         workspace.run(.replyAll)
         let editor = try #require(workspace.editor)
         editor.draft.body = "The proofs look great."
@@ -17,15 +17,15 @@ struct ConversationTests {
         workspace.run(.fold)
         #expect(workspace.folded === editor)
         workspace.run(.space(.personal))
-        #expect(!workspace.reading)
+        #expect(!workspace.zen)
         #expect(workspace.drafts.isEmpty)
         workspace.run(.resume(editor.id))
         #expect(workspace.editor == nil)
-        workspace.run(.archive)
+        workspace.run(.settle)
         #expect(workspace.inbox.selected == nil)
         workspace.run(.space(.work))
         #expect(!workspace.enabled(.undo))
-        #expect(workspace.reading)
+        #expect(workspace.zen)
         #expect(workspace.mailbox == .conversations)
         workspace.run(.reply)
         #expect(workspace.editor === editor)
@@ -85,7 +85,7 @@ struct ConversationTests {
     @Test func movePaletteAndEscapeStayScoped() throws {
         let workspace = Workspace()
         workspace.run(.move)
-        #expect(workspace.results == [.file(.projects), .file(.archive)])
+        #expect(workspace.results == [.file(.projects), .file(.settled)])
         let escape = try key("\u{1B}", code: 53)
         #expect(workspace.handleKey(escape, editing: true))
         #expect(workspace.palette)
@@ -94,7 +94,7 @@ struct ConversationTests {
         #expect(!workspace.palette)
         workspace.run(.space(.personal))
         workspace.run(.move)
-        #expect(workspace.results == [.file(.receipts), .file(.archive)])
+        #expect(workspace.results == [.file(.receipts), .file(.settled)])
         workspace.confirm()
         #expect(workspace.inbox.selected == nil)
         workspace.run(.undo)
@@ -107,16 +107,45 @@ struct ConversationTests {
         workspace.editor?.draft.body = "Proofs"
         let send = try key("\r", code: 36, modifiers: .command)
         let undo = try key("z", code: 6, modifiers: .command)
-        let archive = try key("e", code: 14)
+        let settle = try key("e", code: 14)
         let move = try key("v", code: 9)
-        for event in [archive, move, undo] {
+        for event in [settle, move, undo] {
             #expect(!workspace.handleKey(event, editing: true))
         }
         #expect(!workspace.handleKey(send, editing: false))
         #expect(workspace.editor != nil)
         #expect(workspace.handleKey(send, editing: true))
         #expect(workspace.editor == nil)
-        #expect(workspace.session.notice == "Sent · Simulation")
+        #expect(workspace.session.notice == "Replied and settled · Simulation")
+    }
+
+    @Test func onlyImmediateInboxRepliesSettleTheirSource() throws {
+        let workspace = Workspace()
+        workspace.run(.compose)
+        workspace.editor?.draft.recipient = "sam@example.com"
+        workspace.editor?.draft.body = "Hello"
+        workspace.send()
+        #expect(workspace.inbox.threads.count == 12)
+        #expect(!workspace.enabled(.undo))
+
+        workspace.choose(.unread)
+        let source = try #require(workspace.inbox.selected)
+        let next = workspace.inbox.threads[1]
+        workspace.run(.reply)
+        workspace.send()
+        #expect(workspace.inbox.selected == source)
+        workspace.editor?.draft.body = "Thank you"
+        workspace.send()
+        #expect(workspace.inbox.selected == next)
+        workspace.choose(.settled)
+        #expect(workspace.inbox.threads == [source])
+        workspace.run(.reply)
+        workspace.editor?.draft.body = "One more thing"
+        workspace.send()
+        #expect(workspace.inbox.threads == [source])
+        workspace.run(.undo)
+        #expect(workspace.mailbox == .unread)
+        #expect(workspace.inbox.selected == source)
     }
 
     @Test func clearingAllCopiedRecipientsKeepsFieldsOpen() throws {

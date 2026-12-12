@@ -6,7 +6,6 @@ struct InboxList: NSViewRepresentable {
     let threads: [MailThread]
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
-    let onOpen: () -> Void
     var space: MailSpace = .work
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
@@ -34,9 +33,7 @@ struct InboxList: NSViewRepresentable {
         table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Conversation")))
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
-        table.target = context.coordinator
         table.onReselect = { [weak coordinator = context.coordinator] in coordinator?.reselectThread() }
-        table.doubleAction = #selector(Coordinator.openThread)
         scroll.documentView = table
         return scroll
     }
@@ -139,10 +136,6 @@ struct InboxList: NSViewRepresentable {
             list.onSelect(list.threads[row].id)
         }
 
-        @objc func openThread() {
-            guard table.clickedRow >= 0 else { return }
-            list?.onOpen()
-        }
     }
 }
 

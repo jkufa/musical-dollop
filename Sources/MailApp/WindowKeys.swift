@@ -9,7 +9,7 @@ struct WindowKeys: NSViewRepresentable {
 
     func updateNSView(_ view: KeyMonitor, context _: Context) {
         view.workspace = workspace
-        view.updatePaletteFocus(visible: workspace.palette, reading: workspace.reading)
+        view.updatePaletteFocus(visible: workspace.palette, zen: workspace.zen)
     }
 
     final class KeyMonitor: NSView {
@@ -17,16 +17,16 @@ struct WindowKeys: NSViewRepresentable {
         private var monitor: Any?
         private weak var previousFocus: NSView?
         private var showingPalette = false
-        private var wasReading = false
+        private var wasZen = false
 
-        func updatePaletteFocus(visible: Bool, reading: Bool) {
+        func updatePaletteFocus(visible: Bool, zen: Bool) {
             guard showingPalette != visible, let window else { return }
             showingPalette = visible
             if visible {
-                wasReading = reading
+                wasZen = zen
                 previousFocus = window.firstResponder as? NSView
             } else {
-                if wasReading == reading, let previousFocus, previousFocus.window === window {
+                if wasZen == zen, let previousFocus, previousFocus.window === window {
                     window.makeFirstResponder(previousFocus)
                     if previousFocus is DraftText.BodyView {
                         Task { [weak previousFocus, weak window] in
@@ -62,10 +62,15 @@ struct WindowKeys: NSViewRepresentable {
                 guard let self, let window = self.window, window === event.window else { return event }
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
-                if !workspace.palette, let body = editor as? DraftText.BodyView, body.handleHistory(event) {
-                    return nil
+                if let body = editor as? DraftText.BodyView, !workspace.palette {
+                    if workspace.editor?.bodyView !== body {
+                        window.makeFirstResponder(nil)
+                    } else if body.handleHistory(event) {
+                        return nil
+                    }
                 }
-                let handled = workspace.handleKey(event, editing: editor?.isEditable == true)
+                let editing = (window.firstResponder as? NSTextView)?.isEditable == true
+                let handled = workspace.handleKey(event, editing: editing)
                 return handled ? nil : event
             }
         }
@@ -78,8 +83,8 @@ extension Workspace {
             if step == nil { togglePalette() } else { showPalette() }
         } else if editor != nil {
             run(.fold)
-        } else if reading {
-            run(.open)
+        } else if zen {
+            run(.zen)
         } else {
             return false
         }
@@ -97,7 +102,7 @@ extension Workspace {
             togglePalette()
             return true
         }
-        if !palette, let command = shortcut(key, modifiers: modifiers, editing: editing), enabled(command) {
+        if !palette, let command = shortcut(event, modifiers: modifiers, editing: editing), enabled(command) {
             if !event.isARepeat { run(command) }
             return true
         }
@@ -110,12 +115,13 @@ extension Workspace {
         case 53:
             return dismiss()
         case 36, 76:
+            guard palette else { return false }
             if !event.isARepeat { confirm() }
         case 125, 126:
             let next = event.keyCode == 125
             if palette {
                 moveHighlight(by: next ? 1 : -1)
-            } else if !reading {
+            } else if !zen {
                 run(next ? .next : .previous)
             } else {
                 return false
@@ -127,21 +133,20 @@ extension Workspace {
         return true
     }
 
-    private func shortcut(_ key: String?, modifiers: NSEvent.ModifierFlags, editing: Bool) -> MailCommand? {
-        if modifiers == .command {
+    private func shortcut(_ event: NSEvent, modifiers: NSEvent.ModifierFlags, editing: Bool) -> MailCommand? {
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        switch modifiers {
+        case .command:
             if key == "z" && !editing { return .undo }
-            let commands: [String: MailCommand] = [
-                "1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply,
-            ]
-            return commands[key ?? ""]
+            return ["1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply, "j": .jump][key]
+        case [.command, .shift]:
+            return ["r": .replyAll, "s": .schedule, "d": .density, "l": .samples][key]
+        case [.command, .option]:
+            return ["s": .sidebar, "z": .zen][key]
+        case .control where event.keyCode == 48: return .nextSection
+        case [.control, .shift] where event.keyCode == 48: return .previousSection
+        case [] where !editing: return ["e": .settle, "v": .move][key]
+        default: return nil
         }
-        if modifiers == [.command, .shift] {
-            if key == "r" { return .replyAll }
-            if key == "s" { return .schedule }
-        }
-        guard modifiers.isEmpty, !editing else { return nil }
-        if key == "e" { return .archive }
-        if key == "v" { return .move }
-        return nil
     }
 }

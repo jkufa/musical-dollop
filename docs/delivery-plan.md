@@ -26,25 +26,26 @@ message list and reader. Use stock macOS controls and a shared theme value.
 
 The starting layout is approved for prototyping, with light and dark appearances from the start.
 Show the same inbox at two densities. Try a long sender name, a wrapped preview, a long
-HTML newsletter and a short personal note. Move through the list, open a thread with
-Return, click inside the reader, then use the keyboard and command palette again.
+HTML newsletter and a short personal note. Move through the list, toggle Zen Mode,
+click inside the reader, then use the keyboard and command palette again.
 Keep the selection stable when the layout changes.
 
-**Approved.** Keep the reader beside the list, with Return for full-width reading. Start
+**Approved.** Keep the reader beside the list, with an explicit Zen Mode for focused reading. Start
 with comfortable rows and a visible, collapsible sidebar. Keep compact rows available.
 
 ## 2. Work through a full conversation
 
 Use the same sample inboxes. Add inline replies, a new-message editor, recoverable drafts,
-Space switching, keyboard commands, archive, undo and move. Use simulated outcomes for
+Space switching, keyboard commands, settle, undo and move. Use simulated outcomes for
 scheduling. Keep the sender identity visible and scope all actions to one account.
 
-Start a Work reply, fold it away, switch to Personal and archive the last thread. Undo it.
+Start a Work reply, fold it away, switch to Personal and settle the last thread. Undo it.
 Go back to Work and resume typing at the same caret. Repeat without the pointer.
 
-**Review the daily workflow.** Set the keymap, decide where focus goes after archive,
-and judge whether Archive covers the intended meaning of Complete. Adjust the composer
-before connecting it to delivery.
+**Revised after the first walkthrough.** Keep Return out of list navigation. Try Zen Mode,
+full-width replies, quick section switching and automatic settling after a successful reply.
+Verify keyboard behavior in the offscreen app tests. Review the shortcuts and Settle behavior
+before connecting the composer to delivery.
 
 ## 3. Read real mail safely
 
@@ -65,7 +66,7 @@ the personal inbox.
 
 ## 4. Replace the daily mail client
 
-Connect archive, move and undo to the provider. Add sending, reply all, attachments,
+Decide how Settle maps to the provider, then connect filing and undo. Add sending, reply all, attachments,
 spell check, undo send and recovery after a failed or uncertain send. Verify with an
 isolated recipient first. Add unsubscribe and block with clear consequences.
 

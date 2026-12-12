@@ -7,7 +7,7 @@ extension Mailbox {
         case .unread: "envelope.badge"
         case .conversations: "bubble.left.and.bubble.right"
         case .newsletters: "newspaper"
-        case .archive: "archivebox"
+        case .settled: "checkmark.circle"
         case .projects, .receipts: "folder"
         }
     }
@@ -18,8 +18,10 @@ extension MailSpace {
 }
 
 enum MailCommand: Identifiable, Hashable {
-    case open, next, previous, density, sidebar, samples
-    case compose, reply, replyAll, archive, undo, move, fold, schedule
+    case zen, next, previous, density, sidebar, samples
+    case compose, reply, replyAll, settle, undo, move, fold, schedule
+    case jump, drafts, nextSection, previousSection
+    case section(Mailbox)
     case space(MailSpace)
     case file(Mailbox)
     case resume(DraftEditor.ID)
@@ -32,8 +34,13 @@ enum MailCommand: Identifiable, Hashable {
         case .next: "Next thread"
         case .previous: "Previous thread"
         case .compose: "New message"
+        case .jump: "Jump to section…"
+        case .drafts: "Drafts"
+        case .section(let folder): folder.rawValue
+        case .nextSection: "Next section"
+        case .previousSection: "Previous section"
         case .replyAll: "Reply all"
-        case .archive: "Archive"
+        case .settle: "Settle"
         case .undo: "Undo filing"
         case .move: "Move to folder…"
         case .file(let folder): folder.rawValue
@@ -47,7 +54,10 @@ enum MailCommand: Identifiable, Hashable {
 
     var shortcut: String {
         switch self {
-        case .open: "↩"
+        case .zen: "⌥⌘Z"
+        case .jump: "⌘J"
+        case .nextSection: "⌃⇥"
+        case .previousSection: "⌃⇧⇥"
         case .next: "J"
         case .previous: "K"
         case .density: "⌘⇧D"
@@ -56,7 +66,7 @@ enum MailCommand: Identifiable, Hashable {
         case .compose: "⌘N"
         case .reply: "⌘R"
         case .replyAll: "⌘⇧R"
-        case .archive: "E"
+        case .settle: "E"
         case .undo: "⌘Z"
         case .move: "V"
         case .space(let space): space == .work ? "⌘1" : "⌘2"
@@ -68,7 +78,12 @@ enum MailCommand: Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .open: "rectangle.expand.vertical"
+        case .zen: "viewfinder"
+        case .section(let folder): folder.symbol
+        case .drafts: "pencil"
+        case .jump: "arrow.turn.down.right"
+        case .nextSection: "arrow.down"
+        case .previousSection: "arrow.up"
         case .next: "chevron.down"
         case .previous: "chevron.up"
         case .density: "line.3.horizontal.decrease"
@@ -77,7 +92,7 @@ enum MailCommand: Identifiable, Hashable {
         case .compose: "square.and.pencil"
         case .reply: "arrowshape.turn.up.left"
         case .replyAll: "arrowshape.turn.up.left.2"
-        case .archive: "archivebox"
+        case .settle: "checkmark.circle"
         case .undo: "arrow.uturn.backward"
         case .move: "folder"
         case .space(let space): space.symbol
