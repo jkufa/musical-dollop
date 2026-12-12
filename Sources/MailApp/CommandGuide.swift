@@ -4,7 +4,7 @@ struct CommandGuide: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(MailCommand.guide.label).font(.title2.bold())
             HStack(alignment: .top, spacing: 26) {
                 navigation
@@ -92,7 +92,7 @@ struct CommandGuide: View {
     }
 
     private func group<Content: View>(_ title: String, symbol: String, @ViewBuilder rows: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             Label(title, systemImage: symbol)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
