@@ -1,0 +1,198 @@
+import AppKit
+import MailCore
+import SwiftUI
+
+struct InboxList: NSViewRepresentable {
+    let threads: [MailThread]
+    let selectedIndex: Int?
+    let onSelect: (Int) -> Void
+    let onOpen: () -> Void
+    @Environment(\.mailTheme) private var theme
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = InboxScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let table = context.coordinator.table
+        table.identifier = NSUserInterfaceItemIdentifier("InboxTable")
+        table.setAccessibilityLabel("Conversations")
+        table.style = .plain
+        table.headerView = nil
+        table.rowSizeStyle = .custom
+        table.intercellSpacing = .zero
+        table.selectionHighlightStyle = .none
+        table.allowsEmptySelection = false
+        table.allowsTypeSelect = false
+        table.columnAutoresizingStyle = .noColumnAutoresizing
+        table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("Conversation")))
+        table.dataSource = context.coordinator
+        table.delegate = context.coordinator
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.openThread)
+        scroll.documentView = table
+        return scroll
+    }
+
+    func updateNSView(_: NSScrollView, context: Context) {
+        context.coordinator.apply(self, theme: theme)
+    }
+
+    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+        let table = NSTableView()
+        private var list: InboxList?
+        private var theme: MailTheme?
+        private var applying = false
+
+        func apply(_ next: InboxList, theme: MailTheme) {
+            applying = true
+            defer { applying = false }
+
+            let changedInbox = list?.threads != next.threads
+            let changedStyle = self.theme != theme
+            let previous = list?.selectedIndex
+            let selection = next.selectedIndex
+            let anchor = changedStyle && !changedInbox ? viewportAnchor() : nil
+            list = next
+            self.theme = theme
+
+            if changedStyle || changedInbox {
+                if let first = next.threads.first {
+                    let sample = NSHostingView(rootView: InboxRow(thread: first, theme: theme, selected: false))
+                    table.rowHeight = sample.fittingSize.height.rounded(.up)
+                }
+                table.reloadData()
+            } else if previous != selection {
+                refresh(previous)
+                refresh(selection)
+            }
+
+            if let selection, next.threads.indices.contains(selection) {
+                if table.selectedRow != selection {
+                    table.selectRowIndexes(IndexSet(integer: selection), byExtendingSelection: false)
+                }
+                if changedInbox || previous != selection {
+                    table.scrollRowToVisible(selection)
+                } else if let anchor {
+                    let row = table.rect(ofRow: anchor.row)
+                    let offset = min(anchor.offset, max(0, table.visibleRect.height - row.height))
+                    table.scroll(NSPoint(x: 0, y: row.minY - offset))
+                }
+            } else if table.selectedRow >= 0 {
+                table.deselectAll(nil)
+            }
+        }
+
+        private func viewportAnchor() -> (row: Int, offset: CGFloat)? {
+            let visible = table.rows(in: table.visibleRect)
+            guard visible.length > 0 else { return nil }
+            let row = visible.contains(table.selectedRow) ? table.selectedRow : visible.location
+            return (row, table.rect(ofRow: row).minY - table.visibleRect.minY)
+        }
+
+        private func refresh(_ row: Int?) {
+            guard let row, let list, list.threads.indices.contains(row), let theme,
+                let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSHostingView<InboxRow>
+            else { return }
+            cell.rootView = InboxRow(thread: list.threads[row], theme: theme, selected: row == list.selectedIndex)
+        }
+
+        func numberOfRows(in _: NSTableView) -> Int {
+            list?.threads.count ?? 0
+        }
+
+        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+            guard let list, let theme, let identifier = tableColumn?.identifier else { return nil }
+            let content = InboxRow(thread: list.threads[row], theme: theme, selected: row == list.selectedIndex)
+            if let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSHostingView<InboxRow> {
+                cell.rootView = content
+                return cell
+            }
+            let cell = NSHostingView(rootView: content)
+            cell.identifier = identifier
+            cell.sizingOptions = []
+            return cell
+        }
+
+        func tableViewSelectionDidChange(_: Notification) {
+            let row = table.selectedRow
+            guard !applying, let list, list.threads.indices.contains(row), row != list.selectedIndex else { return }
+            list.onSelect(list.threads[row].id)
+        }
+
+        @objc func openThread() {
+            guard table.clickedRow >= 0 else { return }
+            list?.onOpen()
+        }
+    }
+}
+
+private final class InboxScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let table = documentView as? NSTableView,
+            let column = table.tableColumns.first, column.width != contentSize.width
+        else { return }
+        column.width = contentSize.width
+    }
+}
+
+private struct InboxRow: View {
+    let thread: MailThread
+    let theme: MailTheme
+    let selected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(thread.latest.sender)
+                    .font(theme.senderFont)
+                    .lineLimit(1)
+                    .overlay(alignment: .leading) {
+                        if thread.unread {
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 7, height: 7)
+                                .offset(x: -13)
+                        }
+                    }
+                Spacer(minLength: 0)
+                Text(thread.latest.timestamp)
+                    .font(theme.metadataFont)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            Text(thread.subject)
+                .font(theme.listSubjectFont)
+                .lineLimit(1)
+            Text(thread.preview)
+                .font(theme.previewFont)
+                .foregroundStyle(.secondary)
+                .lineLimit(theme.previewLines, reservesSpace: true)
+        }
+        .padding(.vertical, theme.rowVerticalPadding)
+        .padding(.leading, theme.rowInset + 12)
+        .padding(.trailing, theme.rowInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if !selected {
+                Divider().padding(.leading, theme.rowInset + 12)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(thread.unread ? "Unread" : "Read")
+    }
+}
