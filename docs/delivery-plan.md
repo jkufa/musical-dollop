@@ -1,8 +1,7 @@
 # Delight Mail delivery plan
 
-Proposed sequence for the [product direction](product-direction.md). Start with a runnable
-Mac app using synthetic mail. The first review should happen while changing the entire
-inbox layout is still cheap.
+Delivery sequence for the [product direction](product-direction.md). Phase 0 is approved.
+The [Phase 1 walkthrough](../README.md#try-the-inbox) uses synthetic mail.
 
 ## How to run a phase
 
@@ -16,9 +15,8 @@ the user experience, require live account access or move mail or credentials off
 
 ## 0. Prepare the starting point
 
-The repository has agent guidance, Swift checks, CI configuration and the product brief.
-There is no Swift package yet. Capture the reviewed files in an initial commit before
-creating separate worktrees. Leave local files, credentials and the old experiments out.
+The baseline includes agent guidance, Swift checks, CI configuration and the product brief.
+Local files, credentials, the research notebook and old experiments stay out of Git.
 
 ## 1. Find the right inbox
 
@@ -26,6 +24,7 @@ Build a Swift 6 package with a macOS app and a headless core. Use a small set of
 threads and a larger generated inbox for scrolling. Start with a collapsible sidebar,
 message list and reader. Use stock macOS controls and a shared theme value.
 
+The starting layout is approved for prototyping, with light and dark appearances from the start.
 Show the same inbox at two densities. Try a long sender name, a wrapped preview, a long
 HTML newsletter and a short personal note. Move through the list, open a thread with
 Return, click inside the reader, then use the keyboard and command palette again.
@@ -53,7 +52,9 @@ before connecting it to delivery.
 Prove sync and rendering against fixtures and an isolated mailbox first. Add the headless
 CLI, local SQLite storage, account and mailbox identity, threading, search, alias filters
 and incremental sync. Test malformed MIME, duplicate Gmail labels, reconnects and restart.
-Block remote content by default. Keep personal data out of diagnostics.
+Block remote content by default. Keep personal data out of diagnostics. Before enabling live
+HTML mail, make form controls and editable regions inert and test that they cannot capture input
+or turn typing into mail commands.
 
 With explicit authorization for each live account, try a bounded read-only sync. Verify
 that previewing unread mail leaves it unread on the provider. Reopen the app offline
