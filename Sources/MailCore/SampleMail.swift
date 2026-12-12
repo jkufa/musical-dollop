@@ -9,6 +9,36 @@ public enum SampleMail {
         return threads
     }
 
+    public static func work(count: Int = 12) -> [MailThread] {
+        guard count > 0 else { return [] }
+        let first = MailThread(
+            id: 1, subject: "Friday’s studio walkthrough",
+            preview: "Could you bring the new proofs? We’ll start in the gallery at ten.",
+            unread: false,
+            earlier: [
+                MailMessage(
+                    id: 11, sender: "Ari Bell", address: "ari@example.com", timestamp: "8:06 AM",
+                    body: .plain("Will the proofs be ready for Friday? I’d like to see them in daylight.")),
+                MailMessage(
+                    id: 12, sender: "You", address: "studio@example.com", timestamp: "9:15 AM",
+                    body: .plain("They’ll be ready this afternoon. Where should we meet?")),
+            ],
+            latest: MailMessage(
+                id: 13, sender: "Ari Bell", address: "ari@example.com", timestamp: "10:42 AM",
+                body: .plain(
+                    """
+                    Could you bring the new proofs? We’ll start in the gallery at ten.
+
+                    I’ve copied Sam so we can review the labels together.
+
+                    Ari
+                    """
+                ),
+                copies: ["sam@example.com"])
+        )
+        return [first] + inbox(count: count).dropFirst()
+    }
+
     private static let conversations = [
         note(
             1, ("Mira Chen", "mira"), "10:42 AM",
@@ -87,7 +117,7 @@ public enum SampleMail {
             unread: true,
             earlier: [
                 MailMessage(
-                    id: 61, sender: "You", address: "me@example.com", timestamp: "Dec 10",
+                    id: 61, sender: "You", address: "studio@example.com", timestamp: "Dec 10",
                     body: .plain("Can we try the shorter captions on the wall first? I’ll cut the mats to size.")
                 )
             ]

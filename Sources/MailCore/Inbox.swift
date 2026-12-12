@@ -9,6 +9,16 @@ public struct MailMessage: Identifiable, Equatable, Sendable {
     public let address: String
     public let timestamp: String
     public let body: MessageBody
+    public let copies: [String]
+
+    init(id: Int, sender: String, address: String, timestamp: String, body: MessageBody, copies: [String] = []) {
+        self.id = id
+        self.sender = sender
+        self.address = address
+        self.timestamp = timestamp
+        self.body = body
+        self.copies = copies
+    }
 }
 
 public struct MailThread: Identifiable, Equatable, Sendable {
