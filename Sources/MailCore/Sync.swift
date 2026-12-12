@@ -18,11 +18,15 @@ public protocol MailSource {
 }
 
 public struct SampleSource: MailSource {
-    private let work: [MailThread]
-    public init(work: [MailThread] = SampleMail.work()) { self.work = work }
+    private let work: [MailRecord]
+    private let personal: [MailRecord]
 
-    public func changes(in space: MailSpace, after cursor: Int, limit: Int) -> [MailChange] {
-        let threads = space == .work ? work : SampleMail.inbox(count: 1)
+    public init(work: [MailThread] = SampleMail.work()) {
+        self.work = Self.records(work)
+        personal = Self.records(SampleMail.inbox(count: 1))
+    }
+
+    private static func records(_ threads: [MailThread]) -> [MailRecord] {
         let messages = threads.flatMap { thread in
             thread.messages.map { message in
                 MailRecord(
@@ -32,9 +36,15 @@ public struct SampleSource: MailSource {
         }
         let backfill = messages.filter { $0.message.id < 11 }
         let original = messages.filter { $0.message.id >= 11 && $0.threadID <= 12 }
-        let revisions = original + backfill + messages.filter { $0.threadID > 12 }
-        return revisions.enumerated().dropFirst(cursor).prefix(limit).map { offset, record in
-            MailChange(revision: offset + 1, messageID: record.message.id, record: record)
+        return original + backfill + messages.filter { $0.threadID > 12 }
+    }
+
+    public func changes(in space: MailSpace, after cursor: Int, limit: Int) -> [MailChange] {
+        let revisions = space == .work ? work : personal
+        guard cursor >= 0, cursor < revisions.count, limit > 0 else { return [] }
+        return revisions.indices.dropFirst(cursor).prefix(limit).map { offset in
+            let record = revisions[offset]
+            return MailChange(revision: offset + 1, messageID: record.message.id, record: record)
         }
     }
 }
@@ -74,14 +84,14 @@ extension MailDatabase {
         let filter = MailQuery(query, in: space)
         let messages = try records(MailRecord.self, in: space, category: "messages")
         return Dictionary(grouping: messages, by: \.threadID).values.compactMap { group -> MailThread? in
-            let ordered = group.sorted { $0.message.id < $1.message.id }
+            let ordered = group.count == 1 ? group : group.sorted { $0.message.id < $1.message.id }
             guard let latest = ordered.last else { return nil }
             return MailThread(
                 id: latest.threadID, subject: latest.subject, preview: latest.preview,
                 unread: ordered.contains(where: \.unread), earlier: ordered.dropLast().map(\.message),
                 latest: latest.message)
         }
-        .filter { filter.matches($0) }
+        .filter { query.isEmpty || filter.matches($0) }
         .sorted { $0.id < $1.id }
     }
 }

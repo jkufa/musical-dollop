@@ -22,7 +22,8 @@ private final class DraftTermination: NSObject, NSApplicationDelegate {
 struct DelightApp: App {
     @NSApplicationDelegateAdaptor(DraftTermination.self) private var termination
     @AppStorage("undoSendSeconds") private var undoDelay = 10
-    @State private var workspace = Workspace.local(file: DraftFile(url: draftURL))
+    @State private var workspace: Workspace?
+    @State private var opening = false
 
     private static var draftURL: URL {
         let bundle = Bundle.main.bundleURL
@@ -34,20 +35,30 @@ struct DelightApp: App {
 
     var body: some Scene {
         Window("Delight", id: "inbox") {
-            MailWindow(workspace: workspace)
-                .onChange(of: undoDelay, initial: true) { _, delay in workspace.undoDelay = delay }
-                .task {
-                    while !Task.isCancelled {
-                        workspace.process(now: Date())
-                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            if let workspace {
+                MailWindow(workspace: workspace)
+                    .onChange(of: undoDelay, initial: true) { _, delay in workspace.undoDelay = delay }
+                    .task {
+                        while !Task.isCancelled {
+                            workspace.process(now: Date())
+                            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                        }
                     }
-                }
-                .onDisappear { workspace.library.save() }
-                .onAppear {
-                    termination.library = workspace.library
-                    NSApp.setActivationPolicy(.regular)
-                    NSApp.activate()
-                }
+                    .onDisappear { workspace.library.save() }
+                    .onAppear {
+                        termination.library = workspace.library
+                        NSApp.setActivationPolicy(.regular)
+                        NSApp.activate()
+                    }
+            } else {
+                ProgressView("Opening mail…")
+                    .frame(minWidth: 910, maxWidth: .infinity, minHeight: 550, maxHeight: .infinity)
+                    .task {
+                        guard !opening else { return }
+                        opening = true
+                        workspace = await Workspace.local(file: DraftFile(url: Self.draftURL))
+                    }
+            }
         }
         .defaultSize(width: 1220, height: 780)
         .windowStyle(.hiddenTitleBar)
@@ -78,7 +89,7 @@ struct DelightApp: App {
                 menuItem(.guide, key: "/", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
-                Button("Commands…") { workspace.togglePalette() }.disabled(workspace.guidePresented)
+                Button("Commands…") { workspace?.togglePalette() }.disabled(workspace?.guidePresented != false)
                     .keyboardShortcut("k")
                 menuItem(.search, key: "f", modifiers: .command)
                 menuItem(.jump, key: "j", modifiers: .command)
@@ -95,9 +106,9 @@ struct DelightApp: App {
     }
 
     private func menuItem(_ command: MailCommand, key: KeyEquivalent, modifiers: EventModifiers) -> some View {
-        Button(workspace.title(for: command)) { workspace.run(command) }
+        Button(workspace?.title(for: command) ?? command.label) { workspace?.run(command) }
             .keyboardShortcut(key, modifiers: modifiers)
-            .disabled(!workspace.enabled(command) || workspace.palette || workspace.guidePresented)
+            .disabled(workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true)
     }
 }
 
@@ -106,11 +117,17 @@ struct MailWindow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if workspace.sidebar && !workspace.zen {
+            let showSidebar = workspace.sidebar && !workspace.zen
+            HStack(spacing: 0) {
                 Sidebar(workspace: workspace)
                     .frame(width: 188)
                 Divider()
             }
+            .frame(width: showSidebar ? nil : 0)
+            .clipped()
+            .disabled(!showSidebar)
+            .allowsHitTesting(showSidebar)
+            .accessibilityHidden(!showSidebar)
             HSplitView {
                 ConversationList(workspace: workspace)
                     .frame(

@@ -34,7 +34,7 @@ sender to read one message, or choose Expand All. The latest message stays open.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
 6. In the Work inbox try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
-   scroll down, switch Spaces and come back. Press ⌘⇧L again to restore the smaller sample.
+   wait for the count to update, scroll down, switch Spaces and come back. Press ⌘⇧L again to restore the smaller sample.
 
 | Key | Action |
 | --- | --- |
@@ -132,7 +132,7 @@ live delivery or system notification. The tests advance a simulated clock withou
 
 Press ⌘F to search the current section by sender, subject or message text. The filter menu
 limits results to an address. Try `to:proofs@example.com daylight` in Work. Each Space keeps its
-own filter. For a large sample, press ⇧⌘L and type `proof #42`, then try `Zoe` and
+own filter. For a large sample, press ⇧⌘L, wait for the count to update and type `proof #42`, then try `Zoe` and
 `to:proofs@example.com`. Search prepares aliases and searchable text once per dataset. See the [search audit](docs/search-performance.md).
 The synthetic mailbox and sync cursors live in `.local/sample.sqlite`.
 
@@ -171,7 +171,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | Command | What it does |
 | --- | --- |
 | `scripts/check.sh` | Check scripts, formatting and lint, then run SwiftPM tests or build if there are no tests yet. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search and command filtering in isolation. Read the timings in `.local/performance.json`. |
+| `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `swift test --filter MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Claude Code commit hook uses the equivalent `--lint-only` option. |

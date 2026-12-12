@@ -54,6 +54,56 @@ struct InboxListTests {
         #expect(workspace.inbox.selectedIndex == 0)
     }
 
+    @Test func filingAndUndoUpdateRetainedRowsInPlace() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        let first = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+        let second = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+        try app.press("e", 14)
+        #expect(table.numberOfRows == 11)
+        #expect(table.view(atColumn: 0, row: 0, makeIfNecessary: false) === first)
+        #expect(first.rootView.thread.id == 2)
+        #expect(first.rootView.selected)
+        #expect(second.rootView.thread.id == 3)
+        #expect(!second.rootView.selected)
+        try app.press("z", 6, .command)
+        #expect(table.numberOfRows == 12)
+        #expect(first.rootView.thread.id == 1)
+        #expect(second.rootView.thread.id == 2)
+        #expect(table.selectedRow == 0)
+        #expect(app.window.firstResponder === table)
+    }
+
+    @Test func matchingRowCountsRefreshContentAndEmptyResultsClearSelection() throws {
+        _ = NSApplication.shared
+        let threads = SampleMail.work(count: 20)
+        func list(_ rows: [MailThread]) -> InboxList {
+            InboxList(
+                threads: rows, selectedIndex: rows.indices.first,
+                onSelect: { _ in Issue.record("Unexpected selection") })
+        }
+        let host = NSHostingView(rootView: list(Array(threads.prefix(2))))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
+        host.layoutSubtreeIfNeeded()
+        let table = try #require(inboxTable(in: host))
+        let cell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+        host.rootView = list(Array(threads.suffix(2)))
+        host.layoutSubtreeIfNeeded()
+        #expect(cell.rootView.thread == threads[18])
+        host.rootView = list([threads[18]])
+        host.layoutSubtreeIfNeeded()
+        host.rootView = list([])
+        host.layoutSubtreeIfNeeded()
+        #expect(table.numberOfRows == 0)
+        #expect(table.selectedRow == -1)
+        host.rootView = list([threads[19]])
+        host.layoutSubtreeIfNeeded()
+        #expect(table.numberOfRows == 1)
+        #expect(table.selectedRow == 0)
+    }
+
     @Test func switchingSpacesRestoresTheViewportEvenWhenSelectionIsOffscreen() throws {
         _ = NSApplication.shared
         let workspace = Workspace(threads: SampleMail.work(count: 500))

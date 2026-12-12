@@ -73,7 +73,7 @@ Use these numbers to investigate regressions, without treating them as CI limits
    the background and applies the latest query to current filing and selection.
    Opening a command palette cancels pending results to keep the action on the
    selected conversation. Complex Unicode terms can still require a full scan.
-   Loading the 10,000-thread sample still builds its index synchronously.
+   Loading the 10,000-thread sample prepares the index on a worker too.
 
 4. **Commands.** [Palette](../Sources/MailApp/Palette.swift) uses identified
    options, calculates labels once per list update and builds visible rows lazily.
@@ -121,32 +121,36 @@ memory remain unmeasured. The earlier [search benchmark](search-performance.md)
 isolates model work across ten different queries, so its total cannot be compared
 directly with these per-change timings.
 
-## Areas to profile before changing them
 
-- **Window and inbox · Medium priority.** Zen and density timings varied between
-  runs. [InboxList](../Sources/MailApp/InboxList.swift) updates at most two
-  rows for ordinary selection, but changes to data or style can remeasure and
-  reload the table. The [window](../Sources/MailApp/DelightApp.swift) retains
-  the table at zero width in Zen Mode. Use SwiftUI and Time Profiler to separate
-  row sizing, reloads, split-view layout and reader creation before caching sizes
-  or changing identity. Check focus, viewport and selection after each transition.
-- **Startup and sync · Medium priority.** [Initialization](../Sources/MailApp/Workspace.swift)
-  restores both Spaces, including [cached messages](../Sources/MailCore/Sync.swift)
-  and [delivery recovery](../Sources/MailApp/Outbox.swift). Time cold and warm
-  launches with a populated SQLite cache. The sample toggle only exercises an
-  in-memory replacement. If startup stalls, load active summaries first and defer
-  inactive data and body indexing.
-- **Collections and editors · Medium priority.** [Collection views](../Sources/MailApp/Collections.swift)
-  repeatedly derive rows and selection. Queued previews read SQLite synchronously.
-  [Editors](../Sources/MailApp/Drafts.swift) retain their text views for undo.
-  Measure large collections and memory after opening and folding many drafts.
-  Consider sharing a filtered snapshot and ID index while preserving undo history.
-- **HTML reading · Lower priority.** [HTMLMessage](../Sources/MailApp/Reader/HTMLMessage.swift)
-  prepares the document before checking for a change. Profile repeated navigation
-  and expanded histories with large synthetic HTML. Check input and style identity
-  before sanitizing again, preserving all content restrictions.
-- **Toasts and idle processing · Lower priority.** The [single overlay](../Sources/MailApp/DelightApp.swift)
-  keeps countdown updates in [SendCountdown](../Sources/MailApp/SendCountdown.swift).
-  Idle processing was cheap in isolation. Measure actual timer wakeups and
-  visible redraws before replacing the one-second timer. Test wake from sleep,
-  inactive Spaces, missing storage and simultaneous deadlines if scheduling changes.
+## Large mailboxes and window layout
+
+Follow-up Release probes used synthetic mail and the same Mac. The timings here
+isolate different kinds of work. A model lookup excludes view layout, and a
+main-actor heartbeat measures responsiveness during startup.
+
+- **Startup and sync.** With a freshly populated 10,000-thread SQLite cache, a
+  two-millisecond heartbeat on the main actor saw a largest gap of 721 ms before
+  and 8 ms after. First open after seeding took 719 ms and then 182 ms. Warm
+  reopen medians across five trials went from 317 to 176 ms, with considerable
+  variation. [Workspace preparation](../Sources/MailApp/PreparedWorkspace.swift)
+  now handles sync, cache decoding, indexing, filing and draft recovery off the main
+  actor. [Sample sync](../Sources/MailCore/Sync.swift) no longer rebuilds the
+  revision list for every page. Once open, the UI connection limits SQLite lock
+  waits to 8 ms. A busy writer can cause a retryable failure.
+- **Collections and editors.** With 1,000 records, changing the filter and navigating
+  took about 32 ms for drafts and 43 ms for reminders. The first optimized run took
+  3.6 ms and 2.3 ms respectively. [Collection snapshots](../Sources/MailApp/Collections.swift)
+  reuse rows and selection indices across navigation. Queued previews use their
+  own actor and connection on disk. Draft lookup uses per-Space groups. In a
+  separate probe, retaining 200 additional instantiated editor views added about
+  3 MB of resident memory. Keeping them preserves text undo.
+- **Window and inbox.** Across twelve settle and undo pairs, the number of new row
+  sizing views and full table reloads each fell from 24 to zero. The median pair
+  took about 20–23 ms, down from 29 ms. A density change took 13 ms, down from
+  18 ms. [InboxList](../Sources/MailApp/InboxList.swift) caches row heights and
+  updates visible rows for small changes. Larger replacements still reload the table.
+  Preserving the sidebar view when hidden reduced the median Zen toggle from
+  28 to 20 ms and the sidebar toggle from 16 to 8 ms in a hidden window.
+- **Reader.** [HTMLMessage](../Sources/MailApp/Reader/HTMLMessage.swift) compares
+  markup and presentation inputs before rebuilding a sanitized document. The
+  existing content restrictions still apply.

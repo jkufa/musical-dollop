@@ -71,7 +71,26 @@ struct WorkspaceTests {
         #expect(workspace.inbox.selected == thread)
     }
 
-    @Test func filterAndResizeSamples() {
+    @Test func samplePreparationPreservesNewFilingAndSelection() async throws {
+        let workspace = Workspace()
+        workspace.run(.samples)
+        let preparation = try #require(workspace.work.sampleTask)
+        workspace.run(.settle)
+        workspace.select(8)
+        await preparation.value
+        #expect(workspace.inbox.threads.count == 9999)
+        #expect(workspace.inbox.selected?.id == 8)
+        #expect(workspace.work.mail.location(1) == .settled)
+        workspace.run(.samples)
+        workspace.run(.samples)
+        let loading = try #require(workspace.work.sampleTask)
+        workspace.run(.reply)
+        await loading.value
+        #expect(workspace.editor?.draft.threadID == 8)
+        #expect(!workspace.largeSample)
+    }
+
+    @Test func filterAndResizeSamples() async {
         let workspace = Workspace()
         workspace.choose(.unread)
         #expect(!workspace.inbox.threads.isEmpty)
@@ -79,12 +98,14 @@ struct WorkspaceTests {
         workspace.run(.next)
         let selected = workspace.inbox.selected
         workspace.run(.samples)
+        await workspace.session.sampleTask?.value
         #expect(workspace.inbox.selected == selected)
         workspace.choose(.inbox)
         #expect(workspace.inbox.threads.count == 10_000)
         workspace.select(9_999)
         #expect(workspace.inbox.selected?.id == 9_999)
         workspace.run(.samples)
+        await workspace.session.sampleTask?.value
         #expect(workspace.inbox.selectedIndex == 0)
     }
 

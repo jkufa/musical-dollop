@@ -23,6 +23,10 @@ struct HTMLMessage: NSViewRepresentable {
 
     func updateNSView(_ reader: WKWebView, context: Context) {
         reader.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        let input = DocumentInput(
+            markup: markup, width: theme.readerWidth, inset: theme.readerInset, fontSize: theme.messagePointSize)
+        guard context.coordinator.loadedInput != input else { return }
+        context.coordinator.loadedInput = input
         let document = """
             <!doctype html>
             <html>
@@ -35,9 +39,9 @@ struct HTMLMessage: NSViewRepresentable {
               <style>
                 body {
                   margin: 0 auto;
-                  padding: 0 \(theme.readerInset)px \(theme.readerInset)px;
-                  max-width: \(theme.readerWidth)px;
-                  font: \(theme.messagePointSize)px/1.55 -apple-system, sans-serif;
+                  padding: 0 \(input.inset)px \(input.inset)px;
+                  max-width: \(input.width)px;
+                  font: \(input.fontSize)px/1.55 -apple-system, sans-serif;
                   overflow-wrap: anywhere;
                 }
                 img, table { max-width: 100%; }
@@ -46,13 +50,18 @@ struct HTMLMessage: NSViewRepresentable {
             <body>\(MessageContent.readingHTML(markup))</body>
             </html>
             """
-        guard context.coordinator.loadedDocument != document else { return }
-        context.coordinator.loadedDocument = document
         reader.loadHTMLString(document, baseURL: nil)
     }
 
+    struct DocumentInput: Equatable {
+        let markup: String
+        let width: CGFloat
+        let inset: CGFloat
+        let fontSize: CGFloat
+    }
+
     final class Coordinator: NSObject, WKNavigationDelegate {
-        var loadedDocument: String?
+        var loadedInput: DocumentInput?
 
         func webView(
             _: WKWebView,

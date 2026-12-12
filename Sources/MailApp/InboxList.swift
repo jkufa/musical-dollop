@@ -47,12 +47,13 @@ struct InboxList: NSViewRepresentable {
         private var list: InboxList?
         private var theme: MailTheme?
         private var applying = false
+        private var rowHeights: [(theme: MailTheme, height: CGFloat)] = []
         private var positions: [MailSpace: (row: Int, offset: CGFloat)] = [:]
 
         func apply(_ next: InboxList, theme: MailTheme) {
             applying = true
             defer { applying = false }
-            table.isEnabled = next.isEnabled
+            if table.isEnabled != next.isEnabled { table.isEnabled = next.isEnabled }
 
             let switched = list?.space != next.space
             if switched, let previousSpace = list?.space {
@@ -60,37 +61,59 @@ struct InboxList: NSViewRepresentable {
             }
             let changedInbox = switched || list?.threads != next.threads
             let changedStyle = self.theme != theme
+            let oldCount = list?.threads.count ?? 0
             let previous = list?.selectedIndex
             let selection = next.selectedIndex
             let anchor = switched ? positions[next.space] : (changedStyle && !changedInbox ? viewportAnchor() : nil)
             list = next
             self.theme = theme
 
-            if changedStyle || changedInbox {
-                if let first = next.threads.first {
-                    let sample = NSHostingView(rootView: InboxRow(thread: first, theme: theme, selected: false))
-                    table.rowHeight = sample.fittingSize.height.rounded(.up)
-                }
+            if let first = next.threads.first, changedStyle || oldCount == 0 {
+                table.rowHeight = rowHeight(first, theme: theme)
+            }
+            if switched || abs(next.threads.count - oldCount) > 1 {
                 table.reloadData()
+            } else if changedStyle || changedInbox {
+                if oldCount != next.threads.count {
+                    NSAnimationContext.runAnimationGroup { context in
+                        context.duration = 0
+                        table.noteNumberOfRowsChanged()
+                    }
+                }
+                table.enumerateAvailableRowViews { _, row in
+                    self.refresh(row)
+                }
             } else if previous != selection {
                 refresh(previous)
                 refresh(selection)
             }
 
-            if let selection, next.threads.indices.contains(selection) {
+            select(selection, restoring: anchor, reveal: changedInbox || previous != selection)
+        }
+
+        private func select(_ selection: Int?, restoring anchor: (row: Int, offset: CGFloat)?, reveal: Bool) {
+            if let selection, selection >= 0, selection < table.numberOfRows {
                 if table.selectedRow != selection {
                     table.selectRowIndexes(IndexSet(integer: selection), byExtendingSelection: false)
                 }
-                if let anchor, next.threads.indices.contains(anchor.row) {
+                if let anchor, anchor.row >= 0, anchor.row < table.numberOfRows {
                     let row = table.rect(ofRow: anchor.row)
                     let offset = min(anchor.offset, max(0, table.visibleRect.height - row.height))
                     table.scroll(NSPoint(x: 0, y: row.minY - offset))
-                } else if changedInbox || previous != selection {
+                } else if reveal {
                     table.scrollRowToVisible(selection)
                 }
             } else if table.selectedRow >= 0 {
                 table.deselectAll(nil)
             }
+        }
+
+        private func rowHeight(_ first: MailThread, theme: MailTheme) -> CGFloat {
+            if let cached = rowHeights.first(where: { $0.theme == theme }) { return cached.height }
+            let sample = NSHostingView(rootView: InboxRow(thread: first, theme: theme, selected: false))
+            let height = sample.fittingSize.height.rounded(.up)
+            rowHeights.append((theme, height))
+            return height
         }
 
         private func viewportAnchor() -> (row: Int, offset: CGFloat)? {
@@ -104,7 +127,12 @@ struct InboxList: NSViewRepresentable {
             guard let row, let list, list.threads.indices.contains(row), let theme,
                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSHostingView<InboxRow>
             else { return }
-            cell.rootView = InboxRow(thread: list.threads[row], theme: theme, selected: row == list.selectedIndex)
+            let selected = row == list.selectedIndex
+            let current = cell.rootView
+            guard current.thread != list.threads[row] || current.selected != selected || current.theme != theme else {
+                return
+            }
+            cell.rootView = InboxRow(thread: list.threads[row], theme: theme, selected: selected)
         }
 
         func numberOfRows(in _: NSTableView) -> Int {
@@ -153,13 +181,13 @@ private final class InboxScrollView: NSScrollView {
     override func tile() {
         super.tile()
         guard let table = documentView as? NSTableView,
-            let column = table.tableColumns.first, column.width != contentSize.width
+            let column = table.tableColumns.first, contentSize.width > 0, column.width != contentSize.width
         else { return }
         column.width = contentSize.width
     }
 }
 
-private struct InboxRow: View {
+struct InboxRow: View {
     let thread: MailThread
     let theme: MailTheme
     let selected: Bool

@@ -34,10 +34,50 @@ struct MailPerformanceTests {
             app.host.needsLayout = true
             app.host.layoutSubtreeIfNeeded()
         }
+        await measure("toggleLargeSample", count: 5) { _ in
+            workspace.run(.samples)
+            await workspace.session.sampleTask?.value
+            layout()
+            workspace.run(.samples)
+            layout()
+        }
         workspace.run(.samples)
+        await workspace.session.sampleTask?.value
         workspace.select(4455)
         layout()
         try #require(workspace.inbox.threads.count == 10_000)
+        await measure("nextThread", count: 31) { _ in
+            workspace.run(.next)
+            layout()
+        }
+        await measure("settleAndUndo") { _ in
+            workspace.run(.settle)
+            layout()
+            workspace.run(.undo)
+            layout()
+        }
+        await measure("toggleZen") { _ in
+            workspace.run(.zen)
+            layout()
+        }
+        await measure("density") { _ in
+            workspace.run(.density)
+            layout()
+        }
+        await measure("paletteOpenClose") { _ in
+            workspace.togglePalette()
+            layout()
+            workspace.togglePalette()
+            layout()
+        }
+        await measure("replyFold") { _ in
+            workspace.run(.reply)
+            layout()
+            workspace.run(.fold)
+            layout()
+        }
+        workspace.run(.reply)
+        workspace.finishDraft(nil)
         workspace.run(.search)
         layout()
         for (name, terms) in [("search", ["pro", "proof"]), ("localizedSearch", ["café", "zoë"])] {

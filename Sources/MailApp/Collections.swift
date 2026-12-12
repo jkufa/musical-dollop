@@ -2,13 +2,13 @@ import MailCore
 import SwiftUI
 
 enum CollectionItem: Identifiable {
-    case draft(Draft)
+    case draft(DraftEditor)
     case delivery(Delivery)
     case reminder(Reminder)
 
     var id: String {
         switch self {
-        case .draft(let draft): draft.id.uuidString
+        case .draft(let editor): editor.id.uuidString
         case .delivery(let item): item.id.uuidString
         case .reminder(let item): item.id
         }
@@ -16,7 +16,7 @@ enum CollectionItem: Identifiable {
 
     var subject: String {
         switch self {
-        case .draft(let draft): draft.subject.isEmpty ? "New message" : draft.subject
+        case .draft(let editor): editor.draft.subject.isEmpty ? "New message" : editor.draft.subject
         case .delivery(let item): item.subject.isEmpty ? "No subject" : item.subject
         case .reminder(let item): item.subject
         }
@@ -24,7 +24,7 @@ enum CollectionItem: Identifiable {
 
     var title: String {
         switch self {
-        case .draft(let draft): draft.recipient.isEmpty ? "No recipient" : draft.recipient
+        case .draft(let editor): editor.draft.recipient.isEmpty ? "No recipient" : editor.draft.recipient
         case .delivery(let item):
             switch item.state {
             case .queued: "Queued on this Mac"
@@ -42,10 +42,42 @@ enum CollectionItem: Identifiable {
 
     var detail: String {
         switch self {
-        case .draft(let draft): draft.body.isEmpty ? "Empty draft" : draft.body
+        case .draft(let editor): editor.draft.body.isEmpty ? "Empty draft" : editor.draft.body
         case .delivery(let item): item.due.mailTime
         case .reminder(let item): item.due.mailTime
         }
+    }
+}
+
+struct CollectionSnapshot {
+    struct Key: Equatable {
+        let mailbox: Mailbox
+        let revision: Int
+        let query: String
+        let locale: Locale
+        let zone: TimeZone
+    }
+
+    let key: Key
+    let items: [CollectionItem]
+    private let indices: [String: Int]
+
+    init(key: Key, items: [CollectionItem]) {
+        self.key = key
+        let term = key.query
+        self.items =
+            term.isEmpty
+            ? items
+            : items.filter { item in
+                item.subject.localizedStandardContains(term) || item.title.localizedStandardContains(term)
+                    || item.detail.localizedStandardContains(term)
+            }
+        indices = Dictionary(
+            self.items.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func index(for selection: String?) -> Int? {
+        selection.flatMap { indices[$0] } ?? items.indices.first
     }
 }
 
@@ -59,39 +91,48 @@ extension Workspace {
         }
     }
 
-    var collectionItems: [CollectionItem] {
-        let items: [CollectionItem]
-        switch mailbox {
-        case .drafts: items = drafts.map { .draft($0.draft) }
-        case .outbox: items = session.outbox.map(CollectionItem.delivery)
-        case .reminders: items = session.reminders.map(CollectionItem.reminder)
-        default: return []
-        }
-        guard let query = session.collectionSearch, !query.isEmpty else { return items }
-        return items.filter { item in
-            [item.subject, item.title, item.detail].contains { $0.localizedStandardContains(query) }
-        }
+    private var collectionSnapshot: CollectionSnapshot {
+        let folder = mailbox
+        let account = session
+        let revision = folder == .drafts ? library.collectionRevision : account.collectionRevision
+        let key = CollectionSnapshot.Key(
+            mailbox: folder, revision: revision, query: account.collectionSearch ?? "", locale: .current, zone: .current
+        )
+        if let snapshot = account.collectionSnapshot, snapshot.key == key { return snapshot }
+        let items: [CollectionItem] =
+            switch folder {
+            case .drafts: drafts.map(CollectionItem.draft)
+            case .outbox: account.outbox.map(CollectionItem.delivery)
+            case .reminders: account.reminders.map(CollectionItem.reminder)
+            default: []
+            }
+        let snapshot = CollectionSnapshot(key: key, items: items)
+        account.collectionSnapshot = snapshot
+        return snapshot
     }
+
+    var collectionItems: [CollectionItem] { collectionSnapshot.items }
 
     var rowCount: Int { mailbox.isCollection ? collectionItems.count : inbox.threads.count }
 
     var selectedIndex: Int? {
         guard mailbox.isCollection else { return inbox.selectedIndex }
-        let items = collectionItems
-        return items.firstIndex { $0.id == session.collectionSelections[mailbox] } ?? items.indices.first
+        return collectionSnapshot.index(for: session.collectionSelections[mailbox])
     }
 
     var selectedItem: CollectionItem? {
-        let items = collectionItems
-        return items.first { $0.id == session.collectionSelections[mailbox] } ?? items.first
+        guard mailbox.isCollection else { return nil }
+        let snapshot = collectionSnapshot
+        guard let index = snapshot.index(for: session.collectionSelections[mailbox]) else { return nil }
+        return snapshot.items[index]
     }
 
     func moveSelection(by offset: Int) {
         if mailbox.isCollection {
-            let index = (selectedIndex ?? 0) + offset
-            let items = collectionItems
-            guard items.indices.contains(index) else { return }
-            session.collectionSelections[mailbox] = items[index].id
+            let snapshot = collectionSnapshot
+            let index = (snapshot.index(for: session.collectionSelections[mailbox]) ?? 0) + offset
+            guard snapshot.items.indices.contains(index) else { return }
+            session.collectionSelections[mailbox] = snapshot.items[index].id
         } else {
             session.mail.move(by: offset)
         }
@@ -171,9 +212,9 @@ struct CollectionReader: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: item.subject).font(theme.subjectFont).textSelection(.enabled)
                     switch item {
-                    case .draft(let draft):
-                        Button("Resume writing") { workspace.run(.resume(draft.id)) }.buttonStyle(.borderedProminent)
-                        DraftPreview(draft: MessagePreview(draft))
+                    case .draft(let editor):
+                        Button("Resume writing") { workspace.run(.resume(editor.id)) }.buttonStyle(.borderedProminent)
+                        DraftPreview(draft: MessagePreview(editor.draft))
                     case .delivery(let delivery):
                         status(item)
                         deliveryActions(delivery)
@@ -240,6 +281,25 @@ struct CollectionReader: View {
     }
 }
 
+actor PreviewReader {
+    private var database: MailDatabase?
+
+    func preview(_ item: Delivery, in space: MailSpace, url: URL) throws -> MessagePreview {
+        try Task.checkCancellation()
+        if database?.url != url { database = try MailDatabase(url: url) }
+        guard let database else { throw MailStoreError.database }
+        return try database.preview(item, in: space)
+    }
+}
+
+extension Workspace {
+    func queuedPreview(_ item: Delivery, in space: MailSpace) async throws -> MessagePreview {
+        guard let database else { throw MailStoreError.database }
+        if let url = database.url { return try await previewReader.preview(item, in: space, url: url) }
+        return try database.preview(item, in: space)
+    }
+}
+
 private struct QueuedPreview: View {
     let workspace: Workspace
     let item: Delivery
@@ -256,10 +316,15 @@ private struct QueuedPreview: View {
                 ProgressView()
             }
         }
-        .task(id: item.due) {
+        .task(id: item) { [space = workspace.space] in
+            failed = false
+            draft = nil
             do {
-                draft = try workspace.database?.preview(item, in: workspace.space)
+                let preview = try await workspace.queuedPreview(item, in: space)
+                guard !Task.isCancelled, space == workspace.space else { return }
+                draft = preview
             } catch {
+                guard !Task.isCancelled, space == workspace.space else { return }
                 failed = true
             }
         }

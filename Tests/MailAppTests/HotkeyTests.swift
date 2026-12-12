@@ -443,13 +443,15 @@ struct HotkeyTests {
         #expect(app.window.firstResponder === body)
     }
 
-    @Test func densitySamplesAndPaletteShortcuts() throws {
+    @Test func densitySamplesAndPaletteShortcuts() async throws {
         let app = TestWindow()
         defer { app.close() }
         try app.focus(ConversationTable.self)
         try app.press("D", 2, [.command, .shift])
         #expect(app.workspace.density == .compact)
         try app.press("L", 37, [.command, .shift])
+        await app.workspace.session.sampleTask?.value
+        app.host.layoutSubtreeIfNeeded()
         #expect(app.workspace.inbox.threads.count == 10_000)
         try app.press("k", 40, .command)
         #expect(app.workspace.palette)

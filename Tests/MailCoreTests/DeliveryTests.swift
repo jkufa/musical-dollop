@@ -14,6 +14,25 @@ struct DeliveryTests {
         return draft
     }
 
+    @Test func aBusyWriterLeavesDeliveryRetryable() throws {
+        let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
+        let url = folder.appending(path: "busy.sqlite")
+        let writer = try MailDatabase(url: url)
+        let interactive = try MailDatabase(url: url)
+        interactive.useInteractiveTimeout()
+        let draft = try message()
+        _ = try writer.transaction {
+            #expect(throws: MailStoreError.database) {
+                try interactive.enqueue(draft, due: now, settle: true)
+            }
+        }
+        #expect(try interactive.pending(in: .work).isEmpty)
+        #expect(try interactive.placements(in: .work).isEmpty)
+        let queued = try interactive.enqueue(draft, due: now, settle: true)
+        #expect(try writer.pending(in: .work) == [queued])
+        try FileManager.default.removeItem(at: folder)
+    }
+
     @Test func reconnectChecksReceiptWithoutSendingTwice() throws {
         let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
         let url = folder.appending(path: "cache.sqlite")

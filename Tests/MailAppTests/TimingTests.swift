@@ -94,10 +94,10 @@ struct TimingTests {
         #expect(try workspace.database?.received(in: .work).isEmpty == true)
     }
 
-    @Test func revisedDateSurvivesRestartAndOnlyDeliversOnce() throws {
+    @Test func revisedDateSurvivesRestartAndOnlyDeliversOnce() async throws {
         let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
         let file = DraftFile(url: folder.appending(path: "drafts.json"))
-        let workspace = Workspace.local(file: file)
+        let workspace = await Workspace.local(file: file)
         workspace.run(.reply)
         workspace.editor?.draft.body = "Hello."
         workspace.run(.schedule)
@@ -105,7 +105,7 @@ struct TimingTests {
         let first = try #require(workspace.session.outbox.first)
         let due = first.due.addingTimeInterval(3_600)
         workspace.reschedule(first, to: due)
-        let reopened = Workspace.local(file: file)
+        let reopened = await Workspace.local(file: file)
         let database = try #require(reopened.database)
         #expect(throws: MailStoreError.conflict) { try database.recall(first, in: .work) }
         reopened.process(now: first.due)

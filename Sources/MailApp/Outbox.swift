@@ -2,32 +2,6 @@ import Foundation
 import MailCore
 
 extension Workspace {
-    func restore(_ session: SpaceSession) throws {
-        guard let database else { throw MailStoreError.database }
-        let space = session.mail.space
-        let pending = try database.pending(in: space)
-        let queued = Set(pending.map(\.id))
-        for editor in library.editors where editor.draft.space == space {
-            if try queued.contains(editor.id) || database.hasReceipt(for: editor.draft) {
-                library.remove(editor)
-            }
-        }
-        for draft in try database.recovered(in: space) {
-            if try queued.contains(draft.id) || database.hasReceipt(for: draft) {
-                try database.acknowledge(draft)
-                continue
-            }
-            if library.restore(draft) {
-                storageWarning = "Two versions of a draft were recovered. Both are in Drafts."
-            }
-            if library.warning == nil { try database.acknowledge(draft) }
-        }
-        session.outbox = pending
-        session.reminders = try database.reminders(in: space)
-        session.mail.applyReminders(session.reminders)
-        try reloadMail(session)
-    }
-
     func reloadMail(_ session: SpaceSession) throws {
         guard let database else { throw MailStoreError.database }
         let space = session.mail.space

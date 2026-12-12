@@ -6,9 +6,11 @@ public enum MailStoreError: Error {
 }
 
 public final class MailDatabase {
+    public let url: URL?
     private let connection: OpaquePointer
 
     public init(url: URL? = nil) throws {
+        self.url = url
         if let url {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -30,6 +32,10 @@ public final class MailDatabase {
     }
 
     deinit { sqlite3_close(connection) }
+
+    public func useInteractiveTimeout() {
+        sqlite3_busy_timeout(connection, 8)
+    }
 
     func transaction<Value>(_ operation: () throws -> Value) throws -> Value {
         try execute("BEGIN IMMEDIATE")

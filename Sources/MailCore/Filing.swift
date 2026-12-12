@@ -146,6 +146,25 @@ public struct AccountMail: Sendable {
 
     public mutating func move(by offset: Int) { inbox.move(by: offset) }
 
+    public struct LargeSample: Sendable {
+        fileprivate let results: SearchResults
+
+        @concurrent
+        public static func prepare(query: String) async -> Self? {
+            guard !Task.isCancelled else { return nil }
+            let sample = AccountMail(space: .work, threads: SampleMail.work(count: 10_000))
+            guard let results = await sample.matching(query) else { return nil }
+            return Self(results: results)
+        }
+    }
+
+    public mutating func expandSample(_ prepared: LargeSample) {
+        guard space == .work, !largeSample, prepared.results.query == search else { return }
+        catalog = prepared.results.catalog
+        largeSample = true
+        apply(prepared.results)
+    }
+
     public mutating func toggleSample() {
         guard space == .work else { return }
         largeSample.toggle()

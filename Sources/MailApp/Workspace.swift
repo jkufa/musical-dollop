@@ -6,10 +6,15 @@ final class SpaceSession {
     var mail: AccountMail
     var searching = false
     var searchRequest = 0
+    @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
     var searchText: String { pendingSearch ?? mail.search }
     @ObservationIgnored var searchTask: Task<Void, Never>?
-    var collection: Mailbox?
+    var collection: Mailbox? {
+        didSet { collectionSnapshot = nil }
+    }
+    @ObservationIgnored var collectionSnapshot: CollectionSnapshot?
+    private(set) var collectionRevision = 0
     var collectionSelections: [Mailbox: String] = [:]
     var collectionSearch: String?
     var zen = false
@@ -19,17 +24,25 @@ final class SpaceSession {
         }
     }
     var notice: MailNotice?
-    var outbox: [Delivery] = []
-    var reminders: [Reminder] = []
+    var outbox: [Delivery] = [] {
+        didSet { collectionRevision &+= 1 }
+    }
+    var reminders: [Reminder] = [] {
+        didSet { collectionRevision &+= 1 }
+    }
 
     func cancelSearch() {
+        sampleTask?.cancel()
+        sampleTask = nil
         searchTask?.cancel()
         searchTask = nil
         pendingSearch = nil
     }
 
-    init(space: MailSpace, threads: [MailThread]) {
-        mail = AccountMail(space: space, threads: threads)
+    init(_ prepared: PreparedSpace) {
+        mail = prepared.mail
+        outbox = prepared.outbox
+        reminders = prepared.reminders
     }
 }
 
@@ -38,6 +51,7 @@ final class Workspace {
     let work: SpaceSession
     let personal: SpaceSession
     let database: MailDatabase?
+    let previewReader = PreviewReader()
     var storageWarning: String?
     let library: DraftLibrary
     private(set) var space = MailSpace.work
@@ -49,20 +63,20 @@ final class Workspace {
     var largeSample: Bool { session.mail.largeSample }
     var zen: Bool { session.zen }
     var editor: DraftEditor? { session.editor }
-    var drafts: [DraftEditor] { library.editors.filter { $0.draft.space == space } }
+    var drafts: [DraftEditor] { library.drafts(in: space) }
     var reply: DraftEditor? {
         guard let selected = inbox.selected else { return nil }
-        return drafts.first { $0.draft.threadID == selected.id }
+        return library.firstDraft(in: space, thread: selected.id)
     }
     var folded: DraftEditor? {
-        reply ?? drafts.first { $0.draft.threadID == nil }
+        reply ?? library.firstDraft(in: space, thread: nil)
     }
     var showsConversation: Bool {
         guard let editor else { return true }
-        guard let source = editor.draft.threadID else { return false }
+        guard let source = editor.threadID else { return false }
         return inbox.selected?.id == source
     }
-    var composingNew: Bool { editor != nil && editor?.draft.threadID == nil }
+    var composingNew: Bool { editor != nil && editor?.threadID == nil }
     private(set) var sidebar = true
     private(set) var density = Density.comfortable
     private(set) var palette = false {
@@ -78,38 +92,28 @@ final class Workspace {
     }
     var highlight = 0
 
-    init(
+    convenience init(
         threads: [MailThread] = SampleMail.work(), file: DraftFile? = nil, database: MailDatabase? = nil,
         personalThreads: [MailThread] = SampleMail.inbox(count: 1)
     ) {
-        self.database = database ?? (file == nil ? try? MailDatabase() : nil)
-        personal = SpaceSession(space: .personal, threads: personalThreads)
-        work = SpaceSession(space: .work, threads: threads)
-        library = DraftLibrary(file: file)
-        do {
-            try restore(work)
-            try restore(personal)
-        } catch {
-            storageWarning = "Couldn’t load local filing and delivery settings."
-        }
+        self.init(
+            PreparedWorkspace(
+                work: AccountMail(space: .work, threads: threads),
+                personal: AccountMail(space: .personal, threads: personalThreads),
+                file: file, database: database ?? (file == nil ? try? MailDatabase() : nil)))
     }
 
-    static func local(file: DraftFile) -> Workspace {
-        do {
-            let url = file.url.deletingLastPathComponent().appending(path: "sample.sqlite")
-            let store = try MailDatabase(url: url)
-            let source = SampleSource()
-            for account in MailSpace.allCases {
-                try store.sync(source, in: account)
-            }
-            return try Workspace(
-                threads: store.threads(in: .work), file: file, database: store,
-                personalThreads: store.threads(in: .personal))
-        } catch {
-            let fallback = Workspace(file: file)
-            fallback.storageWarning = "Can’t open the local cache. Showing sample mail."
-            return fallback
-        }
+    init(_ prepared: PreparedWorkspace) {
+        database = prepared.database
+        database?.useInteractiveTimeout()
+        personal = SpaceSession(prepared.personal)
+        work = SpaceSession(prepared.work)
+        library = DraftLibrary(prepared.drafts)
+        storageWarning = prepared.warning
+    }
+
+    static func local(file: DraftFile) async -> Workspace {
+        await Workspace(PreparedWorkspace.local(file: file))
     }
 
     func filter(_ text: String) {
@@ -256,11 +260,27 @@ final class Workspace {
         case .sidebar:
             sidebar = zen || !sidebar
             session.zen = false
-        case .samples:
-            session.cancelSearch()
-            session.mail.toggleSample()
+        case .samples: toggleSamples()
         case .space(let target): space = target
         default: performMessageAction(command)
+        }
+    }
+
+    private func toggleSamples() {
+        let account = session
+        let loading = account.sampleTask != nil
+        account.cancelSearch()
+        guard !loading else { return }
+        if account.mail.largeSample {
+            account.mail.toggleSample()
+            return
+        }
+        account.sampleTask = Task { [weak account, query = account.mail.search] in
+            guard let prepared = await AccountMail.LargeSample.prepare(query: query),
+                !Task.isCancelled, let account
+            else { return }
+            account.sampleTask = nil
+            account.mail.expandSample(prepared)
         }
     }
 

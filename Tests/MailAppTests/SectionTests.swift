@@ -6,6 +6,85 @@ import Testing
 
 @MainActor
 struct SectionTests {
+    @Test func draftSnapshotTracksSearchableEditsAndMembershipWithoutRefilteringForCaret() {
+        let workspace = Workspace()
+        let draft = workspace.library.start(Draft(space: .work))
+        draft.draft.body = "First proof"
+        let other = workspace.library.start(Draft(space: .personal))
+        other.draft.subject = "Proofs"
+        workspace.choose(.drafts)
+        workspace.session.collectionSearch = "proof"
+        #expect(workspace.rowCount == 1)
+        #expect(workspace.selectedItem?.id == draft.id.uuidString)
+        let revision = workspace.library.collectionRevision
+        draft.draft.caret = 2
+        #expect(workspace.library.collectionRevision == revision)
+        draft.draft.body = "Changed"
+        #expect(workspace.selectedIndex == nil)
+        draft.draft.subject = "New proofs"
+        #expect(workspace.selectedItem?.subject == "New proofs")
+        draft.draft.subject = ""
+        draft.draft.recipient = "proofs@example.com"
+        #expect(workspace.selectedItem?.title == "proofs@example.com")
+        workspace.library.remove(draft)
+        #expect(workspace.selectedItem == nil)
+        workspace.run(.space(.personal))
+        workspace.choose(.drafts)
+        #expect(workspace.selectedItem?.id == other.id.uuidString)
+    }
+
+    @Test func replyIndexPrefersTheNewestMatchingDraftInItsSpace() throws {
+        let workspace = Workspace()
+        let source = try #require(workspace.inbox.selected)
+        let older = workspace.library.start(Draft(space: .work, replyingTo: source))
+        let newer = workspace.library.start(Draft(space: .work, replyingTo: source))
+        _ = workspace.library.start(Draft(space: .personal, replyingTo: source))
+        #expect(workspace.reply === newer)
+        workspace.library.remove(newer)
+        #expect(workspace.folded === older)
+        let compose = workspace.library.start(Draft(space: .work))
+        workspace.run(.next)
+        #expect(workspace.folded === compose)
+    }
+
+    @Test func reminderSnapshotTracksChangesWithStableCountAndIdentity() throws {
+        let workspace = Workspace()
+        let source = try #require(workspace.inbox.selected)
+        workspace.session.reminders = [Reminder(source, kind: .followUp, due: .distantFuture)]
+        workspace.choose(.reminders)
+        workspace.session.collectionSearch = "now"
+        #expect(workspace.rowCount == 0)
+        workspace.session.reminders[0].ready = true
+        #expect(workspace.rowCount == 1)
+        #expect(workspace.selectedItem?.title == "Follow up now")
+        workspace.session.reminders.removeAll()
+        #expect(workspace.selectedIndex == nil)
+    }
+
+    @Test func queuedPreviewReadsCommittedDeliveryAndRejectsReplacedSelection() async throws {
+        let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
+        let database = try MailDatabase(url: folder.appending(path: "cache.sqlite"))
+        var draft = Draft(space: .work, replyingTo: SampleMail.work().first)
+        draft.body = "Proofs attached"
+        try draft.attach(name: "proof.bin", data: Data(repeating: 42, count: 5_000_000))
+        let item = try database.enqueue(draft, due: .distantFuture)
+        let workspace = Workspace(database: database)
+        workspace.choose(.outbox)
+        #expect(workspace.selectedIndex == 0)
+        let preview = try await workspace.queuedPreview(item, in: .work)
+        #expect(preview.body == draft.body)
+        #expect(preview.attachmentNames == ["proof.bin"])
+        await #expect(throws: MailStoreError.conflict) { try await workspace.queuedPreview(item, in: .personal) }
+        let revised = Date.now.addingTimeInterval(3600)
+        workspace.reschedule(item, to: revised)
+        #expect(workspace.selectedItem?.detail == revised.mailTime)
+        await #expect(throws: MailStoreError.conflict) { try await workspace.queuedPreview(item, in: .work) }
+        let updated = try #require(workspace.session.outbox.first)
+        workspace.recall(updated)
+        await #expect(throws: MailStoreError.conflict) { try await workspace.queuedPreview(updated, in: .work) }
+        try FileManager.default.removeItem(at: folder)
+    }
+
     @Test func sectionsStaySeparateFromFilingAndRememberSelection() throws {
         let workspace = Workspace()
         for text in ["Studio", "Gallery"] {
