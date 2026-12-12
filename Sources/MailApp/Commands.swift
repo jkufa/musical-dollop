@@ -76,6 +76,19 @@ enum MailCommand: Identifiable, Hashable {
         }
     }
 
+    static func letterCommand(for key: String) -> MailCommand? {
+        guard key.count == 1 else { return nil }
+        return [MailCommand.move, .settle, .next, .previous].first { $0.shortcut == key.uppercased() }
+    }
+
+    var paletteHint: String {
+        switch self {
+        case .move, .settle, .next, .previous: shortcut + " ↩"
+        case .undo, .fold: ""
+        default: shortcut
+        }
+    }
+
     var symbol: String {
         switch self {
         case .zen: "viewfinder"

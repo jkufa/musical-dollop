@@ -8,6 +8,41 @@ import WebKit
 @MainActor
 @Suite(.serialized)
 struct HotkeyTests {
+    @Test func moveLetterSearchesInPaletteAndOpensDirectlyInList() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("k", 40, .command)
+        try app.press("v", 9)
+        #expect(workspace.palette)
+        #expect(workspace.step == nil)
+        workspace.query = "v"
+        #expect(workspace.results.first == .move)
+        try app.press("\r", 36)
+        #expect(workspace.step == .move)
+        #expect(workspace.query.isEmpty)
+        #expect(workspace.inbox.threads.count == 12)
+        try app.press("\u{1b}", 53)
+        try app.press("\u{1b}", 53)
+        try app.focus(ConversationTable.self)
+        try app.press("v", 9)
+        #expect(workspace.step == .move)
+    }
+
+    @Test func paletteAllowsModifiedCommandsAndPreservesTextUndo() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("e", 14)
+        try app.press("k", 40, .command)
+        try app.press("z", 6, .command)
+        #expect(app.workspace.inbox.threads.count == 11)
+        #expect(app.workspace.palette)
+        try app.press("r", 15, .command)
+        #expect(!app.workspace.palette)
+        #expect(app.workspace.editor != nil)
+    }
+
     @Test func sidebarAcrossFocusTargets() throws {
         let app = TestWindow()
         defer { app.close() }

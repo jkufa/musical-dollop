@@ -36,7 +36,8 @@ mid-gray content when testing glass. Defer custom contrast handling.
 Selecting a thread displays it immediately. Return confirms a palette choice or adds a line in
 the editor. Use ⌥⌘Z to enter or leave Zen Mode without changing the draft. Jump between sections
 with ⌘J or cycle through mailboxes with Control-Tab. The command palette shows applicable actions
-with their shortcuts alongside them.
+with their shortcuts alongside them. Inside the palette, a single-letter shortcut acts as a
+search alias. Rank its command first and wait for Return. Always let people continue typing.
 
 | Action | Behavior |
 | --- | --- |

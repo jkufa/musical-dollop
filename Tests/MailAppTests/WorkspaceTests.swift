@@ -6,6 +6,54 @@ import Testing
 
 @MainActor
 struct WorkspaceTests {
+    @Test func letterAliasesRankOnlyAvailableCommandsAndAllowLongerQueries() {
+        let workspace = Workspace()
+        workspace.run(.next)
+        workspace.togglePalette()
+        for command in [MailCommand.move, .settle, .next, .previous] {
+            workspace.query = command.shortcut.lowercased()
+            #expect(workspace.results.first == command)
+            #expect(workspace.results.count == Set(workspace.results).count)
+            #expect(workspace.highlight == 0)
+        }
+        workspace.query = "V"
+        #expect(workspace.results.first == .move)
+        workspace.query = "ve"
+        #expect(workspace.results.contains(.move))
+        workspace.query = "view"
+        #expect(!workspace.results.contains(.move))
+        workspace.query = "e"
+        #expect(workspace.results.contains(.compose))
+        #expect(workspace.inbox.selected?.id == 2)
+        workspace.run(.move)
+        workspace.query = "e"
+        #expect(!workspace.results.contains(.settle))
+        workspace.togglePalette()
+        workspace.run(.previous)
+        workspace.togglePalette()
+        workspace.query = "K"
+        #expect(!workspace.results.contains(.previous))
+    }
+
+    @Test func singleLettersAndPasteBelongToTextInputs() throws {
+        let workspace = Workspace()
+        let letters = try [
+            event("v", code: 9), event("e", code: 14), event("j", code: 38), event("k", code: 40),
+            event("v", code: 9, flags: .command),
+        ]
+        workspace.togglePalette()
+        for letter in letters {
+            #expect(!workspace.handleKey(letter, editing: true))
+            #expect(!workspace.handleKey(letter, editing: false))
+        }
+        workspace.togglePalette()
+        workspace.run(.reply)
+        for letter in letters {
+            #expect(!workspace.handleKey(letter, editing: true))
+        }
+        #expect(workspace.editor != nil)
+    }
+
     @Test func layoutKeepsSelection() {
         let workspace = Workspace()
         workspace.run(.next)

@@ -38,7 +38,7 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 | ⌘1 / ⌘2 | Switch to Work or Personal |
 | ⌘N | Start a new message from this Space |
 | ⌘R / ⌘⇧R | Reply or resume a reply / Reply All when there are other recipients |
-| E / V | Settle / Move to Folder when outside an editor |
+| E / V | Settle / Move to Folder in the list or reader |
 | ⌘Z | Undo text edits while writing or undo the last filing in this Space |
 | ⌘Return | Simulate Send while editing a draft with a recipient and body |
 | ⌘⇧S | Choose a simulated Send Later outcome |
@@ -49,6 +49,11 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer.
+
+V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
+first, then press Return to run it. For example, V followed by Return opens the folder picker.
+Keep typing for a longer search. In the composer these letters always enter text. ⌘V pastes
+and ⌘Z undoes edits in a text field.
 
 Send & Settle moves the replied-to inbox thread to Settled and selects its neighbor. Undo settle
 restores the conversation without reversing the simulated send. New messages, scheduled drafts and

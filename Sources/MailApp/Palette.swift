@@ -75,7 +75,8 @@ struct Palette: View {
                     .accessibilityHidden(true)
                 Text(workspace.title(for: command)).lineLimit(1)
                 Spacer()
-                Text(command.shortcut).foregroundStyle(.secondary)
+                Text(selected && !workspace.query.isEmpty ? "↩" : command.paletteHint)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)
             .frame(height: 36)

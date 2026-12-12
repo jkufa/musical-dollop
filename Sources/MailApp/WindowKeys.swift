@@ -102,15 +102,17 @@ extension Workspace {
             togglePalette()
             return true
         }
-        if !palette, let command = shortcut(event, modifiers: modifiers, editing: editing), enabled(command) {
+        if step == nil, let command = shortcut(event, modifiers: modifiers, editing: editing || palette),
+            enabled(command)
+        {
             if !event.isARepeat { run(command) }
             return true
         }
         guard modifiers.isEmpty, palette || !editing || (event.keyCode == 53 && editor != nil) else { return false }
-        return navigate(event, key: key)
+        return navigate(event)
     }
 
-    private func navigate(_ event: NSEvent, key: String?) -> Bool {
+    private func navigate(_ event: NSEvent) -> Bool {
         switch event.keyCode {
         case 53:
             return dismiss()
@@ -127,8 +129,7 @@ extension Workspace {
                 return false
             }
         default:
-            guard !palette, key == "j" || key == "k" else { return false }
-            run(key == "j" ? .next : .previous)
+            return false
         }
         return true
     }
@@ -145,7 +146,7 @@ extension Workspace {
             return ["s": .sidebar, "z": .zen][key]
         case .control where event.keyCode == 48: return .nextSection
         case [.control, .shift] where event.keyCode == 48: return .previousSection
-        case [] where !editing: return ["e": .settle, "v": .move][key]
+        case [] where !editing: return MailCommand.letterCommand(for: key)
         default: return nil
         }
     }
