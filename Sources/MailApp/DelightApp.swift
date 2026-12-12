@@ -1,12 +1,25 @@
+import MailCore
 import SwiftUI
 
 @main
 struct DelightApp: App {
-    @State private var workspace = Workspace()
+    @State private var workspace = Workspace(file: DraftFile(url: draftURL))
+
+    private static var draftURL: URL {
+        let bundle = Bundle.main.bundleURL
+        let local =
+            bundle.pathExtension == "app"
+            ? bundle.deletingLastPathComponent() : URL.currentDirectory().appending(path: ".local")
+        return local.appending(path: "sample-drafts.json")
+    }
 
     var body: some Scene {
         Window("Delight", id: "inbox") {
             MailWindow(workspace: workspace)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    workspace.library.save()
+                }
+                .onDisappear { workspace.library.save() }
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate()
@@ -15,6 +28,17 @@ struct DelightApp: App {
         .defaultSize(width: 1220, height: 780)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(replacing: .newItem) {
+                menuItem(.compose, key: "n", modifiers: .command)
+            }
+            CommandMenu("Message") {
+                menuItem(.reply, key: "r", modifiers: .command)
+                menuItem(.replyAll, key: "r", modifiers: [.command, .shift])
+                menuItem(.schedule, key: "s", modifiers: [.command, .shift])
+                Divider()
+                menuItem(.space(.work), key: "1", modifiers: .command)
+                menuItem(.space(.personal), key: "2", modifiers: .command)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Commands…") { workspace.togglePalette() }
                     .keyboardShortcut("k")
@@ -85,11 +109,20 @@ private struct Sidebar: View {
             }
             .padding(.trailing, 9)
             .frame(height: theme.toolbarHeight)
-            Label("Personal", systemImage: "person.crop.circle")
-                .font(.headline)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-            ForEach(Mailbox.allCases) { folder in
+            Menu {
+                ForEach(MailSpace.allCases, id: \.self) { space in
+                    Button(space.rawValue, systemImage: space.symbol) { workspace.run(.space(space)) }
+                        .disabled(space == workspace.space)
+                }
+            } label: {
+                Label(workspace.space.rawValue, systemImage: workspace.space.symbol)
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .menuStyle(.borderlessButton)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            ForEach(Mailbox.allCases.filter { workspace.space.destinations.contains($0.folder) }) { folder in
                 let selected = workspace.mailbox == folder
                 Button {
                     workspace.choose(folder)
@@ -114,6 +147,19 @@ private struct Sidebar: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .padding(.horizontal, 8)
+            }
+            if !workspace.drafts.isEmpty {
+                Menu {
+                    ForEach(workspace.drafts) { editor in
+                        Button(editor.draft.preview) { workspace.run(.resume(editor.id)) }
+                    }
+                } label: {
+                    Label("Drafts (\(workspace.drafts.count))", systemImage: "pencil")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .menuStyle(.borderlessButton)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
             }
             Spacer()
             Button {
@@ -152,6 +198,7 @@ private struct ConversationList: View {
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                ToolButton(.compose, workspace: workspace)
                 ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
             }
             .padding(.leading, workspace.sidebar ? theme.rowInset + 12 : 80)
@@ -163,7 +210,8 @@ private struct ConversationList: View {
                 threads: workspace.inbox.threads,
                 selectedIndex: workspace.inbox.selectedIndex,
                 onSelect: workspace.select,
-                onOpen: { workspace.run(.open) }
+                onOpen: { workspace.run(.open) },
+                space: workspace.space
             )
         }
     }
@@ -180,6 +228,13 @@ private struct ReaderPane: View {
                     .open, workspace: workspace,
                     symbol: workspace.reading ? "arrow.left" : "arrow.up.left.and.arrow.down.right")
                 Spacer()
+                if workspace.reading { ToolButton(.compose, workspace: workspace) }
+                ToolButton(.reply, workspace: workspace)
+                ToolButton(.replyAll, workspace: workspace)
+                Divider().frame(height: 15).padding(.horizontal, 4)
+                ToolButton(.archive, workspace: workspace)
+                ToolButton(.move, workspace: workspace)
+                Divider().frame(height: 15).padding(.horizontal, 4)
                 Button {
                     workspace.togglePalette()
                 } label: {
@@ -197,17 +252,58 @@ private struct ReaderPane: View {
             .frame(height: theme.toolbarHeight)
             .background(.background)
             Divider()
-            if let thread = workspace.inbox.selected {
-                ThreadReader(thread: thread, reading: workspace.reading)
+            if let warning = workspace.library.warning {
+                Text(warning).padding(8).foregroundStyle(.red)
+            }
+            if let notice = workspace.session.notice {
+                HStack {
+                    Text(notice).lineLimit(2)
+                    Spacer()
+                    if workspace.session.showUndo {
+                        Button("Undo") { workspace.run(.undo) }
+                    }
+                    Button("Dismiss", systemImage: "xmark") { workspace.clearNotice() }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+                .padding(12)
+                .background(.quaternary)
+            }
+            content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            if !workspace.composingNew {
+                if let thread = workspace.inbox.selected {
+                    ThreadReader(
+                        thread: thread, reading: workspace.reading && workspace.editor == nil,
+                        replying: workspace.editor != nil
+                    )
                     .id(thread.id)
-            } else {
-                ContentUnavailableView("No messages", systemImage: "tray")
+                } else if workspace.mailbox == .inbox {
+                    ContentUnavailableView(
+                        "\(workspace.space.rawValue) inbox is clear", systemImage: "checkmark.circle")
+                } else {
+                    ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
+                }
+            }
+            if let editor = workspace.editor {
+                Composer(workspace: workspace, editor: editor)
+                    .id(editor.id)
+                    .layoutPriority(1)
+                    .transition(.opacity)
+            } else if let draft = workspace.folded {
+                FoldedDraft(workspace: workspace, editor: draft)
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: workspace.editor?.draft.threadID)
     }
 }
 
-private struct ToolButton: View {
+struct ToolButton: View {
     let command: MailCommand
     let workspace: Workspace
     let symbol: String

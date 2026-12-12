@@ -1,0 +1,128 @@
+import AppKit
+import MailCore
+import Testing
+
+@testable import MailApp
+
+@MainActor
+struct ConversationTests {
+    @Test func walkthroughKeepsDraftAndFilingInSeparateSpaces() throws {
+        let workspace = Workspace()
+        workspace.choose(.conversations)
+        workspace.run(.open)
+        workspace.run(.replyAll)
+        let editor = try #require(workspace.editor)
+        editor.draft.body = "The proofs look great."
+        editor.draft.caret = 4
+        workspace.run(.fold)
+        #expect(workspace.folded === editor)
+        workspace.run(.space(.personal))
+        #expect(!workspace.reading)
+        #expect(workspace.drafts.isEmpty)
+        workspace.run(.resume(editor.id))
+        #expect(workspace.editor == nil)
+        workspace.run(.archive)
+        #expect(workspace.inbox.selected == nil)
+        workspace.run(.space(.work))
+        #expect(!workspace.enabled(.undo))
+        #expect(workspace.reading)
+        #expect(workspace.mailbox == .conversations)
+        workspace.run(.reply)
+        #expect(workspace.editor === editor)
+        #expect(workspace.editor?.draft.caret == 4)
+        workspace.run(.space(.personal))
+        workspace.run(.undo)
+        #expect(workspace.inbox.selected?.latest.sender == "Mira Chen")
+        workspace.run(.reply)
+        #expect(workspace.editor?.draft.space == .personal)
+        workspace.run(.space(.work))
+        #expect(workspace.editor === editor)
+    }
+
+    @Test func localRecoveryReopensAReplyAndNewDraft() throws {
+        let directory = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
+        let file = DraftFile(url: directory.appending(path: "drafts.json"))
+        let first = Workspace(file: file)
+        first.run(.next)
+        first.run(.reply)
+        let reply = try #require(first.editor)
+        reply.draft.body = "🌿 Proofs"
+        reply.draft.caret = 3
+        first.run(.fold)
+        first.run(.space(.personal))
+        first.run(.compose)
+        first.editor?.draft.recipient = "ari@example.com"
+        first.editor?.draft.blindCopies = "mira@example.com"
+        first.run(.fold)
+        let reopened = Workspace(file: file)
+        reopened.run(.resume(reply.id))
+        #expect(reopened.inbox.selected?.id == 2)
+        #expect(reopened.editor?.draft == reply.draft)
+        reopened.run(.space(.personal))
+        #expect(reopened.drafts.count == 1)
+        #expect(reopened.folded?.draft.blindCopies == "mira@example.com")
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    @Test func schedulingFailureKeepsEditableDraftUntilSuccess() throws {
+        let workspace = Workspace()
+        workspace.run(.reply)
+        let editor = try #require(workspace.editor)
+        #expect(!workspace.enabled(.schedule))
+        editor.draft.body = "See you there."
+        workspace.run(.schedule)
+        #expect(workspace.results == [.later, .tomorrow, .failure])
+        workspace.run(.failure)
+        #expect(workspace.editor === editor)
+        #expect(workspace.session.notice?.contains("Couldn’t schedule") == true)
+        workspace.run(.schedule)
+        workspace.run(.tomorrow)
+        #expect(workspace.editor == nil)
+        #expect(workspace.drafts.isEmpty)
+        #expect(workspace.session.notice?.contains("Simulation") == true)
+    }
+
+    @Test func movePaletteAndEscapeStayScoped() throws {
+        let workspace = Workspace()
+        workspace.run(.move)
+        #expect(workspace.results == [.file(.projects), .file(.archive)])
+        let escape = try key("\u{1B}", code: 53)
+        #expect(workspace.handleKey(escape, editing: true))
+        #expect(workspace.palette)
+        #expect(workspace.step == nil)
+        #expect(workspace.handleKey(escape, editing: true))
+        #expect(!workspace.palette)
+        workspace.run(.space(.personal))
+        workspace.run(.move)
+        #expect(workspace.results == [.file(.receipts), .file(.archive)])
+        workspace.confirm()
+        #expect(workspace.inbox.selected == nil)
+        workspace.run(.undo)
+        #expect(workspace.inbox.selected != nil)
+    }
+
+    @Test func editorOwnsTypingAndUndoAndSendRequiresEditorFocus() throws {
+        let workspace = Workspace()
+        workspace.run(.reply)
+        workspace.editor?.draft.body = "Proofs"
+        let send = try key("\r", code: 36, modifiers: .command)
+        let undo = try key("z", code: 6, modifiers: .command)
+        let archive = try key("e", code: 14)
+        let move = try key("v", code: 9)
+        for event in [archive, move, undo] {
+            #expect(!workspace.handleKey(event, editing: true))
+        }
+        #expect(!workspace.handleKey(send, editing: false))
+        #expect(workspace.editor != nil)
+        #expect(workspace.handleKey(send, editing: true))
+        #expect(workspace.editor == nil)
+        #expect(workspace.session.notice == "Sent · Simulation")
+    }
+
+    private func key(_ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+    }
+}

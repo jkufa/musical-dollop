@@ -4,6 +4,8 @@ import SwiftUI
 struct ThreadReader: View {
     let thread: MailThread
     let reading: Bool
+    let replying: Bool
+    @State private var position = ScrollPosition(edge: .top)
     @FocusState private var focused: Bool
     @Environment(\.mailTheme) private var theme
 
@@ -27,6 +29,12 @@ struct ThreadReader: View {
                         }
                     }
                     .padding(.bottom, theme.readerInset)
+                }
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.containerSize.height
+                } action: { _, _ in
+                    if replying { position.scrollTo(edge: .bottom) }
                 }
                 .focused($focused)
             }

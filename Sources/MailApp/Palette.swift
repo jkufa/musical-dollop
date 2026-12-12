@@ -15,27 +15,45 @@ struct Palette: View {
             .accessibilityLabel("Close commands")
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    TextField("Search commands", text: $workspace.query)
+                    if let step = workspace.step {
+                        Button("Back", systemImage: "chevron.left") { workspace.showPalette() }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                        Text(workspace.title(for: step)).foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    TextField(workspace.step == nil ? "Search commands" : "Filter", text: $workspace.query)
                         .textFieldStyle(.plain)
                         .font(.title3)
                         .focused($searching)
                 }
                 .padding(16)
                 Divider()
-                VStack(spacing: 2) {
-                    ForEach(Array(workspace.results.enumerated()), id: \.element) { index, command in
-                        commandButton(command, index: index)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(Array(workspace.results.enumerated()), id: \.element) { index, command in
+                                commandButton(command, index: index).id(index)
+                            }
+                            if workspace.results.isEmpty {
+                                Text("No matching commands")
+                                    .foregroundStyle(.secondary)
+                                    .padding(18)
+                            }
+                        }
+                        .padding(6)
                     }
-                    if workspace.results.isEmpty {
-                        Text("No matching commands")
-                            .foregroundStyle(.secondary)
-                            .padding(18)
+                    .frame(height: min(316, CGFloat(max(1, workspace.results.count)) * 38 + 12))
+                    .onChange(of: workspace.highlight) { _, index in reader.scrollTo(index) }
+                    .onChange(of: workspace.query) { _, _ in reader.scrollTo(0) }
+                    .onChange(of: workspace.step) { _, _ in
+                        reader.scrollTo(0)
+                        searching = true
                     }
                 }
-                .padding(6)
             }
             .frame(width: 470)
             .background(.regularMaterial, in: .rect(cornerRadius: 14))
@@ -55,7 +73,7 @@ struct Palette: View {
                 Image(systemName: command.symbol)
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text(workspace.title(for: command))
+                Text(workspace.title(for: command)).lineLimit(1)
                 Spacer()
                 Text(command.shortcut).foregroundStyle(.secondary)
             }

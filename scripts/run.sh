@@ -23,4 +23,4 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 codesign --force --sign - "$bundle"
-open -n "$bundle"
+open "$bundle"

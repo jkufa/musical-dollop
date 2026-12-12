@@ -7,6 +7,7 @@ struct InboxList: NSViewRepresentable {
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
     let onOpen: () -> Void
+    var space: MailSpace = .work
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
 
@@ -48,17 +49,22 @@ struct InboxList: NSViewRepresentable {
         private var list: InboxList?
         private var theme: MailTheme?
         private var applying = false
+        private var positions: [MailSpace: (row: Int, offset: CGFloat)] = [:]
 
         func apply(_ next: InboxList, theme: MailTheme) {
             applying = true
             defer { applying = false }
             table.isEnabled = next.isEnabled
 
-            let changedInbox = list?.threads != next.threads
+            let switched = list?.space != next.space
+            if switched, let previousSpace = list?.space {
+                positions[previousSpace] = viewportAnchor()
+            }
+            let changedInbox = switched || list?.threads != next.threads
             let changedStyle = self.theme != theme
             let previous = list?.selectedIndex
             let selection = next.selectedIndex
-            let anchor = changedStyle && !changedInbox ? viewportAnchor() : nil
+            let anchor = switched ? positions[next.space] : (changedStyle && !changedInbox ? viewportAnchor() : nil)
             list = next
             self.theme = theme
 
@@ -77,12 +83,12 @@ struct InboxList: NSViewRepresentable {
                 if table.selectedRow != selection {
                     table.selectRowIndexes(IndexSet(integer: selection), byExtendingSelection: false)
                 }
-                if changedInbox || previous != selection {
-                    table.scrollRowToVisible(selection)
-                } else if let anchor {
+                if let anchor, next.threads.indices.contains(anchor.row) {
                     let row = table.rect(ofRow: anchor.row)
                     let offset = min(anchor.offset, max(0, table.visibleRect.height - row.height))
                     table.scroll(NSPoint(x: 0, y: row.minY - offset))
+                } else if changedInbox || previous != selection {
+                    table.scrollRowToVisible(selection)
                 }
             } else if table.selectedRow >= 0 {
                 table.deselectAll(nil)

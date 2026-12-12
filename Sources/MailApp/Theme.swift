@@ -13,6 +13,8 @@ struct MailTheme: Equatable {
     var rowInset: CGFloat { 16 }
     var rowVerticalPadding: CGFloat { density == .compact ? 7 : 12 }
     var readerInset: CGFloat { 28 }
+    var composerWidth: CGFloat { 550 }
+    var editorFont: NSFont { .preferredFont(forTextStyle: .title3) }
     var readerWidth: CGFloat { 680 }
     var toolbarHeight: CGFloat { 48 }
     var senderFont: Font { .body.weight(.semibold) }

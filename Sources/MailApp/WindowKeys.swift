@@ -28,6 +28,14 @@ struct WindowKeys: NSViewRepresentable {
             } else {
                 if wasReading == reading, let previousFocus, previousFocus.window === window {
                     window.makeFirstResponder(previousFocus)
+                    if previousFocus is DraftText.BodyView {
+                        Task { [weak previousFocus, weak window] in
+                            guard let previousFocus, let window, previousFocus.window === window,
+                                window.firstResponder === window || window.firstResponder == nil
+                            else { return }
+                            window.makeFirstResponder(previousFocus)
+                        }
+                    }
                 }
                 previousFocus = nil
             }
@@ -63,18 +71,38 @@ struct WindowKeys: NSViewRepresentable {
 
 extension Workspace {
     private func dismiss() -> Bool {
-        if palette { togglePalette() } else if reading { run(.open) } else { return false }
+        if palette {
+            if step == nil { togglePalette() } else { showPalette() }
+        } else if editor != nil {
+            run(.fold)
+        } else if reading {
+            run(.open)
+        } else {
+            return false
+        }
         return true
     }
 
     func handleKey(_ event: NSEvent, editing: Bool) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if modifiers == .command && event.keyCode == 36 && editing && !palette && editor != nil {
+            if !event.isARepeat { send() }
+            return true
+        }
         if modifiers == .command && key == "k" {
             togglePalette()
             return true
         }
-        guard modifiers.isEmpty, palette || !editing else { return false }
+        if !palette, let command = shortcut(key, modifiers: modifiers, editing: editing), enabled(command) {
+            if !event.isARepeat { run(command) }
+            return true
+        }
+        guard modifiers.isEmpty, palette || !editing || (event.keyCode == 53 && editor != nil) else { return false }
+        return navigate(event, key: key)
+    }
+
+    private func navigate(_ event: NSEvent, key: String?) -> Bool {
         switch event.keyCode {
         case 53:
             return dismiss()
@@ -94,5 +122,23 @@ extension Workspace {
             run(key == "j" ? .next : .previous)
         }
         return true
+    }
+
+    private func shortcut(_ key: String?, modifiers: NSEvent.ModifierFlags, editing: Bool) -> MailCommand? {
+        if modifiers == .command {
+            if key == "z" && !editing { return .undo }
+            let commands: [String: MailCommand] = [
+                "1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply,
+            ]
+            return commands[key ?? ""]
+        }
+        if modifiers == [.command, .shift] {
+            if key == "r" { return .replyAll }
+            if key == "s" { return .schedule }
+        }
+        guard modifiers.isEmpty, !editing else { return nil }
+        if key == "e" { return .archive }
+        if key == "v" { return .move }
+        return nil
     }
 }

@@ -1,7 +1,7 @@
 # Delight Mail delivery plan
 
-Delivery sequence for the [product direction](product-direction.md). Phase 0 is approved.
-The [Phase 1 walkthrough](../README.md#try-the-inbox) uses synthetic mail.
+Delivery sequence for the [product direction](product-direction.md). Phases 0 and 1 are approved.
+The [walkthrough](../README.md#try-the-inbox) uses synthetic mail.
 
 ## How to run a phase
 
@@ -30,9 +30,8 @@ HTML newsletter and a short personal note. Move through the list, open a thread 
 Return, click inside the reader, then use the keyboard and command palette again.
 Keep the selection stable when the layout changes.
 
-**Review the layout and reading experience.** Decide whether to keep the reader visible
-beside the list or give the list the full window until a thread opens. Set the default
-density and decide how much navigation stays visible.
+**Approved.** Keep the reader beside the list, with Return for full-width reading. Start
+with comfortable rows and a visible, collapsible sidebar. Keep compact rows available.
 
 ## 2. Work through a full conversation
 

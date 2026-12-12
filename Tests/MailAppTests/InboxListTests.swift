@@ -54,6 +54,30 @@ struct InboxListTests {
         #expect(workspace.inbox.selectedIndex == 0)
     }
 
+    @Test func switchingSpacesRestoresTheViewportEvenWhenSelectionIsOffscreen() throws {
+        _ = NSApplication.shared
+        let workspace = Workspace(threads: SampleMail.work(count: 500))
+        let work = InboxList(
+            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select,
+            onOpen: { workspace.run(.open) }, space: .work)
+        let personal = InboxList(
+            threads: SampleMail.inbox(count: 1), selectedIndex: 0, onSelect: workspace.select,
+            onOpen: { workspace.run(.open) }, space: .personal)
+        let host = NSHostingView(rootView: work)
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
+        host.layoutSubtreeIfNeeded()
+        let table = try #require(inboxTable(in: host))
+        table.scroll(NSPoint(x: 0, y: 4_300))
+        #expect(table.visibleRect.minY == 4_300)
+        host.rootView = personal
+        host.layoutSubtreeIfNeeded()
+        #expect(table.visibleRect.minY == 0)
+        host.rootView = work
+        host.layoutSubtreeIfNeeded()
+        #expect(table.visibleRect.minY == 4_300)
+        #expect(table.selectedRow == 0)
+    }
+
     private func inboxTable(in view: NSView) -> NSTableView? {
         if let table = view as? NSTableView { return table }
         return view.subviews.lazy.compactMap { self.inboxTable(in: $0) }.first
