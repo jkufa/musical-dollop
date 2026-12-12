@@ -1,0 +1,247 @@
+import MailCore
+import SwiftUI
+import Testing
+import WebKit
+
+@testable import MailApp
+
+@MainActor
+@Suite(.serialized)
+struct HotkeyTests {
+    @Test func sidebarAcrossFocusTargets() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("s", 1, [.command, .option])
+        #expect(!workspace.sidebar)
+        try app.press("j", 38)
+        #expect(workspace.inbox.selectedIndex == 1)
+        try app.focus(WKWebView.self)
+        try app.press("s", 1, [.command, .option])
+        #expect(workspace.sidebar)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.press("s", 1, [.command, .option])
+        #expect(!workspace.sidebar)
+        #expect(workspace.editor != nil)
+    }
+
+    @Test func zenIsExplicitAndRestoresLayout() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("\r", 36)
+        #expect(!workspace.zen)
+        try app.press("s", 1, [.option, .command])
+        try app.press("z", 6, [.option, .command])
+        #expect(workspace.zen)
+        try app.press("\u{1b}", 53)
+        #expect(!workspace.zen)
+        #expect(!workspace.sidebar)
+        try app.press("z", 6, [.option, .command])
+        try app.press("s", 1, [.option, .command])
+        #expect(!workspace.zen)
+        #expect(workspace.sidebar)
+        #expect(workspace.inbox.selectedIndex == 0)
+    }
+
+    @Test func jumpAndCycleWithoutSidebar() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("s", 1, [.command, .option])
+        try app.press("j", 38, .command)
+        #expect(workspace.step == .jump)
+        #expect(workspace.results.contains(.section(.projects)))
+        #expect(!workspace.results.contains(.section(.receipts)))
+        try app.press("\u{f701}", 125, .function)
+        try app.press("\r", 36)
+        #expect(workspace.mailbox == .unread)
+        #expect(!workspace.palette)
+        try app.press("\t", 48, [.control, .shift])
+        #expect(workspace.mailbox == .inbox)
+        try app.press("\t", 48, [.control, .shift])
+        #expect(workspace.mailbox == .settled)
+        try app.press("\t", 48, .control)
+        #expect(workspace.mailbox == .inbox)
+        #expect(!workspace.sidebar)
+    }
+
+    @Test func replyAndUndoSettle() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.press("2", 19, .command)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        let draft = try #require(workspace.editor)
+        try app.press("e", 14)
+        try app.press("j", 38)
+        try app.press("\r", 36)
+        #expect(workspace.editor === draft)
+        #expect(workspace.inbox.selected?.id == 1)
+        try app.insert("Six works.")
+        try app.press("\r", 36, .command)
+        #expect(workspace.editor == nil)
+        #expect(workspace.inbox.selected == nil)
+        #expect(workspace.session.mail.lastDestination == .settled)
+        try app.press("z", 6, .command)
+        #expect(workspace.inbox.selected?.id == 1)
+        #expect(workspace.drafts.isEmpty)
+        try app.press("1", 18, .command)
+        #expect(workspace.inbox.threads.count == 12)
+    }
+
+    @Test func replyFillsThePaneAndKeepsTheCaretInZen() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, [.command, .shift])
+        try app.focus(DraftText.BodyView.self)
+        let editor = try #require(app.workspace.editor)
+        #expect(editor.extraFields)
+        let width = editor.bodyView.bounds.width
+        #expect(width > 550)
+        try app.insert("ac")
+        editor.bodyView.setSelectedRange(NSRange(location: 1, length: 0))
+        try app.press("z", 6, [.option, .command])
+        #expect(app.workspace.zen)
+        #expect(editor.bodyView.bounds.width > width)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while editor.bodyView.bounds.width < app.host.bounds.width - 80 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            app.host.needsLayout = true
+            app.host.layoutSubtreeIfNeeded()
+        }
+        #expect(editor.bodyView.bounds.width >= app.host.bounds.width - 80)
+        #expect(app.window.firstResponder === editor.bodyView)
+        try app.insert("b")
+        #expect(editor.draft.body == "abc")
+    }
+
+    @Test func draftHistoryStaysInItsSpace() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("n", 45, .command)
+        let work = try #require(app.workspace.editor)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Proofs")
+        try app.press("2", 19, .command)
+        try app.press("r", 15, .command)
+        let personal = try #require(app.workspace.editor)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Dinner")
+        try app.press("1", 18, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.press("z", 6, .command)
+        #expect(work.draft.body.isEmpty)
+        #expect(personal.draft.body == "Dinner")
+        try app.press("Z", 6, [.command, .shift])
+        #expect(work.draft.body == "Proofs")
+    }
+
+    @Test func paletteAndEditorKeepTheirOwnShortcuts() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Proofs")
+        try app.press("\u{1b}", 53)
+        #expect(app.workspace.editor == nil)
+        try app.press("j", 38, .command)
+        app.workspace.query = "draft"
+        try app.press("\r", 36)
+        #expect(app.workspace.step == .drafts)
+        try app.press("\r", 36)
+        #expect(app.workspace.editor?.draft.body == "Proofs")
+        #expect(!app.workspace.palette)
+    }
+
+    @Test func schedulingIsSeparateFromSettling() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("See you then.")
+        try app.press("S", 1, [.command, .shift])
+        #expect(app.workspace.step == .schedule)
+        try app.press("\r", 36)
+        #expect(app.workspace.editor == nil)
+        #expect(app.workspace.inbox.selected?.id == 1)
+        #expect(app.workspace.session.mail.lastDestination == nil)
+    }
+
+    @Test func densitySamplesAndPaletteShortcuts() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.focus(ConversationTable.self)
+        try app.press("D", 2, [.command, .shift])
+        #expect(app.workspace.density == .compact)
+        try app.press("L", 37, [.command, .shift])
+        #expect(app.workspace.inbox.threads.count == 10_000)
+        try app.press("k", 40, .command)
+        #expect(app.workspace.palette)
+        try app.press("\u{1b}", 53)
+        #expect(!app.workspace.palette)
+        try app.press("e", 14)
+        #expect(app.workspace.inbox.selected?.id == 2)
+        try app.press("v", 9)
+        #expect(app.workspace.step == .move)
+    }
+}
+
+@MainActor
+private final class TestWindow {
+    let workspace = Workspace()
+    let window: NSWindow
+    let host: NSHostingView<MailWindow>
+
+    init() {
+        _ = NSApplication.shared
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        host = NSHostingView(rootView: MailWindow(workspace: workspace))
+        window.contentView = host
+        #expect(!window.isVisible)
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    func focus<ViewType: NSView>(_ type: ViewType.Type) throws {
+        let target = try #require(find(type, in: host))
+        try #require(window.makeFirstResponder(target))
+        try #require(window.firstResponder === target)
+    }
+
+    private func find<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {
+        if let target = view as? ViewType { return target }
+        return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
+    }
+
+    func insert(_ text: String) throws {
+        let editor = try #require(window.firstResponder as? DraftText.BodyView)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func press(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: false, keyCode: code))
+        try #require(event.window === window)
+        NSApplication.shared.sendEvent(event)
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+}

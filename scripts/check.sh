@@ -6,10 +6,10 @@ groups=()
 no_build=0
 for arg in "$@"; do
     case "$arg" in
-    swift | build | analyze) groups+=("$arg") ;;
+    swift | build | hotkeys | analyze) groups+=("$arg") ;;
     --no-build | --lint-only) no_build=1 ;;
     *)
-        echo "usage: $0 [--no-build | --lint-only] [swift] [build] [analyze]" >&2
+        echo "usage: $0 [--no-build | --lint-only] [swift] [build] [hotkeys] [analyze]" >&2
         exit 2
         ;;
     esac
@@ -50,9 +50,11 @@ if [[ ! -f Package.swift ]]; then
     exit 0
 fi
 
-if want build; then
+if want build || want hotkeys; then
     mkdir -p .local/logs
-    if [[ -d Tests ]]; then
+    if want hotkeys && ! want build; then
+        command=(swift test --filter HotkeyTests)
+    elif [[ -d Tests ]]; then
         command=(swift test)
     else
         command=(swift build)
@@ -60,6 +62,10 @@ if want build; then
     if ! "${command[@]}" -Xswiftc -warnings-as-errors -Xcc -Werror >.local/logs/build.log 2>&1; then
         tail -60 .local/logs/build.log >&2
         echo "Full log: .local/logs/build.log" >&2
+        exit 1
+    fi
+    if want hotkeys && ! grep -q "Suite HotkeyTests passed" .local/logs/build.log; then
+        echo "Expected shortcut tests to run. See .local/logs/build.log" >&2
         exit 1
     fi
     echo "ok    ${command[*]}"

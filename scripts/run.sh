@@ -2,6 +2,11 @@
 set -euo pipefail
 cd -P "$(dirname "$0")/.."
 
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--build-only" ) ]]; then
+    echo "usage: $0 [--build-only]" >&2
+    exit 2
+fi
+
 swift build --product Delight
 bundle="$PWD/.local/Delight.app"
 mkdir -p "$bundle/Contents/MacOS"
@@ -23,4 +28,4 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 codesign --force --sign - "$bundle"
-open "$bundle"
+if [[ $# -eq 0 ]]; then open "$bundle"; fi

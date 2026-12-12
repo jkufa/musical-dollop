@@ -18,6 +18,7 @@
 - Keep mail operations in `Sources/MailCore/` so tests and command-line tools can run without a window.
   Keep UI imports out of the core. Put platform services such as Keychain and EventKit behind interfaces.
 - Keep tests in `Tests/`. Exercise mail operations against fixtures or an isolated test mailbox.
+- For shortcut or focus changes, extend the offscreen Swift Testing suite and run `scripts/check.sh hotkeys`.
 - Use typographic apostrophes in user-facing copy.
 
 ## Local data
