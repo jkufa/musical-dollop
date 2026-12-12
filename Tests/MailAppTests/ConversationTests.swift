@@ -74,12 +74,12 @@ struct ConversationTests {
         #expect(workspace.results == [.later, .tomorrow, .failure])
         workspace.run(.failure)
         #expect(workspace.editor === editor)
-        #expect(workspace.session.notice?.contains("Couldn’t schedule") == true)
+        #expect(workspace.session.notice?.text.contains("Couldn’t schedule") == true)
         workspace.run(.schedule)
         workspace.run(.tomorrow)
         #expect(workspace.editor == nil)
         #expect(workspace.drafts.isEmpty)
-        #expect(workspace.session.notice?.contains("Simulation") == true)
+        #expect(workspace.session.notice?.text.contains("Simulation") == true)
     }
 
     @Test func movePaletteAndEscapeStayScoped() throws {
@@ -116,7 +116,7 @@ struct ConversationTests {
         #expect(workspace.editor != nil)
         #expect(workspace.handleKey(send, editing: true, composing: true))
         #expect(workspace.editor == nil)
-        #expect(workspace.session.notice == "Queued and settled · Simulation")
+        #expect(workspace.session.notice?.text == "Queued and settled · Simulation")
     }
 
     @Test func onlyImmediateInboxRepliesSettleTheirSource() throws {

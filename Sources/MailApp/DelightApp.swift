@@ -102,6 +102,11 @@ struct MailWindow: View {
                         idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
                     )
                     .clipped()
+                    .overlay(alignment: .bottom) {
+                        if workspace.editor != nil && !workspace.zen {
+                            MailToasts(workspace: workspace)
+                        }
+                    }
                     .accessibilityHidden(workspace.zen)
                     .disabled(workspace.zen)
                     .layoutPriority(1)
@@ -321,56 +326,46 @@ private struct ReaderPane: View {
             .frame(height: theme.toolbarHeight)
             .background(.background)
             Divider()
-            if let warning = workspace.library.warning ?? workspace.storageWarning {
-                Text(warning).padding(8).foregroundStyle(.red)
-            }
-            SendCountdown(workspace: workspace)
-            if let notice = workspace.session.notice, !workspace.session.showingCountdown {
-                HStack {
-                    Text(notice).lineLimit(2)
-                    Spacer()
-                    if let item = workspace.session.outbox.first(where: { delivery in
-                        delivery.id == workspace.session.recent && delivery.immediate != true
-                            && delivery.state == .queued
-                    }) {
-                        Button("Undo Send") { workspace.recall(item) }
-                    }
-                    if workspace.session.showUndo {
-                        Button(workspace.session.mail.lastDestination == .settled ? "Undo settle" : "Undo") {
-                            workspace.run(.undo)
-                        }
-                    }
-                    Button("Dismiss", systemImage: "xmark") { workspace.clearNotice() }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                }
-                .padding(12)
-                .background(.quaternary)
-            }
             content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .top) {
+            if workspace.zen && workspace.editor != nil {
+                MailToasts(workspace: workspace, inToolbar: true)
+            }
         }
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @ViewBuilder private var readingSurface: some View {
+        if workspace.mailbox.isCollection {
+            CollectionReader(workspace: workspace)
+        } else {
+            if let thread = workspace.inbox.selected {
+                ThreadReader(
+                    thread: thread, reading: workspace.zen && workspace.editor == nil,
+                    replying: workspace.editor != nil
+                )
+                .id(thread.id)
+            } else if !workspace.session.mail.search.isEmpty {
+                ContentUnavailableView("No matches", systemImage: "magnifyingglass")
+            } else if workspace.mailbox == .inbox {
+                ContentUnavailableView(
+                    "\(workspace.space.rawValue) inbox is clear", systemImage: "checkmark.circle")
+            } else {
+                ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
+            }
+        }
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
-            if workspace.mailbox.isCollection {
-                CollectionReader(workspace: workspace)
-            } else if workspace.showsConversation {
-                if let thread = workspace.inbox.selected {
-                    ThreadReader(
-                        thread: thread, reading: workspace.zen && workspace.editor == nil,
-                        replying: workspace.editor != nil
-                    )
-                    .id(thread.id)
-                } else if !workspace.session.mail.search.isEmpty {
-                    ContentUnavailableView("No matches", systemImage: "magnifyingglass")
-                } else if workspace.mailbox == .inbox {
-                    ContentUnavailableView(
-                        "\(workspace.space.rawValue) inbox is clear", systemImage: "checkmark.circle")
-                } else {
-                    ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
-                }
+            if workspace.mailbox.isCollection || workspace.showsConversation {
+                readingSurface
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        if workspace.editor == nil { MailToasts(workspace: workspace) }
+                    }
             }
             if let editor = workspace.editor {
                 Composer(workspace: workspace, editor: editor)

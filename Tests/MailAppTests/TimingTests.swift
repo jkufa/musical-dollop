@@ -85,7 +85,7 @@ struct TimingTests {
         workspace.run(.schedule)
         workspace.run(.tomorrow)
         let item = try #require(workspace.session.outbox.first)
-        #expect(workspace.session.notice?.contains("Queued on this Mac") == true)
+        #expect(workspace.session.notice?.text.contains("Queued on this Mac") == true)
         workspace.recall(item)
         workspace.process(now: .distantFuture)
         #expect(workspace.editor?.draft == draft)

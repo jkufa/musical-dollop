@@ -16,10 +16,10 @@ extension Workspace {
             if inbox.selected == nil { session.zen = false }
             if !cancel {
                 let label = reminder.kind == .snooze ? "Snoozed until " : "Follow up "
-                session.notice = label + reminder.due.mailTime
+                session.notice = MailNotice(label + reminder.due.mailTime)
             }
         } catch {
-            session.notice = "Couldn’t update reminders."
+            session.notice = MailNotice("Couldn’t update reminders.", isError: true)
         }
     }
 
@@ -27,7 +27,7 @@ extension Workspace {
         var updated = session.mail
         updated.reveal(reminder.thread)
         guard updated.inbox.selected?.id == reminder.thread else {
-            session.notice = "This conversation is hidden. Check snoozes and hidden senders."
+            session.notice = MailNotice("This conversation is hidden. Check snoozes and hidden senders.", isError: true)
             return
         }
         session.editor = nil
@@ -49,10 +49,9 @@ extension Workspace {
             session.outbox = try database.pending(in: space)
             if item.settledThread != nil { try reloadMail(session) }
             clearNotice()
-            session.recent = item.id
-            session.notice = "Queued on this Mac · " + date.mailTime + " · Simulation"
+            session.notice = MailNotice("Queued on this Mac · " + date.mailTime + " · Simulation", delivery: item.id)
         } catch {
-            session.notice = "Couldn’t change the time. Check the Outbox."
+            session.notice = MailNotice("Couldn’t change the time. Check the Outbox.", isError: true)
         }
     }
 }

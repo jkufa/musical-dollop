@@ -41,7 +41,7 @@ extension Workspace {
             session.mail = updated
         } catch {
             clearNotice()
-            session.notice = "Couldn’t change folders. Try again."
+            session.notice = MailNotice("Couldn’t change folders. Try again.", isError: true)
         }
     }
 
@@ -52,7 +52,7 @@ extension Workspace {
             try reloadMail(session)
             clearNotice()
         } catch {
-            session.notice = "Couldn’t update sender settings."
+            session.notice = MailNotice("Couldn’t update sender settings.", isError: true)
         }
     }
 
@@ -63,33 +63,33 @@ extension Workspace {
             let item = try database.enqueue(draft, due: due, settle: settle, immediate: immediate)
             session.outbox.append(item)
             session.outbox.sort { $0.due < $1.due }
-            finishDraft(message)
-            session.recent = item.id
+            finishDraft(MailNotice(message, undoFiling: settle, delivery: item.id))
             if settle {
                 session.mail.file(in: .settled)
-                session.showUndo = true
                 if inbox.selected == nil { session.zen = false }
             }
         } catch {
-            session.notice = "Couldn’t queue this message. Your draft is still here."
+            session.notice = MailNotice("Couldn’t queue this message. Your draft is still here.", isError: true)
             library.save()
         }
     }
 
     func process(now: Date) {
         for account in [work, personal] {
+            account.expireNotice(at: now)
             do {
                 guard let database else { throw MailStoreError.database }
                 try processReminders(account, now: now)
                 guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
                 try database.runDue(in: account.mail.space, now: now)
                 replaceOutbox(try database.pending(in: account.mail.space), for: account)
-                if let recent = account.recent, !account.outbox.contains(where: { $0.id == recent }) {
-                    account.notice = "Sent · Simulation"
-                    account.recent = nil
+                if let notice = account.notice, let id = notice.delivery,
+                    !account.outbox.contains(where: { $0.id == id })
+                {
+                    account.notice = MailNotice("Sent · Simulation", undoFiling: notice.undoFiling, now: now)
                 }
             } catch {
-                account.notice = "Can’t check delivery. Check the Outbox."
+                account.notice = MailNotice("Can’t check delivery. Check the Outbox.", isError: true)
             }
         }
     }
@@ -116,7 +116,7 @@ extension Workspace {
             try reloadMail(session)
             run(.resume(editor.id))
         } catch {
-            session.notice = "Couldn’t undo send. Check the Outbox."
+            session.notice = MailNotice("Couldn’t undo send. Check the Outbox.", isError: true)
         }
     }
 
@@ -126,9 +126,9 @@ extension Workspace {
             try database.retry(item, in: space)
             session.outbox = try database.pending(in: space)
             clearNotice()
-            session.notice = "Sent · Simulation"
+            session.notice = MailNotice("Sent · Simulation")
         } catch {
-            session.notice = "Couldn’t confirm delivery. Check the Outbox."
+            session.notice = MailNotice("Couldn’t confirm delivery. Check the Outbox.", isError: true)
         }
     }
 }

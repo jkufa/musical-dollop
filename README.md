@@ -75,6 +75,13 @@ Unread, Conversations and Newsletters filter the current inbox. Reading leaves t
 Closing the palette returns focus to the previous view when it’s still available.
 The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
 
+## In-app notifications
+
+Confirmations float over the reader and fade after five seconds. While writing, look over
+the message list or at the top in Zen Mode. Errors stay until dismissed or replaced.
+Closing a toast leaves filing undo available with ⌘Z. The send countdown stays available
+for the full Undo Send delay.
+
 ## Test delivery
 
 Use synthetic files and text only. The paperclip adds up to 5 MB in total. Click a file to remove it.

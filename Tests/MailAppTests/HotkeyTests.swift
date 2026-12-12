@@ -374,6 +374,31 @@ struct HotkeyTests {
         #expect(app.workspace.session.mail.lastDestination == nil)
     }
 
+    @Test func toastsKeepTheReaderAndEditorInPlace() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.press("j", 38)
+        try app.focus(WKWebView.self)
+        let webView = try #require(app.window.firstResponder as? WKWebView)
+        let frame = webView.convert(webView.bounds, to: app.host)
+        workspace.run(.followUp)
+        workspace.run(.later)
+        app.host.layoutSubtreeIfNeeded()
+        #expect(workspace.session.visibleNotice != nil)
+        #expect(webView.convert(webView.bounds, to: app.host) == frame)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Draft")
+        let body = try #require(workspace.editor?.bodyView)
+        let editorFrame = body.convert(body.bounds, to: app.host)
+        workspace.run(.failure)
+        app.host.layoutSubtreeIfNeeded()
+        #expect(workspace.session.visibleNotice?.isError == true)
+        #expect(body.convert(body.bounds, to: app.host) == editorFrame)
+        #expect(app.window.firstResponder === body)
+    }
+
     @Test func densitySamplesAndPaletteShortcuts() throws {
         let app = TestWindow()
         defer { app.close() }

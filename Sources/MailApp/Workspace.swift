@@ -11,10 +11,8 @@ final class SpaceSession {
     var collectionSearch: String?
     var zen = false
     var editor: DraftEditor?
-    var notice: String?
-    var showUndo = false
+    var notice: MailNotice?
     var outbox: [Delivery] = []
-    var recent: UUID?
     var reminders: [Reminder] = []
 
     init(space: MailSpace, threads: [MailThread]) {
@@ -120,8 +118,6 @@ final class Workspace {
 
     func clearNotice() {
         session.notice = nil
-        session.showUndo = false
-        session.recent = nil
     }
 
     func title(for command: MailCommand) -> String {
@@ -258,8 +254,7 @@ final class Workspace {
         persistFiling(updated, thread: thread)
         guard session.mail.location(thread) == folder else { return }
         if inbox.selected == nil { session.zen = false }
-        session.notice = folder == .settled ? "Settled" : "Moved to " + folder.rawValue
-        session.showUndo = true
+        session.notice = MailNotice(folder == .settled ? "Settled" : "Moved to " + folder.rawValue, undoFiling: true)
     }
 
     private func compose(_ command: MailCommand) {
@@ -280,7 +275,7 @@ final class Workspace {
             if let thread = saved.draft.threadID, thread != inbox.selected?.id { session.mail.reveal(thread) }
             session.editor = saved
         case .failure:
-            session.notice = "Couldn’t schedule. Try again."
+            session.notice = MailNotice("Couldn’t schedule. Try again.", isError: true)
             library.save()
         default: break
         }
@@ -299,11 +294,11 @@ final class Workspace {
             message: settle ? "Queued and settled · Simulation" : "Queued · Simulation")
     }
 
-    func finishDraft(_ message: String?) {
+    func finishDraft(_ notice: MailNotice?) {
         guard let editor else { return }
         session.editor = nil
         library.remove(editor)
-        session.notice = message
+        session.notice = notice
     }
 
     private func chooseTime(_ command: MailCommand) {
