@@ -1,0 +1,56 @@
+public enum MessageBody: Equatable, Sendable {
+    case plain(String)
+    case html(String)
+}
+
+public struct MailMessage: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let sender: String
+    public let address: String
+    public let timestamp: String
+    public let body: MessageBody
+}
+
+public struct MailThread: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let subject: String
+    public let preview: String
+    public let unread: Bool
+    public let messages: [MailMessage]
+    public let latest: MailMessage
+
+    init(id: Int, subject: String, preview: String, unread: Bool, earlier: [MailMessage] = [], latest: MailMessage) {
+        self.id = id
+        self.subject = subject
+        self.preview = preview
+        self.unread = unread
+        self.messages = earlier + [latest]
+        self.latest = latest
+    }
+}
+
+public struct Inbox: Sendable {
+    public let threads: [MailThread]
+    public private(set) var selectedIndex: Int?
+
+    public init(threads: [MailThread]) {
+        self.threads = threads
+        selectedIndex = threads.indices.first
+    }
+
+    public var selected: MailThread? {
+        selectedIndex.map { threads[$0] }
+    }
+
+    public mutating func select(id: Int) {
+        if let index = threads.firstIndex(where: { $0.id == id }) {
+            selectedIndex = index
+        }
+    }
+
+    public mutating func move(by offset: Int) {
+        guard let index = selectedIndex else { return }
+        let clampedOffset = min(max(offset, -index), threads.count - 1 - index)
+        selectedIndex = index + clampedOffset
+    }
+}
