@@ -12,7 +12,7 @@ window. You can also run `swift run Delight` from the terminal.
 
 Quit an older build first. Check the running revision in the Delight menu. Use sample text only. Drafts, including recipients and the body caret,
 are stored as plain JSON in the ignored `.local/sample-drafts.json`. Run one copy at a time.
-Filing, selection and undo history last until you quit. Each draft keeps its own body text undo
+Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⌘⇧R to reply to everyone. Type a line, move
@@ -63,6 +63,23 @@ replies in other folders leave the inbox unchanged. Settled is local to each sam
 Unread, Conversations and Newsletters filter the current inbox. Reading leaves the fixtures unchanged.
 Closing the palette returns focus to the previous view when it’s still available.
 The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
+
+## Test delivery
+
+Use synthetic files and text only. The paperclip adds up to 5 MB in total. Click a file to remove it.
+The message body uses macOS spell checking. Drafts, attachments and local delivery records are
+unencrypted in the ignored development directory. Use one running copy of Delight.
+
+Press ⌘Return to queue a reply for ten seconds. Undo Send restores the draft and its source
+conversation unless you’ve moved the thread elsewhere. Undo settle only changes filing.
+Outbox keeps pending messages across restarts. Keep the window open for the local simulation.
+A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the
+isolated recipient’s receipt before any retry. Tests inject both failures.
+
+Settle moves a thread out of Inbox into Settled in the sample mailbox. All messages stay
+in the cache. Use the reader’s ellipsis menu to simulate blocking a sender or unsubscribing
+from a newsletter. Both hide that sender in this Space’s inbox. Reverse the rule in Outbox.
+These actions never contact a mailing list or a live account.
 
 ## Offline mailbox
 

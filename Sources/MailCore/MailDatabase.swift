@@ -43,6 +43,16 @@ public final class MailDatabase {
         }
     }
 
+    func contains(in space: MailSpace, category: String, key: String) throws -> Bool {
+        var found = false
+        try execute(
+            "SELECT 1 FROM records WHERE account=? AND category=? AND identity=?", [space.rawValue, category, key]
+        ) { _ in
+            found = true
+        }
+        return found
+    }
+
     func put<Value: Encodable>(_ value: Value, in space: MailSpace, category: String, key: String) throws {
         let data = try JSONEncoder().encode(value)
         try execute("INSERT OR REPLACE INTO records VALUES(?,?,?,?)", [space.rawValue, category, key], data)

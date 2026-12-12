@@ -19,6 +19,12 @@ struct DelightApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     workspace.library.save()
                 }
+                .task {
+                    while !Task.isCancelled {
+                        workspace.process(now: Date())
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                }
                 .onDisappear { workspace.library.save() }
                 .onAppear {
                     NSApp.setActivationPolicy(.regular)
@@ -159,6 +165,7 @@ private struct Sidebar: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .padding(.horizontal, 8)
             }
+            OutboxMenu(workspace: workspace)
             if !workspace.drafts.isEmpty {
                 Menu {
                     ForEach(workspace.drafts) { editor in
@@ -262,6 +269,7 @@ private struct ReaderPane: View {
                     Divider().frame(height: 15).padding(.horizontal, 4)
                     ToolButton(.settle, workspace: workspace)
                     ToolButton(.move, workspace: workspace)
+                    SenderMenu(workspace: workspace)
                     Divider().frame(height: 15).padding(.horizontal, 4)
                     Button {
                         workspace.togglePalette()
@@ -288,6 +296,11 @@ private struct ReaderPane: View {
                 HStack {
                     Text(notice).lineLimit(2)
                     Spacer()
+                    if let item = workspace.session.outbox.first(where: { delivery in
+                        delivery.id == workspace.session.recent && delivery.state == .queued
+                    }) {
+                        Button("Undo Send") { workspace.recall(item) }
+                    }
                     if workspace.session.showUndo {
                         Button(workspace.session.mail.lastDestination == .settled ? "Undo settle" : "Undo") {
                             workspace.run(.undo)

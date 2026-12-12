@@ -19,7 +19,10 @@ enum CLI {
             case "status":
                 let count = try database.threads(in: space).count
                 let cursor = try database.cursor(in: space)
-                output("\(space.rawValue) · \(count) threads · revision \(cursor)")
+                let filed = try database.placements(in: space).filter { $0.destination != .inbox }.count
+                let pending = try database.pending(in: space).count
+                output(
+                    "\(space.rawValue) · \(count) threads · revision \(cursor) · \(filed) filed · \(pending) pending")
             default: usage()
             }
         } catch {

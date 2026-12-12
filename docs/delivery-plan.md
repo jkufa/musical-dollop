@@ -61,6 +61,9 @@ With explicit authorization for each live account, try a bounded read-only sync.
 that previewing unread mail leaves it unread on the provider. Reopen the app offline
 and search cached mail. Test both accounts independently.
 
+**Local validation.** Both sample accounts support incremental sync, offline reads and search.
+Live consent, provider-specific message parsing and unread state still need verification.
+
 **Review accuracy and trust.** Check thread grouping, search, HTML fidelity and speed.
 Decide which account is ready for live changes. A blocked work account needn’t delay
 the personal inbox.
@@ -74,6 +77,11 @@ isolated recipient first. Add unsubscribe and block with clear consequences.
 Use a test mailbox to interrupt a send, reconnect and verify that a draft survives
 without a duplicate delivery. Check filed mail from a second client. Trial an approved
 account in normal use and record what still makes you reach for Apple Mail.
+
+**Local validation.** Settle removes Inbox membership and keeps the thread in Settled. A second
+SQLite client observes the filing. An isolated recipient records one receipt per draft UUID.
+Tests interrupt delivery both before acceptance and after acceptance. Block and unsubscribe
+use reversible sample rules. A live trial and provider mapping are still outstanding.
 
 **Review daily use.** Resolve blockers before expanding scope. Revisit visual identity
 here if the stock interface is working well. Keep branding experiments independent of

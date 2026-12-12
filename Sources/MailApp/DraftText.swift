@@ -39,6 +39,7 @@ struct DraftText: NSViewRepresentable {
             importsGraphics = false
             drawsBackground = false
             allowsUndo = true
+            isContinuousSpellCheckingEnabled = true
             isVerticallyResizable = true
             isHorizontallyResizable = false
             autoresizingMask = [.width]

@@ -10,6 +10,13 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
     public var subject: String
     public var body = ""
     public var caret = 0
+    public var attachments: [Attachment]?
+
+    public mutating func attach(name: String, data: Data) throws {
+        guard !name.isEmpty, data.count <= 5_000_000 - (attachments ?? []).reduce(0, { $0 + $1.data.count })
+        else { throw MailStoreError.invalidChange }
+        attachments = (attachments ?? []) + [Attachment(id: UUID(), name: name, data: data)]
+    }
 
     public init(space: MailSpace, replyingTo thread: MailThread? = nil, all: Bool = false) {
         id = UUID()
@@ -29,6 +36,12 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
         let words = body.split(whereSeparator: \.isWhitespace).prefix(10)
         return words.isEmpty ? (subject.isEmpty ? "New message" : subject) : words.joined(separator: " ")
     }
+}
+
+public struct Attachment: Codable, Equatable, Sendable, Identifiable {
+    public let id: UUID
+    public let name: String
+    public let data: Data
 }
 
 public struct DraftFile: Sendable {

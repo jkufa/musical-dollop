@@ -116,7 +116,7 @@ struct ConversationTests {
         #expect(workspace.editor != nil)
         #expect(workspace.handleKey(send, editing: true))
         #expect(workspace.editor == nil)
-        #expect(workspace.session.notice == "Replied and settled · Simulation")
+        #expect(workspace.session.notice == "Queued and settled · Simulation")
     }
 
     @Test func onlyImmediateInboxRepliesSettleTheirSource() throws {

@@ -61,6 +61,19 @@ public struct AccountMail: Sendable {
         if let selected { select(selected) }
     }
 
+    public private(set) var rules: [SenderRule] = []
+
+    public func location(_ id: Int) -> Mailbox { locations[id] ?? .inbox }
+
+    public mutating func apply(_ placements: [Placement], rules: [SenderRule]) {
+        let selected = inbox.selected?.id
+        locations = Dictionary(uniqueKeysWithValues: placements.map { ($0.thread, $0.destination) })
+        self.rules = rules
+        history.removeAll { locations[$0.id] != $0.destination }
+        reload()
+        if let selected { select(selected) }
+    }
+
     private var threads: [MailThread]
     private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
@@ -78,6 +91,7 @@ public struct AccountMail: Sendable {
         inbox = Inbox(threads: threads)
     }
 
+    public var lastFiled: Int? { history.last?.id }
     public var lastDestination: Mailbox? { history.last?.destination }
 
     public mutating func choose(_ folder: Mailbox) {
@@ -129,9 +143,11 @@ public struct AccountMail: Sendable {
     }
 
     private mutating func reload() {
+        let hidden = Set(rules.map(\.address))
         inbox = Inbox(
             threads: threads.filter { thread in
                 (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
+                    && (mailbox.folder != .inbox || !hidden.contains(thread.latest.address.lowercased()))
                     && thread.matches(search, in: space)
             })
     }

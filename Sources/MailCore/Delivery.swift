@@ -1,0 +1,115 @@
+import Foundation
+
+public struct Delivery: Codable, Identifiable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable {
+        case queued, failed, uncertain
+    }
+    public let id: UUID
+    public let subject: String
+    public let settledThread: Int?
+    public var due: Date
+    public var state: State
+}
+
+public enum TransportOutcome: Sendable {
+    case accepted, offline, lostConfirmation
+}
+
+extension MailDatabase {
+    public func pending(in space: MailSpace) throws -> [Delivery] {
+        try records(Delivery.self, in: space, category: "outbox").sorted { $0.due < $1.due }
+    }
+
+    public func received(in space: MailSpace) throws -> [Draft] {
+        try records(Draft.self, in: space, category: "receipt")
+    }
+
+    @discardableResult
+    public func enqueue(_ draft: Draft, due: Date, settle: Bool = false) throws -> Delivery {
+        guard draft.ready else { throw MailStoreError.invalidChange }
+        return try transaction {
+            let key = draft.id.uuidString
+            guard try !contains(in: draft.space, category: "receipt", key: key),
+                try !contains(in: draft.space, category: "outbox", key: key)
+            else { throw MailStoreError.conflict }
+            let item = Delivery(
+                id: draft.id, subject: draft.subject, settledThread: settle ? draft.threadID : nil, due: due,
+                state: .queued)
+            try put(draft, in: draft.space, category: "payload", key: key)
+            try put(item, in: draft.space, category: "outbox", key: key)
+            if let thread = item.settledThread {
+                try file(thread, in: draft.space, destination: .settled, owner: draft.id)
+            }
+            return item
+        }
+    }
+
+    public func recall(_ item: Delivery, in space: MailSpace) throws -> Draft {
+        try transaction {
+            let draft = try payload(item, in: space)
+            guard item.state != .uncertain else { throw MailStoreError.conflict }
+            try restoreLocation(item, in: space)
+            try put(draft, in: space, category: "recovered", key: item.id.uuidString)
+            try clear(item, in: space)
+            return draft
+        }
+    }
+
+    public func recovered(in space: MailSpace) throws -> [Draft] {
+        try records(Draft.self, in: space, category: "recovered")
+    }
+
+    public func acknowledge(_ draft: Draft) throws {
+        try remove(in: draft.space, category: "recovered", key: draft.id.uuidString)
+    }
+
+    public func runDue(in space: MailSpace, now: Date, outcome: TransportOutcome = .accepted) throws {
+        for item in try pending(in: space) where item.state == .queued && item.due <= now {
+            try attempt(item, in: space, outcome: outcome)
+        }
+    }
+
+    public func retry(_ item: Delivery, in space: MailSpace) throws {
+        guard item.state != .queued else { throw MailStoreError.invalidChange }
+        try attempt(item, in: space, outcome: .accepted)
+    }
+
+    private func attempt(_ item: Delivery, in space: MailSpace, outcome: TransportOutcome) throws {
+        try transaction {
+            let draft = try payload(item, in: space)
+            let key = item.id.uuidString
+            if try contains(in: space, category: "receipt", key: key) {
+                try clear(item, in: space)
+                return
+            }
+            guard item.state != .uncertain else { throw MailStoreError.conflict }
+            var updated = item
+            if outcome == .offline {
+                updated.state = .failed
+                try restoreLocation(item, in: space)
+            } else {
+                try put(draft, in: space, category: "receipt", key: key)
+                if outcome == .accepted {
+                    try clear(item, in: space)
+                    return
+                }
+                updated.state = .uncertain
+            }
+            try put(updated, in: space, category: "outbox", key: key)
+        }
+    }
+
+    private func payload(_ item: Delivery, in space: MailSpace) throws -> Draft {
+        let key = item.id.uuidString
+        guard try records(Delivery.self, in: space, category: "outbox", key: key).first == item,
+            let draft = try records(Draft.self, in: space, category: "payload", key: key).first,
+            draft.space == space, draft.id == item.id
+        else { throw MailStoreError.conflict }
+        return draft
+    }
+
+    private func clear(_ item: Delivery, in space: MailSpace) throws {
+        try remove(in: space, category: "outbox", key: item.id.uuidString)
+        try remove(in: space, category: "payload", key: item.id.uuidString)
+    }
+}

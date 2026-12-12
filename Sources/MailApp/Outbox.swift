@@ -1,0 +1,113 @@
+import Foundation
+import MailCore
+
+extension Workspace {
+    func restore(_ session: SpaceSession) throws {
+        guard let database else { throw MailStoreError.database }
+        let space = session.mail.space
+        let pending = try database.pending(in: space)
+        let queued = Set(pending.map(\.id))
+        for editor in library.editors where editor.draft.space == space && queued.contains(editor.id) {
+            library.remove(editor)
+        }
+        for draft in try database.recovered(in: space) {
+            if !library.editors.contains(where: { $0.id == draft.id }) {
+                _ = library.start(draft)
+            }
+            if library.warning == nil { try database.acknowledge(draft) }
+        }
+        session.outbox = pending
+        try reloadMail(session)
+    }
+
+    func reloadMail(_ session: SpaceSession) throws {
+        guard let database else { throw MailStoreError.database }
+        let space = session.mail.space
+        session.mail.apply(try database.placements(in: space), rules: try database.rules(in: space))
+    }
+
+    func persistFiling(_ updated: AccountMail, thread: Int) {
+        do {
+            guard let database else { throw MailStoreError.database }
+            try database.file(thread, in: space, destination: updated.location(thread))
+            session.mail = updated
+        } catch {
+            clearNotice()
+            session.notice = "Couldn’t change folders. Try again."
+        }
+    }
+
+    func updateRule(_ rule: SenderRule, enabled: Bool) {
+        do {
+            guard let database else { throw MailStoreError.database }
+            try database.update(rule, in: space, enabled: enabled)
+            try reloadMail(session)
+            clearNotice()
+        } catch {
+            session.notice = "Couldn’t update sender settings."
+        }
+    }
+
+    func queue(due: Date, settle: Bool, message: String) {
+        guard let draft = editor?.draft, draft.ready else { return }
+        do {
+            guard let database else { throw MailStoreError.database }
+            let item = try database.enqueue(draft, due: due, settle: settle)
+            session.outbox.append(item)
+            session.outbox.sort { $0.due < $1.due }
+            finishDraft(message)
+            session.recent = item.id
+            if settle {
+                session.mail.file(in: .settled)
+                session.showUndo = true
+                if inbox.selected == nil { session.zen = false }
+            }
+        } catch {
+            session.notice = "Couldn’t queue this message. Your draft is still here."
+            library.save()
+        }
+    }
+
+    func process(now: Date) {
+        for account in [work, personal] {
+            do {
+                guard let database else { throw MailStoreError.database }
+                guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
+                try database.runDue(in: account.mail.space, now: now)
+                account.outbox = try database.pending(in: account.mail.space)
+                if let recent = account.recent, !account.outbox.contains(where: { $0.id == recent }) {
+                    account.notice = "Sent · Simulation"
+                    account.recent = nil
+                }
+            } catch {
+                account.notice = "Can’t check delivery. Check the Outbox."
+            }
+        }
+    }
+
+    func recall(_ item: Delivery) {
+        do {
+            guard let database else { throw MailStoreError.database }
+            let draft = try database.recall(item, in: space)
+            session.outbox.removeAll { $0.id == item.id }
+            let editor = library.start(draft)
+            if library.warning == nil { try database.acknowledge(draft) }
+            try reloadMail(session)
+            run(.resume(editor.id))
+        } catch {
+            session.notice = "Couldn’t undo send. Check the Outbox."
+        }
+    }
+
+    func retry(_ item: Delivery) {
+        do {
+            guard let database else { throw MailStoreError.database }
+            try database.retry(item, in: space)
+            session.outbox = try database.pending(in: space)
+            clearNotice()
+            session.notice = "Sent · Simulation"
+        } catch {
+            session.notice = "Couldn’t confirm delivery. Check the Outbox."
+        }
+    }
+}

@@ -24,6 +24,7 @@ struct Composer: View {
             Divider()
             DraftText(editor: editor)
                 .frame(minHeight: 68, idealHeight: 128, maxHeight: editor.draft.threadID == nil ? .infinity : 170)
+            AttachmentStrip(editor: editor)
             actions
         }
         .padding(16)
@@ -68,6 +69,7 @@ struct Composer: View {
             .help("Simulate send (⌘↩)")
             .disabled(!editor.draft.ready)
             ToolButton(.schedule, workspace: workspace)
+            AttachButton(editor: editor)
             Spacer(minLength: 0)
             Text("Simulation")
                 .font(theme.metadataFont)

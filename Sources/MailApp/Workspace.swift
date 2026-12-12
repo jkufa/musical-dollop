@@ -9,6 +9,8 @@ final class SpaceSession {
     var editor: DraftEditor?
     var notice: String?
     var showUndo = false
+    var outbox: [Delivery] = []
+    var recent: UUID?
 
     init(space: MailSpace, threads: [MailThread]) {
         mail = AccountMail(space: space, threads: threads)
@@ -17,8 +19,8 @@ final class SpaceSession {
 
 @Observable
 final class Workspace {
-    private let work: SpaceSession
-    private let personal: SpaceSession
+    let work: SpaceSession
+    let personal: SpaceSession
     let database: MailDatabase?
     var storageWarning: String?
     let library: DraftLibrary
@@ -51,10 +53,16 @@ final class Workspace {
         threads: [MailThread] = SampleMail.work(), file: DraftFile? = nil, database: MailDatabase? = nil,
         personalThreads: [MailThread] = SampleMail.inbox(count: 1)
     ) {
-        self.database = database
+        self.database = database ?? (file == nil ? try? MailDatabase() : nil)
         personal = SpaceSession(space: .personal, threads: personalThreads)
         work = SpaceSession(space: .work, threads: threads)
         library = DraftLibrary(file: file)
+        do {
+            try restore(work)
+            try restore(personal)
+        } catch {
+            storageWarning = "Couldn’t load local filing and delivery settings."
+        }
     }
 
     static func local(file: DraftFile) -> Workspace {
@@ -98,6 +106,7 @@ final class Workspace {
     func clearNotice() {
         session.notice = nil
         session.showUndo = false
+        session.recent = nil
     }
 
     func title(for command: MailCommand) -> String {
@@ -180,14 +189,22 @@ final class Workspace {
         case .settle: file(.settled)
         case .file(let folder): file(folder)
         case .undo:
-            session.mail.undo()
+            guard let thread = session.mail.lastFiled else { return }
+            var updated = session.mail
+            updated.undo()
             clearNotice()
+            persistFiling(updated, thread: thread)
         default: compose(command)
         }
     }
 
     private func file(_ folder: Mailbox) {
-        session.mail.file(in: folder)
+        guard let thread = inbox.selected?.id else { return }
+        var updated = session.mail
+        updated.file(in: folder)
+        clearNotice()
+        persistFiling(updated, thread: thread)
+        guard session.mail.location(thread) == folder else { return }
         if inbox.selected == nil { session.zen = false }
         session.notice = folder == .settled ? "Settled" : "Moved to " + folder.rawValue
         session.showUndo = true
@@ -226,11 +243,9 @@ final class Workspace {
     func send() {
         guard editor?.draft.ready == true else { return }
         let settle = settlesOnSend
-        finishDraft("Sent · Simulation")
-        if settle {
-            file(.settled)
-            session.notice = "Replied and settled · Simulation"
-        }
+        queue(
+            due: Date().addingTimeInterval(10), settle: settle,
+            message: settle ? "Queued and settled · Simulation" : "Queued · Simulation")
     }
 
     func finishDraft(_ message: String?) {
