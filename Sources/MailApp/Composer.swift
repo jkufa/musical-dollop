@@ -45,7 +45,7 @@ struct Composer: View {
     private var identity: some View {
         HStack {
             Text("From").foregroundStyle(.secondary)
-            Text(verbatim: editor.draft.space.address).font(theme.senderFont)
+            Text(verbatim: workspace.sender).font(theme.senderFont)
             Spacer(minLength: 4)
             if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty {
                 Button("Cc, Bcc") { editor.extraFields.toggle() }.buttonStyle(.borderless)
@@ -72,15 +72,19 @@ struct Composer: View {
                 Label(workspace.settlesOnSend ? "Send & Settle" : "Send", systemImage: "paperplane")
             }
             .buttonStyle(.borderedProminent)
-            .help("Simulate send (⌘↩)")
-            .disabled(!editor.ready)
+            .help(workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)")
+            .disabled(!editor.ready || !workspace.sendingAllowed)
             ToolButton(.schedule, workspace: workspace)
             AttachButton(editor: editor)
             Spacer(minLength: 0)
-            Text("Simulation")
-                .font(theme.metadataFont)
-                .foregroundStyle(.secondary)
-                .help("No mail leaves this Mac.")
+            if let connection = workspace.connection {
+                Button(connection.sendingEnabled ? connection.identity.provider.rawValue : "Enable sending…") {
+                    workspace.accounts?.presented = true
+                }.buttonStyle(.borderless).font(theme.metadataFont)
+            } else {
+                Text("Simulation").font(theme.metadataFont).foregroundStyle(.secondary)
+                    .help("No mail leaves this Mac.")
+            }
             Button("Discard draft", systemImage: "trash") { confirming = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)

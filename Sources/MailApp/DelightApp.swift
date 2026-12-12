@@ -2,17 +2,27 @@ import MailCore
 import SwiftUI
 
 private final class DraftTermination: NSObject, NSApplicationDelegate {
-    weak var library: DraftLibrary?
+    weak var accounts: AccountCenter?
+
+    private func canQuit(_ libraries: [DraftLibrary]) -> Bool {
+        guard libraries.contains(where: { $0.warning != nil }) else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Some drafts couldn’t be saved"
+        alert.informativeText = "Quitting now may lose changes to those drafts."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let library else { return .terminateNow }
-        guard library.editors.contains(where: { $0.importTask != nil }) else {
-            library.save()
-            return .terminateNow
+        let libraries = accounts?.workspaces.map(\.library) ?? []
+        guard libraries.contains(where: { $0.editors.contains { $0.importTask != nil } }) else {
+            for library in libraries { library.save() }
+            return canQuit(libraries) ? .terminateNow : .terminateCancel
         }
         Task {
-            await library.finishImportsAndSave()
-            sender.reply(toApplicationShouldTerminate: library.warning == nil)
+            for library in libraries { await library.finishImportsAndSave() }
+            sender.reply(toApplicationShouldTerminate: canQuit(libraries))
         }
         return .terminateLater
     }
@@ -22,8 +32,8 @@ private final class DraftTermination: NSObject, NSApplicationDelegate {
 struct DelightApp: App {
     @NSApplicationDelegateAdaptor(DraftTermination.self) private var termination
     @AppStorage("undoSendSeconds") private var undoDelay = 10
-    @State private var workspace: Workspace?
-    @State private var opening = false
+    @State private var accounts = AccountCenter()
+    private var workspace: Workspace? { accounts.current }
 
     private static var draftURL: URL {
         let bundle = Bundle.main.bundleURL
@@ -37,16 +47,18 @@ struct DelightApp: App {
         Window("Delight", id: "inbox") {
             if let workspace {
                 MailWindow(workspace: workspace)
-                    .onChange(of: undoDelay, initial: true) { _, delay in workspace.undoDelay = delay }
+                    .id(ObjectIdentifier(workspace))
+                    .sheet(isPresented: $accounts.presented) { AccountsView(accounts: accounts) }
+                    .onChange(of: undoDelay, initial: true) { _, delay in accounts.undoDelay = delay }
                     .task {
                         while !Task.isCancelled {
-                            workspace.process(now: Date())
+                            accounts.process(now: Date())
                             do { try await Task.sleep(for: .seconds(1)) } catch { return }
                         }
                     }
                     .onDisappear { workspace.library.save() }
                     .onAppear {
-                        termination.library = workspace.library
+                        termination.accounts = accounts
                         NSApp.setActivationPolicy(.regular)
                         NSApp.activate()
                     }
@@ -54,9 +66,7 @@ struct DelightApp: App {
                 ProgressView("Opening mail…")
                     .frame(minWidth: 910, maxWidth: .infinity, minHeight: 550, maxHeight: .infinity)
                     .task {
-                        guard !opening else { return }
-                        opening = true
-                        workspace = await Workspace.local(file: DraftFile(url: Self.draftURL))
+                        await accounts.open(sampleFile: DraftFile(url: Self.draftURL))
                     }
             }
         }
@@ -67,6 +77,16 @@ struct DelightApp: App {
                 if let revision = Bundle.main.infoDictionary?["DelightRevision"] as? String {
                     Text("Build \(revision)")
                 }
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("Accounts…") { accounts.presented = true }.keyboardShortcut(",")
+                    .disabled(
+                        workspace == nil || accounts.presented || workspace?.guidePresented == true
+                            || workspace?.palette == true)
+                Button("Refresh Mail") { workspace?.refreshMail() }.keyboardShortcut(
+                    "r", modifiers: [.command, .option]
+                )
+                .disabled(workspace?.connection?.refreshing != false || accounts.presented)
             }
             CommandGroup(replacing: .newItem) {
                 menuItem(.compose, key: "n", modifiers: .command)
@@ -89,8 +109,10 @@ struct DelightApp: App {
                 menuItem(.guide, key: "/", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
-                Button("Commands…") { workspace?.togglePalette() }.disabled(workspace?.guidePresented != false)
-                    .keyboardShortcut("k")
+                Button("Commands…") { workspace?.togglePalette() }.disabled(
+                    accounts.presented || workspace?.guidePresented != false
+                )
+                .keyboardShortcut("k")
                 menuItem(.search, key: "f", modifiers: .command)
                 menuItem(.jump, key: "j", modifiers: .command)
                 menuItem(.nextSection, key: .tab, modifiers: .control)
@@ -108,7 +130,9 @@ struct DelightApp: App {
     private func menuItem(_ command: MailCommand, key: KeyEquivalent, modifiers: EventModifiers) -> some View {
         Button(workspace?.title(for: command) ?? command.label) { workspace?.run(command) }
             .keyboardShortcut(key, modifiers: modifiers)
-            .disabled(workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true)
+            .disabled(
+                accounts.presented
+                    || (workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true))
     }
 }
 
@@ -179,6 +203,8 @@ private struct Sidebar: View {
                     Button(space.rawValue, systemImage: space.symbol) { workspace.run(.space(space)) }
                         .disabled(space == workspace.space)
                 }
+                Divider()
+                Button("Accounts…") { workspace.accounts?.presented = true }
             } label: {
                 Label(workspace.space.rawValue, systemImage: workspace.space.symbol)
                     .font(.headline)
@@ -187,6 +213,13 @@ private struct Sidebar: View {
             .menuStyle(.borderlessButton)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
+            if let mailbox = workspace.connection {
+                MailboxStatus(workspace: workspace, mailbox: mailbox)
+            } else {
+                Button("Connect an account…") { workspace.accounts?.presented = true }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .padding(.horizontal, 18).padding(.bottom, 10)
+            }
             ForEach(workspace.space.sections) { folder in
                 let selected = workspace.mailbox == folder
                 Button {

@@ -114,6 +114,18 @@ public struct AccountMail: Sendable {
         if let selected { select(selected) }
     }
 
+    private let samplesAllowed: Bool
+
+    public func thread(_ identifier: Int) -> MailThread? {
+        catalog.threads.first { $0.id == identifier }
+    }
+
+    public mutating func updateInbox(from prepared: AccountMail) {
+        guard !samplesAllowed, !prepared.samplesAllowed, prepared.space == space else { return }
+        catalog = prepared.catalog
+        filter(search)
+    }
+
     private var catalog: MailCatalog
     private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
@@ -125,7 +137,8 @@ public struct AccountMail: Sendable {
     }
     private var history: [Filing] = []
 
-    public init(space: MailSpace, threads: [MailThread]) {
+    public init(space: MailSpace, threads: [MailThread], samplesAllowed: Bool = true) {
+        self.samplesAllowed = samplesAllowed
         self.space = space
         catalog = MailCatalog(threads)
         inbox = Inbox(threads: threads)
@@ -159,14 +172,14 @@ public struct AccountMail: Sendable {
     }
 
     public mutating func expandSample(_ prepared: LargeSample) {
-        guard space == .work, !largeSample, prepared.results.query == search else { return }
+        guard samplesAllowed, space == .work, !largeSample, prepared.results.query == search else { return }
         catalog = prepared.results.catalog
         largeSample = true
         apply(prepared.results)
     }
 
     public mutating func toggleSample() {
-        guard space == .work else { return }
+        guard samplesAllowed, space == .work else { return }
         largeSample.toggle()
         catalog = MailCatalog(SampleMail.work(count: largeSample ? 10_000 : 12))
         filter(search)

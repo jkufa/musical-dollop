@@ -62,7 +62,9 @@ that previewing unread mail leaves it unread on the provider. Reopen the app off
 and search cached mail. Test both accounts independently.
 
 **Local validation.** Both sample accounts support incremental sync, offline reads and search.
-Live consent, provider-specific message parsing and unread state still need verification.
+The [connected account trial](accounts.md) adds bounded Gmail API and iCloud IMAP inbox reads
+with separate local caches. Tests use synthetic messages and provider responses. Verify live
+consent, threading, unread state and offline reopening on each account.
 
 **Review accuracy and trust.** Check thread grouping, search, HTML fidelity and speed.
 Decide which account is ready for live changes. A blocked work account needn’t delay
@@ -81,7 +83,9 @@ account in normal use and record what still makes you reach for Apple Mail.
 **Local validation.** Settle removes Inbox membership and keeps the thread in Settled. A second
 SQLite client observes the filing. An isolated recipient records one receipt per draft UUID.
 Tests interrupt delivery both before acceptance and after acceptance. Block and unsubscribe
-use reversible sample rules. A live trial and provider mapping are still outstanding.
+use reversible local rules. The Mac app can submit mail via the Gmail API or iCloud SMTP
+when enabled per account for the session. Verify delivery to yourself first. Filing stays
+local pending a decision about provider mapping.
 
 **Review daily use.** Resolve blockers before expanding scope. Revisit visual identity
 here if the stock interface is working well. Keep branding experiments independent of
@@ -104,10 +108,9 @@ from another device. Repeat with a snoozed message and a failed handoff. Only sh
 
 ## Independent work and later decisions
 
-- **Provider feasibility can run alongside Phase 1.** Google setup was reported complete
-  through scope selection. Still to verify are a desktop client, work-account consent and
-  read-only IMAP access. Separately check iCloud capabilities and Swift MIME parsing.
-  Use synthetic data until live access is explicitly requested.
+- **Provider trial.** Confirm the Google Desktop client and consent for Gmail read and send,
+  then test iCloud with its own app-specific password. The account owner will connect each
+  provider. Use synthetic data for development and automated checks.
 - **MCP can start once the local store and drafts work.** Review account access first.
   Start with search, reading and draft creation on sample mail. Keep sending unavailable.
   Decide on AI features from actual use.

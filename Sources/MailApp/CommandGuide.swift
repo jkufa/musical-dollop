@@ -28,6 +28,8 @@ struct CommandGuide: View {
     private var navigation: some View {
         VStack(spacing: 20) {
             group("Navigation", symbol: "arrow.turn.down.right") {
+                row("Accounts", "⌘,")
+                row("Refresh mail", "⌥⌘R")
                 row(.search)
                 row(.jump)
                 row(.nextSection)

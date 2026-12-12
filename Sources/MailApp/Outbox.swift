@@ -31,7 +31,7 @@ extension Workspace {
     }
 
     func queue(due: Date, settle: Bool, immediate: Bool = false, message: String) {
-        guard let editor, editor.ready else { return }
+        guard sendingAllowed, connection?.disconnected != true, let editor, editor.ready else { return }
         let draft = editor.draft
         do {
             guard let database else { throw MailStoreError.database }
@@ -50,12 +50,15 @@ extension Workspace {
     }
 
     func process(now: Date) {
+        if connection != nil { checkConnection(now: now) }
         for account in [work, personal] {
             account.expireNotice(at: now)
             do {
                 guard let database else { throw MailStoreError.database }
                 try processReminders(account, now: now)
-                guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
+                guard connection == nil, account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else {
+                    continue
+                }
                 try database.runDue(in: account.mail.space, now: now)
                 let pending = try database.pending(in: account.mail.space)
                 let failures = Set(pending.filter { $0.state == .failed }.map(\.id))
@@ -75,7 +78,7 @@ extension Workspace {
         }
     }
 
-    private func replaceOutbox(_ pending: [Delivery], for account: SpaceSession) {
+    func replaceOutbox(_ pending: [Delivery], for account: SpaceSession) {
         let choices = account === session && palette ? results : []
         account.outbox = pending
         guard choices.indices.contains(highlight) else { return }
@@ -88,6 +91,7 @@ extension Workspace {
     }
 
     func recall(_ item: Delivery) {
+        guard session.submitting != item.id else { return }
         do {
             guard let database else { throw MailStoreError.database }
             let draft = try database.recall(item, in: space)
@@ -102,6 +106,10 @@ extension Workspace {
     }
 
     func retry(_ item: Delivery) {
+        if connection != nil {
+            if item.state == .failed { submit(item) }
+            return
+        }
         do {
             guard let database else { throw MailStoreError.database }
             try database.retry(item, in: space)

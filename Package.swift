@@ -10,7 +10,8 @@ let package = Package(
         .library(name: "MailCore", targets: ["MailCore"]),
     ],
     targets: [
-        .target(name: "MailCore"),
+        .target(name: "MailCurl", publicHeadersPath: "include", linkerSettings: [.linkedLibrary("curl")]),
+        .target(name: "MailCore", dependencies: ["MailCurl"]),
         .executableTarget(name: "MailCLI", dependencies: ["MailCore"]),
         .executableTarget(
             name: "MailApp",
@@ -21,7 +22,7 @@ let package = Package(
                 .enableUpcomingFeature("InferIsolatedConformances"),
             ]
         ),
-        .testTarget(name: "MailCoreTests", dependencies: ["MailCore"]),
+        .testTarget(name: "MailCoreTests", dependencies: ["MailCore", "MailCurl"]),
         .testTarget(name: "MailAppTests", dependencies: ["MailApp", "MailCore"]),
     ],
     swiftLanguageModes: [.v6]

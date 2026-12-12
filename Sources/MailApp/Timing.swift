@@ -44,13 +44,14 @@ extension Workspace {
     }
 
     func reschedule(_ item: Delivery, to date: Date) {
+        guard session.submitting != item.id else { return }
         do {
             guard let database else { throw MailStoreError.database }
             try database.reschedule(item, in: space, to: date)
             session.outbox = try database.pending(in: space)
             if item.settledThread != nil { try reloadMail(session) }
             clearNotice()
-            session.notice = MailNotice("Queued on this Mac · " + date.mailTime + " · Simulation", delivery: item.id)
+            session.notice = MailNotice("Queued on this Mac · " + date.mailTime + simulationSuffix, delivery: item.id)
         } catch {
             session.notice = MailNotice("Couldn’t change the time. Check the Outbox.", isError: true)
         }

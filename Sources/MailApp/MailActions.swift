@@ -18,7 +18,7 @@ struct AttachButton: View {
         }
         .disabled(editor.importTask != nil)
         .labelStyle(.iconOnly).buttonStyle(.borderless)
-        .help("Attach sample file (5 MB total)")
+        .help("Attach file (5 MB total)")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
             switch result {
             case .success(let url): editor.importFile(at: url)
@@ -28,7 +28,7 @@ struct AttachButton: View {
         .alert("Can’t add file", isPresented: $editor.importFailed) {
             Button("OK", role: .cancel) { editor.importFailed = false }
         } message: {
-            Text("Choose a readable sample file. Attachments can total up to 5 MB.")
+            Text("Choose a readable file. Attachments can total up to 5 MB.")
         }
     }
 }
@@ -99,7 +99,7 @@ struct SenderMenu: View {
         } message: { rule in
             Text(
                 "Hide mail from \(rule.address) in the \(workspace.space.rawValue) inbox."
-                    + " This simulation won’t contact the sender. Reverse it in Hidden senders."
+                    + " Only hidden in Delight. Reverse it in Hidden senders."
             )
         }
     }

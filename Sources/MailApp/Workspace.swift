@@ -23,6 +23,7 @@ final class SpaceSession {
             if editor != nil { cancelSearch() }
         }
     }
+    var submitting: UUID?
     var notice: MailNotice?
     var outbox: [Delivery] = [] {
         didSet { collectionRevision &+= 1 }
@@ -51,6 +52,8 @@ final class Workspace {
     let work: SpaceSession
     let personal: SpaceSession
     let database: MailDatabase?
+    let connection: ConnectedMailbox?
+    weak var accounts: AccountCenter?
     let previewReader = PreviewReader()
     var storageWarning: String?
     let library: DraftLibrary
@@ -103,7 +106,9 @@ final class Workspace {
                 file: file, database: database ?? (file == nil ? try? MailDatabase() : nil)))
     }
 
-    init(_ prepared: PreparedWorkspace) {
+    init(_ prepared: PreparedWorkspace, connection: ConnectedMailbox? = nil) {
+        self.connection = connection
+        space = connection?.identity.space ?? .work
         database = prepared.database
         database?.useInteractiveTimeout()
         personal = SpaceSession(prepared.personal)
@@ -185,7 +190,7 @@ final class Workspace {
         case .next: !composingNew && (selectedIndex ?? 0) < rowCount - 1
         case .density: !zen
         case .section(let folder): space.sections.contains(folder)
-        case .samples: !zen && !mailbox.isCollection && space == .work && editor == nil
+        case .samples: connection == nil && !zen && !mailbox.isCollection && space == .work && editor == nil
         case .space(let target): target != space
         default: messageEnabled(command)
         }
@@ -209,7 +214,8 @@ final class Workspace {
         switch command {
         case .undoSend: !session.undoableSends.isEmpty
         case .recall(let id): session.undoableSends.contains { $0.id == id }
-        case .schedule, .failure: editor?.ready == true
+        case .schedule: sendingAllowed && editor?.ready == true
+        case .failure: connection == nil && editor?.ready == true
         case .later, .tomorrow: timeEnabled
         case .snooze: enabled(.settle)
         case .followUp: enabled(.move)
@@ -261,7 +267,8 @@ final class Workspace {
             sidebar = zen || !sidebar
             session.zen = false
         case .samples: toggleSamples()
-        case .space(let target): space = target
+        case .space(let target):
+            if connection != nil { accounts?.switchAccount(to: target) } else { space = target }
         default: performMessageAction(command)
         }
     }
@@ -352,7 +359,7 @@ final class Workspace {
         let settle = settlesOnSend
         queue(
             due: now.addingTimeInterval(TimeInterval(undoDelay)), settle: settle, immediate: true,
-            message: settle ? "Queued and settled · Simulation" : "Queued · Simulation")
+            message: (settle ? "Queued and settled" : "Queued") + simulationSuffix)
     }
 
     func finishDraft(_ notice: MailNotice?) {
@@ -370,7 +377,7 @@ final class Workspace {
             guard let thread = inbox.selected else { return }
             updateReminder(Reminder(thread, kind: action == .snooze ? .snooze : .followUp, due: due))
         } else {
-            queue(due: due, settle: false, message: "Queued on this Mac · " + due.mailTime + " · Simulation")
+            queue(due: due, settle: false, message: "Queued on this Mac · " + due.mailTime + simulationSuffix)
         }
     }
 

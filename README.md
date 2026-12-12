@@ -1,8 +1,10 @@
 # Delight Mail for macOS
 
 Delight Mail aims to make writing, organizing, scheduling and following up on email feel natural and enjoyable.
-The development build runs on macOS 15 or later with two synthetic accounts. Send and Send Later simulate the
-result locally. No messages leave your Mac and no credentials are required.
+The development build runs on macOS 15 or later. It starts with two sample accounts that simulate
+delivery locally, without credentials. To try your own inbox, open **Delight → Accounts…** (⌘,)
+and follow the [Gmail and iCloud setup guide](docs/accounts.md). Connected accounts can send real
+mail once you enable sending for that account. Live sign-in and delivery still need a trial.
 
 ## Try the inbox
 
@@ -11,7 +13,8 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens an optimized
 window. Run `swift run Delight` for a debug build.
 
 Quit an older build first and run one copy at a time. Check the running revision in the Delight
-menu. Use sample text and files only. Local storage is unencrypted. The first successful save
+menu. For this walkthrough, choose **Use Sample Mail** in Accounts and use sample text and files
+only. Local mail storage is unencrypted. The first successful save
 converts older draft JSON into an index at `.local/sample-drafts.json` and separate draft and
 attachment files under `.local/sample-drafts.json.files/`. Keep both together. Older builds
 cannot read this format. Attachment imports and automatic saves run in the background.
@@ -45,13 +48,15 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | Control-Tab / Control-Shift-Tab | Cycle forward or backward through the current Space’s mailboxes |
 | Escape | Go back a palette step, close the palette, fold a draft or leave Zen Mode |
 | ⌘1 / ⌘2 | Switch to Work or Personal |
+| ⌘, | Open Accounts |
+| ⌥⌘R | Refresh the current connected inbox |
 | ⌘N | Start a new message from this Space |
 | ⌘R / ⌘⇧R | Reply or resume a reply / Reply All when there are other recipients |
 | E / V | Settle / Move to Folder in the list or reader |
 | ⌘Z | Undo text edits while writing or undo the last filing in this Space |
-| ⌘Return | Simulate Send while editing a draft with a recipient and body |
+| ⌘Return | Queue Send in the composer. Sample accounts simulate delivery |
 | ⌥⌘U | Undo Send during the countdown in the current Space |
-| ⌘⇧S | Queue Send Later on this Mac or simulate a failure |
+| ⌘⇧S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
 | ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
 | ⌘⇧D | Switch between one and two preview lines |
@@ -73,8 +78,8 @@ Keep typing for a longer search. In the composer these letters always enter text
 and ⌘Z undoes edits in a text field.
 
 Send & Settle moves the replied-to inbox thread to Settled and selects its neighbor. Undo settle
-restores the conversation without reversing the simulated send. New messages, scheduled drafts and
-replies in other folders leave the inbox unchanged. Settled is local to each sample Space.
+restores the conversation and leaves the send alone. New messages, scheduled drafts and
+replies in other folders leave the inbox unchanged. Settled is local to each Space.
 
 Unread, Conversations and Newsletters filter the current inbox. Reading leaves the fixtures unchanged.
 Closing the palette returns focus to the previous view when it’s still available.
@@ -97,8 +102,9 @@ message queued. Undo Send restores the draft.
 Errors stay until dismissed or replaced. After a filing toast closes, ⌘Z still undoes the
 last filing when you’re browsing mail.
 
-## Test delivery
+## Test delivery with sample mail
 
+Choose **Use Sample Mail** in Accounts and check for **Simulation** in the composer.
 Use synthetic files and text only. The paperclip adds up to 5 MB in total. Click a file to remove it.
 The message body uses macOS spell checking. Drafts, attachments and local delivery records are
 unencrypted in the ignored development directory. Use one running copy of Delight.
@@ -130,9 +136,10 @@ These actions never contact a mailing list or a live account.
   or cancel in Outbox. Undo Send puts the message back in the editor. Send Later leaves
   the original conversation in place.
 
-Keep Delight’s window open for on-time processing. If the Mac sleeps or the app quits,
-overdue work resumes when the window runs again. There’s no external scheduling service,
-live delivery or system notification. The tests advance a simulated clock without waiting.
+Keep Delight’s window open and the Mac awake for on-time processing. After relaunch,
+connected accounts wait for you to enable sending again. Check Outbox first, as overdue
+messages can leave immediately. There’s no external scheduling service or system notification.
+The tests advance a simulated clock without waiting.
 
 ## Offline mailbox
 
@@ -155,7 +162,7 @@ swift run delight-mail search work to:proofs@example.com daylight
 Sync uses a bounded synthetic source with provider thread and message IDs. The MIME tests cover
 UTF-8 text, HTML, quoted-printable, base64 and bounded multipart alternatives. The reader keeps the
 bundled newsletter’s styles and reduces other HTML to simple formatting without form controls.
-Live Gmail and iCloud access remain disconnected.
+The CLI only accesses sample mail. [Connected mail](docs/accounts.md) uses separate storage in the Mac app.
 
 ## Product direction
 

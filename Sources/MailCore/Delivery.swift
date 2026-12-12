@@ -7,6 +7,7 @@ public struct Delivery: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public let subject: String
     public let recipient: String?
+    public internal(set) var sourceThread: Int?
     public internal(set) var settledThread: Int?
     public var immediate: Bool?
     public var due: Date
@@ -40,7 +41,7 @@ extension MailDatabase {
             else { throw MailStoreError.conflict }
             let item = Delivery(
                 id: draft.id, subject: draft.subject, recipient: draft.recipient,
-                settledThread: settle ? draft.threadID : nil,
+                sourceThread: draft.threadID, settledThread: settle ? draft.threadID : nil,
                 immediate: immediate, due: due,
                 state: .queued)
             try remove(in: draft.space, category: "recovered", key: key)
@@ -88,6 +89,35 @@ extension MailDatabase {
             guard try contains(in: draft.space, category: "recovered", key: key) else { return }
             try remove(in: draft.space, category: "recovered", key: key)
             try removeFiles(for: draft)
+        }
+    }
+
+    public func claim(_ item: Delivery, in space: MailSpace) throws -> Draft {
+        try transaction {
+            guard item.state == .queued || item.state == .failed else { throw MailStoreError.conflict }
+            let draft = try materialize(payload(item, in: space))
+            guard try !hasReceipt(for: draft) else { throw MailStoreError.conflict }
+            var claimed = item
+            claimed.state = .uncertain
+            try put(claimed, in: space, category: "outbox", key: item.id.uuidString)
+            return draft
+        }
+    }
+
+    public func finishSubmission(_ item: Delivery, in space: MailSpace, accepted: Bool) throws {
+        try transaction {
+            var claimed = item
+            claimed.state = .uncertain
+            let message = try payload(claimed, in: space)
+            guard try !hasReceipt(for: message.draft) else { throw MailStoreError.conflict }
+            if accepted {
+                try put(message, in: space, category: "receipt", key: item.id.uuidString)
+                try clear(claimed, in: space)
+            } else {
+                claimed.state = .failed
+                try restoreLocation(item, in: space)
+                try put(claimed, in: space, category: "outbox", key: item.id.uuidString)
+            }
         }
     }
 

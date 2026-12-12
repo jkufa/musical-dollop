@@ -214,7 +214,7 @@ struct CollectionReader: View {
                     switch item {
                     case .draft(let editor):
                         Button("Resume writing") { workspace.run(.resume(editor.id)) }.buttonStyle(.borderedProminent)
-                        DraftPreview(draft: MessagePreview(editor.draft))
+                        DraftPreview(sender: workspace.sender, draft: MessagePreview(editor.draft))
                     case .delivery(let delivery):
                         status(item)
                         deliveryActions(delivery)
@@ -245,18 +245,29 @@ struct CollectionReader: View {
 
     @ViewBuilder private func deliveryActions(_ item: Delivery) -> some View {
         HStack {
-            switch item.state {
-            case .queued:
-                if item.immediate != true { Button("Undo Send") { workspace.recall(item) } }
-                Menu("Reschedule") {
-                    Button("In one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }
-                    Button("Tomorrow morning") { workspace.reschedule(item, to: workspace.deliveryTime(.tomorrow)) }
-                }.fixedSize()
-            case .failed:
-                Button("Retry send") { workspace.retry(item) }
-                Button("Return to drafts") { workspace.recall(item) }
-            case .uncertain:
-                Button("Check delivery") { workspace.retry(item) }
+            if workspace.session.submitting == item.id {
+                Text("Sending…")
+            } else {
+                switch item.state {
+                case .queued:
+                    if item.immediate != true || workspace.connection != nil {
+                        Button("Undo Send") { workspace.recall(item) }
+                    }
+                    Menu("Reschedule") {
+                        Button("In one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }
+                        Button("Tomorrow morning") { workspace.reschedule(item, to: workspace.deliveryTime(.tomorrow)) }
+                    }.fixedSize()
+                case .failed:
+                    Button("Retry send") { workspace.retry(item) }.disabled(
+                        !workspace.sendingAllowed || workspace.session.submitting != nil)
+                    Button("Return to drafts") { workspace.recall(item) }
+                case .uncertain:
+                    if workspace.connection == nil {
+                        Button("Check delivery") { workspace.retry(item) }
+                    } else {
+                        Text("Check with your provider before resending. Delight won’t retry automatically.")
+                    }
+                }
             }
         }
     }
@@ -309,7 +320,7 @@ private struct QueuedPreview: View {
     var body: some View {
         Group {
             if let draft {
-                DraftPreview(draft: draft)
+                DraftPreview(sender: workspace.sender, draft: draft)
             } else if failed {
                 Text("Preview unavailable")
             } else {
@@ -332,12 +343,13 @@ private struct QueuedPreview: View {
 }
 
 private struct DraftPreview: View {
+    let sender: String
     let draft: MessagePreview
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("From  \(draft.space.address)")
+            Text("From  \(sender)")
             Text("To  \(draft.recipient)")
             if !draft.copies.isEmpty { Text("Cc  \(draft.copies)") }
             if !draft.blindCopies.isEmpty { Text("Bcc  \(draft.blindCopies)") }

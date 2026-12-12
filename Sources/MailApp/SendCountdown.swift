@@ -15,7 +15,9 @@ extension SpaceSession {
         return undoableSends.contains { $0.id == recent }
     }
 
-    var undoableSends: [Delivery] { outbox.filter { $0.immediate == true && $0.state == .queued } }
+    var undoableSends: [Delivery] {
+        outbox.filter { $0.immediate == true && $0.state == .queued && $0.id != submitting }
+    }
 }
 
 struct SendCountdown: View {
@@ -29,8 +31,10 @@ struct SendCountdown: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let seconds = max(0, Int(ceil(item.due.timeIntervalSince(context.date))))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(seconds > 0 ? "Sending in \(seconds)s" : "Sending").monospacedDigit()
-                        Text("Simulation").font(.caption).foregroundStyle(.secondary)
+                        Text(!workspace.sendingAllowed ? "Paused" : seconds > 0 ? "Sending in \(seconds)s" : "Sending")
+                            .monospacedDigit()
+                        Text(workspace.connection?.identity.provider.rawValue ?? "Simulation").font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 if workspace.session.showingCountdown && workspace.session.notice?.undoFiling == true {

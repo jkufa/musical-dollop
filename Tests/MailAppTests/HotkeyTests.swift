@@ -8,6 +8,23 @@ import WebKit
 @MainActor
 @Suite(.serialized)
 struct HotkeyTests {
+    @Test func accountsSheetProtectsMailCommands() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let accounts = AccountCenter()
+        app.workspace.accounts = accounts
+        try app.press(",", 43, .command)
+        #expect(accounts.presented)
+        let before = app.workspace.inbox.selected
+        try app.focus(ConversationTable.self)
+        try app.press("e", 14)
+        #expect(app.workspace.inbox.selected == before)
+        #expect(app.workspace.session.mail.lastDestination == nil)
+        accounts.presented = false
+        try app.press("e", 14)
+        #expect(app.workspace.session.mail.lastDestination == .settled)
+    }
+
     @Test(arguments: ["e", "E", "archive", "settle"])
     func settleFromPaletteAndUndo(term: String) throws {
         let app = TestWindow()

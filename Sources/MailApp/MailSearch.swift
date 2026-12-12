@@ -9,6 +9,10 @@ struct MailSearch: View {
         Binding(get: { workspace.session.searchText }, set: { workspace.filter($0) })
     }
 
+    private var recipients: [String] {
+        [workspace.sender] + workspace.session.mail.aliases.filter { $0 != workspace.sender }
+    }
+
     var body: some View {
         HStack {
             TextField(
@@ -19,7 +23,7 @@ struct MailSearch: View {
             .onSubmit { focused = false }
             .onExitCommand { close() }
             Menu("Filter by recipient", systemImage: "line.3.horizontal.decrease.circle") {
-                ForEach([workspace.space.address] + workspace.session.mail.aliases, id: \.self) { address in
+                ForEach(recipients, id: \.self) { address in
                     Button(address) { workspace.filter("to:" + address) }
                 }
             }

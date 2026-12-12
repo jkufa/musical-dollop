@@ -93,19 +93,12 @@ extension Workspace {
     }
 
     func handleKey(_ event: NSEvent, editing: Bool, composing: Bool = false) -> Bool {
+        guard accounts?.presented != true else { return false }
         guard !guidePresented else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let key = event.charactersIgnoringModifiers?.lowercased()
+        if handleWindowAction(event, modifiers: modifiers) { return true }
         if modifiers == .command && event.keyCode == 36 && editing && composing && !palette && editor != nil {
             if !event.isARepeat { send() }
-            return true
-        }
-        if modifiers == .command && key == "/" {
-            if !event.isARepeat { run(.guide) }
-            return true
-        }
-        if modifiers == .command && key == "k" {
-            togglePalette()
             return true
         }
         if step == nil, let command = shortcut(event, modifiers: modifiers, editing: editing || palette),
@@ -116,6 +109,27 @@ extension Workspace {
         }
         guard modifiers.isEmpty, palette || !editing || (event.keyCode == 53 && editor != nil) else { return false }
         return navigate(event)
+    }
+
+    private func handleWindowAction(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if modifiers == .command && key == ",", !palette, let accounts {
+            if !event.isARepeat { accounts.presented = true }
+            return true
+        }
+        if modifiers == [.command, .option] && key == "r", connection != nil {
+            if !event.isARepeat { refreshMail() }
+            return true
+        }
+        if modifiers == .command && key == "/" {
+            if !event.isARepeat { run(.guide) }
+            return true
+        }
+        if modifiers == .command && key == "k" {
+            togglePalette()
+            return true
+        }
+        return false
     }
 
     private func navigate(_ event: NSEvent) -> Bool {

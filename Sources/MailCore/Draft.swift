@@ -1,6 +1,20 @@
 import Foundation
 
 public struct Draft: Codable, Equatable, Sendable, Identifiable {
+    struct ReplyContext: Codable, Equatable, Sendable {
+        let internetMessageID: String?
+        let referenceIDs: [String]
+        let providerThreadID: String?
+
+        init(_ message: MailMessage) {
+            internetMessageID = message.internetMessageID
+            providerThreadID = message.providerThreadID
+            let prior = message.referenceIDs ?? []
+            referenceIDs = prior.count > 20 ? [prior[0]] + prior.suffix(19) : prior
+        }
+    }
+
+    let replyContext: ReplyContext?
     public private(set) var id: UUID
     public let space: MailSpace
     public let threadID: Int?
@@ -22,9 +36,10 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
         id = UUID()
         self.space = space
         threadID = thread?.id
-        recipient = thread?.latest.address ?? ""
+        replyContext = thread.map { ReplyContext($0.latest) }
+        recipient = thread?.latest.replyAddress ?? thread?.latest.address ?? ""
         copies = all ? thread?.latest.copies.joined(separator: ", ") ?? "" : ""
-        subject = thread.map { "Re: " + $0.subject } ?? ""
+        subject = thread.map { $0.subject.lowercased().hasPrefix("re:") ? $0.subject : "Re: " + $0.subject } ?? ""
     }
 
     public func duplicate() -> Draft {
