@@ -1,9 +1,8 @@
 import Foundation
 import MailCore
 
-@main
 enum CLI {
-    static func main() {
+    static func run() {
         let args = Array(CommandLine.arguments.dropFirst())
         guard args.count >= 2, let space = MailSpace.allCases.first(where: { $0.rawValue.lowercased() == args[1] })
         else { usage() }
@@ -38,3 +37,5 @@ enum CLI {
         FileHandle.standardOutput.write(Data((text + "\n").utf8))
     }
 }
+
+CLI.run()
