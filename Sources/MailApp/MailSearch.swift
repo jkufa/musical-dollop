@@ -1,0 +1,40 @@
+import MailCore
+import SwiftUI
+
+struct MailSearch: View {
+    let workspace: Workspace
+    @FocusState private var focused: Bool
+
+    private var query: Binding<String> {
+        Binding(get: { workspace.session.mail.search }, set: { workspace.filter($0) })
+    }
+
+    var body: some View {
+        HStack {
+            TextField(
+                "Search this section", text: query
+            )
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onSubmit { focused = false }
+            .onExitCommand { close() }
+            Menu("Filter by recipient", systemImage: "line.3.horizontal.decrease.circle") {
+                ForEach([workspace.space.address] + workspace.session.mail.aliases, id: \.self) { address in
+                    Button(address) { workspace.filter("to:" + address) }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            Button("Close search", systemImage: "xmark.circle.fill") { close() }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+        }
+        .padding(12)
+        .onAppear { focused = true }
+    }
+
+    private func close() {
+        workspace.filter("")
+        workspace.session.searching = false
+    }
+}

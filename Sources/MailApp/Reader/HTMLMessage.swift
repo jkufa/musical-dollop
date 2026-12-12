@@ -1,3 +1,4 @@
+import MailCore
 import SwiftUI
 import WebKit
 
@@ -42,7 +43,7 @@ struct HTMLMessage: NSViewRepresentable {
                 img, table { max-width: 100%; }
               </style>
             </head>
-            <body>\(markup)</body>
+            <body>\(MessageContent.readingHTML(markup))</body>
             </html>
             """
         guard context.coordinator.loadedDocument != document else { return }

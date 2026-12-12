@@ -4,6 +4,7 @@ import MailCore
 @Observable
 final class SpaceSession {
     var mail: AccountMail
+    var searching = false
     var zen = false
     var editor: DraftEditor?
     var notice: String?
@@ -17,7 +18,9 @@ final class SpaceSession {
 @Observable
 final class Workspace {
     private let work: SpaceSession
-    private let personal = SpaceSession(space: .personal, threads: SampleMail.inbox(count: 1))
+    private let personal: SpaceSession
+    let database: MailDatabase?
+    var storageWarning: String?
     let library: DraftLibrary
     private(set) var space = MailSpace.work
     var session: SpaceSession { space == .work ? work : personal }
@@ -44,9 +47,38 @@ final class Workspace {
     }
     var highlight = 0
 
-    init(threads: [MailThread] = SampleMail.work(), file: DraftFile? = nil) {
+    init(
+        threads: [MailThread] = SampleMail.work(), file: DraftFile? = nil, database: MailDatabase? = nil,
+        personalThreads: [MailThread] = SampleMail.inbox(count: 1)
+    ) {
+        self.database = database
+        personal = SpaceSession(space: .personal, threads: personalThreads)
         work = SpaceSession(space: .work, threads: threads)
         library = DraftLibrary(file: file)
+    }
+
+    static func local(file: DraftFile) -> Workspace {
+        do {
+            let url = file.url.deletingLastPathComponent().appending(path: "sample.sqlite")
+            let store = try MailDatabase(url: url)
+            let source = SampleSource()
+            for account in MailSpace.allCases {
+                try store.sync(source, in: account)
+            }
+            return try Workspace(
+                threads: store.threads(in: .work), file: file, database: store,
+                personalThreads: store.threads(in: .personal))
+        } catch {
+            let fallback = Workspace(file: file)
+            fallback.storageWarning = "Can’t open the local cache. Showing sample mail."
+            return fallback
+        }
+    }
+
+    func filter(_ text: String) {
+        session.editor = nil
+        session.mail.filter(text)
+        clearNotice()
     }
 
     func choose(_ folder: Mailbox) {
@@ -136,6 +168,9 @@ final class Workspace {
 
     private func performMessageAction(_ command: MailCommand) {
         switch command {
+        case .search:
+            session.zen = false
+            session.searching = true
         case .section(let folder): choose(folder)
         case .nextSection, .previousSection:
             let sections = space.sections
@@ -225,7 +260,7 @@ final class Workspace {
         default:
             options =
                 [
-                    .jump, .compose, .reply, .replyAll, .fold, .schedule, .settle, .undo, .move, .next,
+                    .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .settle, .undo, .move, .next,
                     .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
                     .nextSection, .previousSection,
                 ]

@@ -1,7 +1,7 @@
 # Delight Mail for macOS
 
 Delight Mail aims to make writing, organizing, scheduling and following up on email feel natural and enjoyable.
-Phase 2 runs on macOS 15 or later with two synthetic accounts. Send and Send Later simulate the
+The development build runs on macOS 15 or later with two synthetic accounts. Send and Send Later simulate the
 result locally. No messages leave your Mac and no credentials are required.
 
 ## Try the inbox
@@ -63,6 +63,27 @@ replies in other folders leave the inbox unchanged. Settled is local to each sam
 Unread, Conversations and Newsletters filter the current inbox. Reading leaves the fixtures unchanged.
 Closing the palette returns focus to the previous view when it’s still available.
 The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
+
+## Offline mailbox
+
+Press ⌘F to search the current section by sender, subject or message text. The filter menu
+limits results to an address. Try `to:proofs@example.com daylight` in Work. Each Space keeps its
+own filter. The synthetic mailbox and sync cursors live in `.local/sample.sqlite`.
+
+The headless CLI shares this cache. Run these commands from the repository root. They emit counts
+and revisions only. Search and status read SQLite without contacting the source.
+
+```sh
+swift run delight-mail sync work
+swift run delight-mail sync personal
+swift run delight-mail status work
+swift run delight-mail search work to:proofs@example.com daylight
+```
+
+Sync uses a bounded synthetic source with provider thread and message IDs. The MIME tests cover
+UTF-8 text, HTML, quoted-printable, base64 and bounded multipart alternatives. The reader keeps the
+bundled newsletter’s styles and reduces other HTML to simple formatting without form controls.
+Live Gmail and iCloud access remain disconnected.
 
 ## Product direction
 

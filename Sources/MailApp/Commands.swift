@@ -20,7 +20,7 @@ extension MailSpace {
 enum MailCommand: Identifiable, Hashable {
     case zen, next, previous, density, sidebar, samples
     case compose, reply, replyAll, settle, undo, move, fold, schedule
-    case jump, drafts, nextSection, previousSection
+    case search, jump, drafts, nextSection, previousSection
     case section(Mailbox)
     case space(MailSpace)
     case file(Mailbox)
@@ -34,6 +34,7 @@ enum MailCommand: Identifiable, Hashable {
         case .next: "Next thread"
         case .previous: "Previous thread"
         case .compose: "New message"
+        case .search: "Search mail"
         case .jump: "Jump to section…"
         case .drafts: "Drafts"
         case .section(let folder): folder.rawValue
@@ -55,6 +56,7 @@ enum MailCommand: Identifiable, Hashable {
     var shortcut: String {
         switch self {
         case .zen: "⌥⌘Z"
+        case .search: "⌘F"
         case .jump: "⌘J"
         case .nextSection: "⌃⇥"
         case .previousSection: "⌃⇧⇥"
@@ -94,6 +96,7 @@ enum MailCommand: Identifiable, Hashable {
         case .zen: "viewfinder"
         case .section(let folder): folder.symbol
         case .drafts: "pencil"
+        case .search: "magnifyingglass"
         case .jump: "arrow.turn.down.right"
         case .nextSection: "arrow.down"
         case .previousSection: "arrow.up"

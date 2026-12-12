@@ -5,7 +5,8 @@ The [walkthrough](../README.md#try-the-inbox) uses synthetic mail.
 
 ## How to run a phase
 
-Work through one phase at a time. At each review, stop before starting the next phase.
+Work through the phases in sequence. Continue through Phase 5 without pausing for product
+reviews. Keep account access and external delivery gated on explicit authorization.
 Bring a runnable build, a short walkthrough, the checks that passed or failed, and a
 recommendation on the decision below. Record the decision here, including any changes to
 scope. If the interaction needs another pass, revise it with the same sample messages.

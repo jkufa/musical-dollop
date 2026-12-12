@@ -139,7 +139,8 @@ extension Workspace {
         switch modifiers {
         case .command:
             if key == "z" && !editing { return .undo }
-            return ["1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply, "j": .jump][key]
+            return ["1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply, "j": .jump, "f": .search][
+                key]
         case [.command, .shift]:
             return ["r": .replyAll, "s": .schedule, "d": .density, "l": .samples][key]
         case [.command, .option]:

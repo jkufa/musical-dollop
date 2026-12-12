@@ -34,7 +34,7 @@ public enum SampleMail {
                     Ari
                     """
                 ),
-                copies: ["sam@example.com"])
+                copies: ["sam@example.com"], deliveredTo: "proofs@example.com")
         )
         return [first] + inbox(count: count).dropFirst()
     }

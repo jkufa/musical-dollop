@@ -6,10 +6,12 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "Delight", targets: ["MailApp"]),
+        .executable(name: "delight-mail", targets: ["MailCLI"]),
         .library(name: "MailCore", targets: ["MailCore"]),
     ],
     targets: [
         .target(name: "MailCore"),
+        .executableTarget(name: "MailCLI", dependencies: ["MailCore"]),
         .executableTarget(
             name: "MailApp",
             dependencies: ["MailCore"],

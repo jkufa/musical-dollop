@@ -1,27 +1,32 @@
-public enum MessageBody: Equatable, Sendable {
+public enum MessageBody: Equatable, Codable, Sendable {
     case plain(String)
     case html(String)
 }
 
-public struct MailMessage: Identifiable, Equatable, Sendable {
+public struct MailMessage: Identifiable, Equatable, Codable, Sendable {
     public let id: Int
     public let sender: String
     public let address: String
     public let timestamp: String
     public let body: MessageBody
+    public let deliveredTo: String?
     public let copies: [String]
 
-    init(id: Int, sender: String, address: String, timestamp: String, body: MessageBody, copies: [String] = []) {
+    init(
+        id: Int, sender: String, address: String, timestamp: String, body: MessageBody, copies: [String] = [],
+        deliveredTo: String? = nil
+    ) {
         self.id = id
         self.sender = sender
         self.address = address
         self.timestamp = timestamp
         self.body = body
+        self.deliveredTo = deliveredTo
         self.copies = copies
     }
 }
 
-public struct MailThread: Identifiable, Equatable, Sendable {
+public struct MailThread: Identifiable, Equatable, Codable, Sendable {
     public let id: Int
     public let subject: String
     public let preview: String

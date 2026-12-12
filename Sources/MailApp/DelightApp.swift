@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct DelightApp: App {
-    @State private var workspace = Workspace(file: DraftFile(url: draftURL))
+    @State private var workspace = Workspace.local(file: DraftFile(url: draftURL))
 
     private static var draftURL: URL {
         let bundle = Bundle.main.bundleURL
@@ -47,6 +47,7 @@ struct DelightApp: App {
             CommandGroup(after: .toolbar) {
                 Button("Commands…") { workspace.togglePalette() }
                     .keyboardShortcut("k")
+                menuItem(.search, key: "f", modifiers: .command)
                 menuItem(.jump, key: "j", modifiers: .command)
                 menuItem(.nextSection, key: .tab, modifiers: .control)
                 menuItem(.previousSection, key: .tab, modifiers: [.control, .shift])
@@ -216,6 +217,7 @@ private struct ConversationList: View {
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                ToolButton(.search, workspace: workspace)
                 ToolButton(.compose, workspace: workspace)
                 ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
             }
@@ -224,6 +226,10 @@ private struct ConversationList: View {
             .frame(height: theme.toolbarHeight)
             .background(.background)
             Divider()
+            if workspace.session.searching {
+                MailSearch(workspace: workspace).id(workspace.space)
+                Divider()
+            }
             InboxList(
                 threads: workspace.inbox.threads,
                 selectedIndex: workspace.inbox.selectedIndex,
@@ -275,7 +281,7 @@ private struct ReaderPane: View {
             .frame(height: theme.toolbarHeight)
             .background(.background)
             Divider()
-            if let warning = workspace.library.warning {
+            if let warning = workspace.library.warning ?? workspace.storageWarning {
                 Text(warning).padding(8).foregroundStyle(.red)
             }
             if let notice = workspace.session.notice {
@@ -308,6 +314,8 @@ private struct ReaderPane: View {
                         replying: workspace.editor != nil
                     )
                     .id(thread.id)
+                } else if !workspace.session.mail.search.isEmpty {
+                    ContentUnavailableView("No matches", systemImage: "magnifyingglass")
                 } else if workspace.mailbox == .inbox {
                     ContentUnavailableView(
                         "\(workspace.space.rawValue) inbox is clear", systemImage: "checkmark.circle")

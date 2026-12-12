@@ -67,6 +67,20 @@ struct HotkeyTests {
         #expect(app.workspace.editor != nil)
     }
 
+    @Test func searchStaysInTheCurrentSpace() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("f", 3, .command)
+        #expect(app.workspace.session.searching)
+        app.workspace.filter("to:proofs@example.com")
+        #expect(app.workspace.inbox.threads.count == 1)
+        try app.press("2", 19, .command)
+        #expect(!app.workspace.session.searching)
+        #expect(app.workspace.session.mail.search.isEmpty)
+        try app.press("1", 18, .command)
+        #expect(app.workspace.session.mail.search == "to:proofs@example.com")
+    }
+
     @Test func sidebarAcrossFocusTargets() throws {
         let app = TestWindow()
         defer { app.close() }

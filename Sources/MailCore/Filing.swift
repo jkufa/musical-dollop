@@ -15,7 +15,7 @@ public enum MailSpace: String, Codable, CaseIterable, Sendable {
     }
 }
 
-public enum Mailbox: String, CaseIterable, Identifiable, Sendable {
+public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
     case inbox = "Inbox"
     case unread = "Unread"
     case conversations = "Conversations"
@@ -49,11 +49,24 @@ public struct AccountMail: Sendable {
     public private(set) var inbox: Inbox
     public private(set) var mailbox = Mailbox.inbox
     public private(set) var largeSample = false
+    public private(set) var search = ""
+    public var aliases: [String] {
+        Set(threads.flatMap(\.messages).compactMap(\.deliveredTo)).sorted()
+    }
+
+    public mutating func filter(_ query: String) {
+        let selected = inbox.selected?.id
+        search = query
+        reload()
+        if let selected { select(selected) }
+    }
+
     private var threads: [MailThread]
     private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
     private struct Filing: Sendable {
         let id: Int
+        let search: String
         let source: Mailbox
         let destination: Mailbox
     }
@@ -90,6 +103,7 @@ public struct AccountMail: Sendable {
 
     public mutating func reveal(_ identifier: Int) {
         if !threads.contains(where: { $0.id == identifier }), !largeSample, space == .work { toggleSample() }
+        if !search.isEmpty { filter("") }
         choose(locations[identifier] ?? .inbox)
         select(identifier)
     }
@@ -98,7 +112,7 @@ public struct AccountMail: Sendable {
         guard let index = inbox.selectedIndex, let thread = inbox.selected,
             destination != mailbox.folder, space.destinations.contains(destination)
         else { return }
-        history.append(Filing(id: thread.id, source: mailbox, destination: destination))
+        history.append(Filing(id: thread.id, search: search, source: mailbox, destination: destination))
         locations[thread.id] = destination
         reload()
         inbox.move(by: index)
@@ -108,6 +122,7 @@ public struct AccountMail: Sendable {
         guard let action = history.popLast() else { return }
         locations[action.id] = action.source.folder
         if action.id > 12 && !largeSample && space == .work { toggleSample() }
+        search = action.search
         mailbox = action.source
         reload()
         select(action.id)
@@ -117,6 +132,7 @@ public struct AccountMail: Sendable {
         inbox = Inbox(
             threads: threads.filter { thread in
                 (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
+                    && thread.matches(search, in: space)
             })
     }
 }
