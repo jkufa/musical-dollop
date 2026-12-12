@@ -1,0 +1,27 @@
+# Agent instructions
+
+## Before finishing
+
+- Run `scripts/check.sh` and fix failures. Use `scripts/check.sh --no-build` for a quick pass while editing.
+- After removing or renaming Swift code, also run `scripts/check.sh analyze`. CI runs this on a clean build.
+- Run `scripts/swift-style.sh format` to apply formatting. Keep enforceable rules in `.swiftlint.yml` and `.swift-format`.
+- Update the README alongside changes to user-visible behavior or developer commands.
+- Write commit subjects as one imperative sentence without a prefix.
+
+## Native macOS architecture
+
+- Read [the product direction](docs/product-direction.md) before UI work. Start with stock macOS controls and
+  styles. Keep shared presentation choices in `Sources/MailApp/Theme.swift` as the UI takes shape.
+- Use SwiftPM and Swift 6 language mode with complete concurrency checking. Target macOS 15 or later.
+- Keep SwiftUI, AppKit and the WKWebView message reader in `Sources/MailApp/`. Set default actor isolation to
+  `MainActor` on the app target. Enable approachable concurrency there.
+- Keep mail operations in `Sources/MailCore/` so tests and command-line tools can run without a window.
+  Keep UI imports out of the core. Put platform services such as Keychain and EventKit behind interfaces.
+- Keep tests in `Tests/`. Exercise mail operations against fixtures or an isolated test mailbox.
+- Use typographic apostrophes in user-facing copy.
+
+## Local data
+
+- Keep generated files and logs in `.local/` or `.build/`. Keep OAuth downloads outside the repository.
+- Never put credentials, tokens or personal mail in logs, commits or test fixtures.
+- Use synthetic mail for routine checks. Use live accounts only for explicitly requested integration work.

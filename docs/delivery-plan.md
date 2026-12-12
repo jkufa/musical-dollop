@@ -1,0 +1,101 @@
+# Delight Mail delivery plan
+
+Proposed sequence for the [product direction](product-direction.md). Start with a runnable
+Mac app using synthetic mail. The first review should happen while changing the entire
+inbox layout is still cheap.
+
+## How to run a phase
+
+Work through one phase at a time. At each review, stop before starting the next phase.
+Bring a runnable build, a short walkthrough, the checks that passed or failed, and a
+recommendation on the decision below. Record the decision here, including any changes to
+scope. If the interaction needs another pass, revise it with the same sample messages.
+
+Keep implementation decisions within the phase. Raise a question early if it would change
+the user experience, require live account access or move mail or credentials off the Mac.
+
+## 0. Prepare the starting point
+
+The repository has agent guidance, Swift checks, CI configuration and the product brief.
+There is no Swift package yet. Capture the reviewed files in an initial commit before
+creating separate worktrees. Leave local files, credentials and the old experiments out.
+
+## 1. Find the right inbox
+
+Build a Swift 6 package with a macOS app and a headless core. Use a small set of synthetic
+threads and a larger generated inbox for scrolling. Start with a collapsible sidebar,
+message list and reader. Use stock macOS controls and a shared theme value.
+
+Show the same inbox at two densities. Try a long sender name, a wrapped preview, a long
+HTML newsletter and a short personal note. Move through the list, open a thread with
+Return, click inside the reader, then use the keyboard and command palette again.
+Keep the selection stable when the layout changes.
+
+**Review the layout and reading experience.** Decide whether to keep the reader visible
+beside the list or give the list the full window until a thread opens. Set the default
+density and decide how much navigation stays visible.
+
+## 2. Work through a full conversation
+
+Use the same sample inboxes. Add inline replies, a new-message editor, recoverable drafts,
+Space switching, keyboard commands, archive, undo and move. Use simulated outcomes for
+scheduling. Keep the sender identity visible and scope all actions to one account.
+
+Start a Work reply, fold it away, switch to Personal and archive the last thread. Undo it.
+Go back to Work and resume typing at the same caret. Repeat without the pointer.
+
+**Review the daily workflow.** Set the keymap, decide where focus goes after archive,
+and judge whether Archive covers the intended meaning of Complete. Adjust the composer
+before connecting it to delivery.
+
+## 3. Read real mail safely
+
+Prove sync and rendering against fixtures and an isolated mailbox first. Add the headless
+CLI, local SQLite storage, account and mailbox identity, threading, search, alias filters
+and incremental sync. Test malformed MIME, duplicate Gmail labels, reconnects and restart.
+Block remote content by default. Keep personal data out of diagnostics.
+
+With explicit authorization for each live account, try a bounded read-only sync. Verify
+that previewing unread mail leaves it unread on the provider. Reopen the app offline
+and search cached mail. Test both accounts independently.
+
+**Review accuracy and trust.** Check thread grouping, search, HTML fidelity and speed.
+Decide which account is ready for live changes. A blocked work account needn’t delay
+the personal inbox.
+
+## 4. Replace the daily mail client
+
+Connect archive, move and undo to the provider. Add sending, reply all, attachments,
+spell check, undo send and recovery after a failed or uncertain send. Verify with an
+isolated recipient first. Add unsubscribe and block with clear consequences.
+
+Use a test mailbox to interrupt a send, reconnect and verify that a draft survives
+without a duplicate delivery. Check filed mail from a second client. Trial an approved
+account in normal use and record what still makes you reach for Apple Mail.
+
+**Review daily use.** Resolve blockers before expanding scope. Revisit visual identity
+here if the stock interface is working well. Keep branding experiments independent of
+the mail engine.
+
+## 5. Make timing dependable
+
+Before deploying anything, choose where the always-on service may run and which accounts
+it may access. Validate snooze, send later, reschedule, cancellation and follow-up reminders
+with a test mailbox and a controllable clock.
+
+**Review delivery confidence.** Schedule a message, turn the Mac off and verify delivery
+from another device. Repeat with a snoozed message and a failed handoff. Only show
+“Scheduled” once the Mac can safely go offline.
+
+## Independent work and later decisions
+
+- **Provider feasibility can run alongside Phase 1.** Google setup was reported complete
+  through scope selection. Still to verify are a desktop client, work-account consent and
+  read-only IMAP access. Separately check iCloud capabilities and Swift MIME parsing.
+  Use synthetic data until live access is explicitly requested.
+- **MCP can start once the local store and drafts work.** Review account access first.
+  Start with search, reading and draft creation on sample mail. Keep sending unavailable.
+  Decide on AI features from actual use.
+- **Calendar and automation can follow daily use.** Prioritize Google Calendar and EventKit,
+  contact context, event creation and rules using examples from the trial. Keep snippets
+  and availability sharing optional.

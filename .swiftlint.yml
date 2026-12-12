@@ -1,0 +1,238 @@
+# Default rules plus the opt-in rules below. Run with scripts/swift-style.sh lint (--strict).
+included:
+  - Package.swift
+  - Sources
+  - Tests
+# These fight swift-format's output: it adds trailing commas to multi-line
+# collections, puts `{` on its own line after a wrapped condition, and can
+# move closure parameters below the opening brace.
+disabled_rules:
+  - trailing_comma
+  - opening_brace
+  - closure_parameter_position
+  # Size limits are off by choice; complexity and nesting still apply.
+  - file_length
+  - type_body_length
+  - function_body_length
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - no_empty_block
+  - unused_parameter
+  - fatal_error_message
+  - identical_operands
+  - unhandled_throwing_task
+  - async_without_await
+  - accessibility_label_for_image
+  - accessibility_trait_for_button
+  - private_swiftui_state
+  - prefer_asset_symbols
+  - anonymous_argument_in_multiline_closure
+  - shorthand_argument
+  - prefer_key_path
+  - first_where
+  - last_where
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - empty_count
+  - empty_string
+  - empty_collection_literal
+  - sorted_first_last
+  - reduce_into
+  - flatmap_over_map_reduce
+  - superfluous_else
+  - redundant_nil_coalescing
+  - redundant_type_annotation
+  - shorthand_optional_binding
+  - toggle_bool
+  - explicit_init
+  - yoda_condition
+  - direct_return
+  - final_test_case
+  - test_case_accessibility
+  - balanced_xctest_lifecycle
+  - xct_specific_matcher
+# Run by scripts/swift-style.sh analyze on the log of a clean build.
+analyzer_rules:
+  - unused_declaration
+  - unused_import
+# The system finds App Intents through their metadata, not through code.
+unused_declaration:
+  related_usrs_to_skip:
+    - s:7SwiftUI15PreviewProviderP # SwiftUI.PreviewProvider, the default
+    - s:10AppIntents0A6IntentP # AppIntents.AppIntent
+# Only these short names bypass the minimum length.
+identifier_name:
+  excluded:
+    - id
+    - me
+    - at
+    - i
+    - os
+# Custom rules match code only, never strings or comments. Each message says
+# what to write instead.
+custom_rules:
+  foreground_color:
+    name: foregroundColor
+    regex: '\bforegroundColor\('
+    excluded_match_kinds: &not_code [comment, comment.mark, comment.url, doccomment, doccomment.field, string]
+    message: Use foregroundStyle(_:) instead of foregroundColor(_:). On Text it still returns Text for concatenation.
+    severity: error
+  navigation_view:
+    name: NavigationView
+    regex: '\bNavigationView\b'
+    excluded_match_kinds: *not_code
+    message: Use NavigationStack (or NavigationSplitView) instead of NavigationView.
+    severity: error
+  corner_radius_modifier:
+    name: cornerRadius modifier
+    regex: '\.cornerRadius\('
+    excluded_match_kinds: *not_code
+    message: Use .clipShape(.rect(cornerRadius:)) or a RoundedRectangle background instead of .cornerRadius(_:).
+    severity: error
+  tab_item:
+    name: tabItem
+    regex: '\.tabItem\b'
+    excluded_match_kinds: *not_code
+    message: Use Tab inside TabView on macOS 15 and later.
+    severity: error
+  ns_screen_main:
+    name: NSScreen.main
+    regex: '\bNSScreen\.main\b'
+    excluded_match_kinds: *not_code
+    message: Size views from their container or use the window’s screen.
+    severity: error
+  fixed_font_size:
+    name: Fixed font size
+    regex: '\.system\(\s*size:|\bfixedSize:|\bNSFont\.\w+\(\s*ofSize:|\bNSFont\(\s*name:'
+    excluded_match_kinds: *not_code
+    message: >-
+      Use a Dynamic Type text style, such as .font(.title2) or
+      .font(.system(.largeTitle, design: .rounded, weight: .bold)), instead of a fixed point size.
+    severity: error
+    excluded:
+      - Sources/MailApp/Theme.swift
+  formatter_instance:
+    name: Formatter instance
+    regex: '\b(?:ISO8601Date|Date|DateComponents|DateInterval|RelativeDateTime|Number|Measurement|ByteCount|List|PersonNameComponents)Formatter(?:\.init)?\('
+    excluded_match_kinds: *not_code
+    message: >-
+      Don't create Formatter objects. Use FormatStyle: date.formatted(.dateTime.hour().minute()),
+      value.formatted(.number.precision(.fractionLength(2))), measurement.formatted(), or
+      Date.ISO8601FormatStyle for fixed date formats.
+    severity: error
+  string_format:
+    name: String(format:)
+    regex: '\b(?:NS)?String(?:\.init)?\(\s*format:'
+    excluded_match_kinds: *not_code
+    message: >-
+      Use string interpolation or .formatted(), for example value.formatted(.number.precision(.fractionLength(2))),
+      instead of String(format:).
+    severity: error
+  observable_object:
+    name: ObservableObject
+    regex: '\bObservableObject\b|@(?:Published|StateObject|ObservedObject|EnvironmentObject)\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      Use the Observation framework: mark the model @Observable, own it with @State, pass it
+      with .environment(model) and read it with @Environment(Model.self) or @Bindable.
+    severity: error
+  dispatch:
+    name: Dispatch
+    regex: '\bDispatch(?:Queue|Group|Semaphore|WorkItem)\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      Use Swift concurrency instead of Dispatch: async/await, Task, task groups, and @MainActor
+      for work that must run on the main thread.
+    severity: error
+  unchecked_sendable:
+    name: '@unchecked Sendable'
+    regex: '@unchecked\s+Sendable\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      @unchecked Sendable is banned. Make the type Sendable for real (immutable value types with
+      Sendable members) or isolate it to an actor such as @MainActor.
+    severity: error
+  nonisolated_unsafe:
+    name: nonisolated(unsafe)
+    regex: '\bnonisolated\s*\(\s*unsafe\s*\)'
+    excluded_match_kinds: *not_code
+    message: >-
+      nonisolated(unsafe) is banned. Make the value a Sendable let, or isolate the state to an
+      actor such as @MainActor.
+    severity: error
+  preconcurrency:
+    name: '@preconcurrency'
+    regex: '@preconcurrency\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      @preconcurrency is banned. Fix the isolation at the boundary: hop with await MainActor.run,
+      mark the conformance @MainActor, or copy Sendable values out before crossing actors.
+    severity: error
+  task_detached:
+    name: Task.detached
+    regex: '\bTask(?:<[^>\n]*>)?\s*\.\s*detached\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      Task.detached is banned. Use Task { } to keep the caller's isolation, or a nonisolated
+      async function for work that must leave the main actor.
+    severity: error
+  assume_isolated:
+    name: assumeIsolated
+    regex: '\.assumeIsolated\b'
+    excluded_match_kinds: *not_code
+    message: >-
+      assumeIsolated is banned: it crashes when the assumption is wrong. Make the caller
+      isolated, or hop with await MainActor.run.
+    severity: error
+  task_sleep_nanoseconds:
+    name: Task.sleep(nanoseconds:)
+    regex: '\bTask\.sleep\(\s*nanoseconds:'
+    excluded_match_kinds: *not_code
+    message: >-
+      Use try await Task.sleep(for: .seconds(n)) or .milliseconds(n) instead of Task.sleep(nanoseconds:).
+    severity: error
+  print_logging:
+    name: print
+    regex: '(?:(?<![\w.])(?<!func )|\bSwift\.)(?:print|debugPrint|dump|NSLog)\('
+    excluded_match_kinds: *not_code
+    message: >-
+      Use Logger from os for diagnostics. Keep credentials and message content out of logs.
+    severity: error
+  non_final_class:
+    name: Non-final class
+    regex: '^[ \t]*(?:@\w+(?:\([^)\n]*\))?[ \t]+)*(?:(?:public|package|internal|fileprivate|private|open|nonisolated)[ \t]+)*class[ \t]+(?!(?:func|var|let|subscript)\b)[A-Za-z_]'
+    excluded_match_kinds: *not_code
+    message: >-
+      Declare classes final. Share behaviour with protocols, extensions or composition instead of
+      subclassing.
+    severity: error
+  color_outside_theme:
+    name: Colour outside the theme
+    regex: '\b(?:NS)?Color\(\s*(?:\.\w+\s*,\s*)?(?:red|displayP3Red|hue|white|sRGBRed|calibratedRed|calibratedWhite|deviceRed|deviceWhite|hex):|#colorLiteral\('
+    excluded_match_kinds: *not_code
+    message: >-
+      Define the colour in Sources/MailApp/Theme.swift, like Color.ink or Color.forest, and use it by name.
+    severity: error
+    excluded:
+      - Sources/MailApp/Theme.swift
+  discarded_try:
+    name: Discarded try?
+    regex: '^[ \t]*(?<![=(\[,:&|?]\s{0,200})try\?|\{\s*(?:[\w, ]+\s+in\s+)?try\?|\b_\s*=\s*try\?'
+    excluded_match_kinds: *not_code
+    message: >-
+      Don't make an error disappear with a discarded try?. Handle it in do/catch (log it with Logger,
+      show it, or stop the work) or propagate it with try. For Task.sleep, catch the cancellation and
+      stop. A try? whose value is used (let, if let, guard let, a condition) is fine; for an implicit
+      return, write return try? ….
+    severity: error
+  no_comments:
+    name: Comment
+    regex: '//(?! swift-tools-version: [0-9]+\.[0-9]+$)|/\*'
+    match_kinds: [comment, comment.mark, comment.url, doccomment, doccomment.field]
+    message: >-
+      Comments are not allowed in Swift. Make the code say it with a named constant or a well-named
+      function or type, and put the why in the commit message. A lint false positive gets a narrow
+      exclusion in .swiftlint.yml, never an inline directive.
+    severity: error

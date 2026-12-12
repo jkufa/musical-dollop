@@ -1,0 +1,70 @@
+#!/bin/bash
+set -euo pipefail
+cd -P "$(dirname "$0")/.."
+
+groups=()
+no_build=0
+for arg in "$@"; do
+    case "$arg" in
+    swift | build | analyze) groups+=("$arg") ;;
+    --no-build | --lint-only) no_build=1 ;;
+    *)
+        echo "usage: $0 [--no-build | --lint-only] [swift] [build] [analyze]" >&2
+        exit 2
+        ;;
+    esac
+done
+((${#groups[@]})) || groups=(swift build)
+want() { [[ " ${groups[*]} " == *" $1 "* ]]; }
+
+step() {
+    local name="$1" start=$SECONDS output
+    shift
+    if output="$("$@" 2>&1)"; then
+        printf 'ok    %s (%ss)\n' "$name" $((SECONDS - start))
+    else
+        printf 'FAIL  %s\n\n%s\n' "$name" "$output" >&2
+        exit 1
+    fi
+}
+
+if want swift; then
+    for script in scripts/*.sh .claude/hooks/*.sh; do
+        step "$script syntax" /bin/bash -n "$script"
+    done
+    step "Claude hook configuration" plutil -extract hooks.PreToolUse json -o - .claude/settings.json
+    step "swift format" scripts/swift-style.sh format-check
+    step "swift lint" scripts/swift-style.sh lint
+elif ((no_build)); then
+    echo "No checks selected." >&2
+    exit 2
+fi
+
+if ((no_build)); then exit 0; fi
+if [[ ! -f Package.swift ]]; then
+    if [[ -d Sources || -d Tests ]]; then
+        echo "Missing Package.swift for Sources or Tests." >&2
+        exit 1
+    fi
+    echo "skip  No Swift package yet. Build, tests and analysis require Package.swift."
+    exit 0
+fi
+
+if want build; then
+    mkdir -p .local/logs
+    if [[ -d Tests ]]; then
+        command=(swift test)
+    else
+        command=(swift build)
+    fi
+    if ! "${command[@]}" -Xswiftc -warnings-as-errors -Xcc -Werror >.local/logs/build.log 2>&1; then
+        tail -60 .local/logs/build.log >&2
+        echo "Full log: .local/logs/build.log" >&2
+        exit 1
+    fi
+    echo "ok    ${command[*]}"
+fi
+
+if want analyze; then
+    step "swift analyze" scripts/swift-style.sh analyze
+fi
