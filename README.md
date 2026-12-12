@@ -11,7 +11,8 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens a locally si
 
 Quit an older build first. Use sample text only. Drafts, including recipients and the body caret,
 are stored as plain JSON in the ignored `.local/sample-drafts.json`. Run one copy at a time.
-Filing, selection and undo history last until you quit.
+Filing, selection and undo history last until you quit. Each draft keeps its own body text undo
+history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 
 1. In Work, open Ari’s thread with Return. Press ⌘⇧R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.

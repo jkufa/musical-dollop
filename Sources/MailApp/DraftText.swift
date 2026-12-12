@@ -1,3 +1,4 @@
+import MailCore
 import SwiftUI
 
 struct DraftText: NSViewRepresentable {
@@ -13,22 +14,8 @@ struct DraftText: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        let text = BodyView()
-        text.setAccessibilityLabel("Message")
-        text.isRichText = false
-        text.importsGraphics = false
-        text.drawsBackground = false
-        text.allowsUndo = true
-        text.isVerticallyResizable = true
-        text.isHorizontallyResizable = false
-        text.autoresizingMask = [.width]
-        text.textContainer?.widthTracksTextView = true
-        text.textContainer?.lineFragmentPadding = 0
-        text.font = theme.editorFont
-        text.textColor = .textColor
-        text.string = editor.draft.body
-        let caret = min(max(0, editor.draft.caret), text.string.utf16.count)
-        text.setSelectedRange(NSRange(location: caret, length: 0))
+        let text = editor.bodyView
+        if text.font != theme.editorFont { text.font = theme.editorFont }
         text.delegate = context.coordinator
         text.focusOnOpen = editor.draft.threadID != nil || !editor.draft.recipient.isEmpty
         scroll.documentView = text
@@ -36,13 +23,32 @@ struct DraftText: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context _: Context) {
-        (scroll.documentView as? NSTextView)?.font = theme.editorFont
+        guard let text = scroll.documentView as? NSTextView, text.font != theme.editorFont else { return }
+        text.font = theme.editorFont
     }
 
     final class BodyView: NSTextView {
         var focusOnOpen = false
         private let history = UndoManager()
         override var undoManager: UndoManager? { history }
+
+        convenience init(draft: Draft) {
+            self.init(frame: .zero)
+            setAccessibilityLabel("Message")
+            isRichText = false
+            importsGraphics = false
+            drawsBackground = false
+            allowsUndo = true
+            isVerticallyResizable = true
+            isHorizontallyResizable = false
+            autoresizingMask = [.width]
+            textContainer?.widthTracksTextView = true
+            textContainer?.lineFragmentPadding = 0
+            textColor = .textColor
+            string = draft.body
+            let caret = min(max(0, draft.caret), string.utf16.count)
+            setSelectedRange(NSRange(location: caret, length: 0))
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -53,6 +59,28 @@ struct DraftText: NSViewRepresentable {
                 window.makeFirstResponder(self)
                 scrollRangeToVisible(selectedRange())
             }
+        }
+
+        func handleHistory(_ event: NSEvent) -> Bool {
+            guard event.charactersIgnoringModifiers?.lowercased() == "z" else { return false }
+            switch event.modifierFlags.intersection([.command, .control, .option, .shift]) {
+            case .command: undo(nil)
+            case [.command, .shift]: redo(nil)
+            default: return false
+            }
+            return true
+        }
+
+        @objc func undo(_: Any?) {
+            guard history.canUndo else { return }
+            history.undo()
+            didChangeText()
+        }
+
+        @objc func redo(_: Any?) {
+            guard history.canRedo else { return }
+            history.redo()
+            didChangeText()
         }
 
         override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }

@@ -78,6 +78,26 @@ struct InboxListTests {
         #expect(table.selectedRow == 0)
     }
 
+    @Test func reselectingTheOnlyRowFoldsNewMailWithoutDiscardingIt() throws {
+        _ = NSApplication.shared
+        let workspace = Workspace()
+        workspace.run(.space(.personal))
+        workspace.run(.compose)
+        let draft = try #require(workspace.editor)
+        draft.draft.body = "A note"
+        let list = InboxList(
+            threads: workspace.inbox.threads, selectedIndex: 0, onSelect: workspace.select,
+            onOpen: { workspace.run(.open) }, space: .personal)
+        let host = NSHostingView(rootView: list)
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
+        host.layoutSubtreeIfNeeded()
+        let table = try #require(inboxTable(in: host) as? ConversationTable)
+        #expect(table.selectedRow == 0)
+        table.onReselect?()
+        #expect(workspace.editor == nil)
+        #expect(workspace.folded === draft)
+    }
+
     private func inboxTable(in view: NSView) -> NSTableView? {
         if let table = view as? NSTableView { return table }
         return view.subviews.lazy.compactMap { self.inboxTable(in: $0) }.first

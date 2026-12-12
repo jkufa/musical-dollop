@@ -5,7 +5,6 @@ struct Composer: View {
     let workspace: Workspace
     @Bindable var editor: DraftEditor
     @Environment(\.mailTheme) private var theme
-    @State private var extraFields = false
     @State private var confirming = false
     @FocusState private var enteringRecipient: Bool
 
@@ -15,7 +14,7 @@ struct Composer: View {
             Divider()
             field("To", text: $editor.draft.recipient)
                 .focused($enteringRecipient)
-            if extraFields || !editor.draft.copies.isEmpty || !editor.draft.blindCopies.isEmpty {
+            if editor.extraFields {
                 field("Cc", text: $editor.draft.copies)
                 field("Bcc", text: $editor.draft.blindCopies)
             }
@@ -43,7 +42,7 @@ struct Composer: View {
             Text(verbatim: editor.draft.space.address).font(theme.senderFont)
             Spacer(minLength: 4)
             if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty {
-                Button("Cc, Bcc") { extraFields.toggle() }.buttonStyle(.borderless)
+                Button("Cc, Bcc") { editor.extraFields.toggle() }.buttonStyle(.borderless)
             }
             ToolButton(.fold, workspace: workspace)
         }

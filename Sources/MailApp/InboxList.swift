@@ -35,6 +35,7 @@ struct InboxList: NSViewRepresentable {
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.target = context.coordinator
+        table.onReselect = { [weak coordinator = context.coordinator] in coordinator?.reselectThread() }
         table.doubleAction = #selector(Coordinator.openThread)
         scroll.documentView = table
         return scroll
@@ -45,7 +46,7 @@ struct InboxList: NSViewRepresentable {
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-        let table = NSTableView()
+        let table = ConversationTable()
         private var list: InboxList?
         private var theme: MailTheme?
         private var applying = false
@@ -132,10 +133,26 @@ struct InboxList: NSViewRepresentable {
             list.onSelect(list.threads[row].id)
         }
 
+        func reselectThread() {
+            let row = table.selectedRow
+            guard let list, row == list.selectedIndex, list.threads.indices.contains(row) else { return }
+            list.onSelect(list.threads[row].id)
+        }
+
         @objc func openThread() {
             guard table.clickedRow >= 0 else { return }
             list?.onOpen()
         }
+    }
+}
+
+final class ConversationTable: NSTableView {
+    var onReselect: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        if isEnabled, clicked >= 0, clicked == selectedRow, event.clickCount == 1 { onReselect?() }
+        super.mouseDown(with: event)
     }
 }
 

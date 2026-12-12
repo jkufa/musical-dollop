@@ -62,6 +62,9 @@ struct WindowKeys: NSViewRepresentable {
                 guard let self, let window = self.window, window === event.window else { return event }
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
+                if !workspace.palette, let body = editor as? DraftText.BodyView, body.handleHistory(event) {
+                    return nil
+                }
                 let handled = workspace.handleKey(event, editing: editor?.isEditable == true)
                 return handled ? nil : event
             }

@@ -5,6 +5,8 @@ import Observation
 @Observable
 final class DraftEditor: Identifiable {
     let id: UUID
+    var extraFields: Bool
+    @ObservationIgnored lazy var bodyView = DraftText.BodyView(draft: draft)
     var draft: Draft {
         didSet { changed() }
     }
@@ -12,6 +14,7 @@ final class DraftEditor: Identifiable {
 
     init(_ draft: Draft, changed: @escaping () -> Void) {
         id = draft.id
+        extraFields = !draft.copies.isEmpty || !draft.blindCopies.isEmpty
         self.draft = draft
         self.changed = changed
     }

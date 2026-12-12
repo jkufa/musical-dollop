@@ -119,6 +119,48 @@ struct ConversationTests {
         #expect(workspace.session.notice == "Sent · Simulation")
     }
 
+    @Test func clearingAllCopiedRecipientsKeepsFieldsOpen() throws {
+        let workspace = Workspace()
+        workspace.run(.replyAll)
+        let editor = try #require(workspace.editor)
+        #expect(editor.extraFields)
+        editor.draft.copies = ""
+        #expect(editor.extraFields)
+        workspace.run(.fold)
+        workspace.run(.reply)
+        #expect(workspace.editor?.extraFields == true)
+    }
+
+    @Test func bodyUndoSurvivesSwitchingAndFolding() throws {
+        _ = NSApplication.shared
+        let workspace = Workspace()
+        workspace.run(.reply)
+        let editor = try #require(workspace.editor)
+        let body = editor.bodyView
+        let coordinator = DraftText.Coordinator(editor)
+        body.delegate = coordinator
+        body.insertText("Proofs", replacementRange: NSRange(location: 0, length: 0))
+        #expect(editor.draft.body == "Proofs")
+        workspace.run(.space(.personal))
+        workspace.run(.reply)
+        let other = try #require(workspace.editor)
+        #expect(other.bodyView !== body)
+        workspace.run(.space(.work))
+        #expect(workspace.editor?.bodyView === body)
+        let undo = try key("z", code: 6, modifiers: .command)
+        let redo = try key("z", code: 6, modifiers: [.command, .shift])
+        #expect(body.handleHistory(undo))
+        #expect(body.string.isEmpty)
+        #expect(editor.draft.body.isEmpty)
+        workspace.run(.fold)
+        workspace.run(.reply)
+        #expect(workspace.editor?.bodyView === body)
+        #expect(body.handleHistory(redo))
+        #expect(editor.draft.body == "Proofs")
+        #expect(other.draft.body.isEmpty)
+        #expect(body.delegate === coordinator)
+    }
+
     private func key(_ text: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
         try #require(
             NSEvent.keyEvent(
