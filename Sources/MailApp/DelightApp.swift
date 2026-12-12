@@ -102,11 +102,6 @@ struct MailWindow: View {
                         idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
                     )
                     .clipped()
-                    .overlay(alignment: .bottom) {
-                        if workspace.editor != nil && !workspace.zen {
-                            MailToasts(workspace: workspace)
-                        }
-                    }
                     .accessibilityHidden(workspace.zen)
                     .disabled(workspace.zen)
                     .layoutPriority(1)
@@ -118,6 +113,9 @@ struct MailWindow: View {
         }
         .frame(minWidth: 910, minHeight: 550)
         .background(.background)
+        .overlay(alignment: .bottom) {
+            MailToasts(workspace: workspace)
+        }
         .sheet(isPresented: $workspace.guidePresented) { CommandGuide() }
         .background(WindowKeys(workspace: workspace))
         .accessibilityHidden(workspace.palette)
@@ -328,11 +326,6 @@ private struct ReaderPane: View {
             Divider()
             content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .overlay(alignment: .top) {
-            if workspace.zen && workspace.editor != nil {
-                MailToasts(workspace: workspace, inToolbar: true)
-            }
-        }
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -363,9 +356,6 @@ private struct ReaderPane: View {
             if workspace.mailbox.isCollection || workspace.showsConversation {
                 readingSurface
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .bottom) {
-                        if workspace.editor == nil { MailToasts(workspace: workspace) }
-                    }
             }
             if let editor = workspace.editor {
                 Composer(workspace: workspace, editor: editor)

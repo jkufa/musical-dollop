@@ -111,9 +111,15 @@ final class Workspace {
 
     func select(_ identifier: Int) {
         guard identifier != inbox.selected?.id || composingNew else { return }
-        session.editor = nil
+        prepareForSelection()
         session.mail.select(identifier)
-        clearNotice()
+    }
+
+    private func prepareForSelection() {
+        session.editor = nil
+        if let notice = session.notice, !notice.undoFiling || session.mail.lastDestination != .settled {
+            clearNotice()
+        }
     }
 
     func clearNotice() {
@@ -211,8 +217,7 @@ final class Workspace {
             if let item = session.undoableSends.first(where: { $0.id == id }) { recall(item) }
         case .zen: session.zen.toggle()
         case .next, .previous:
-            session.editor = nil
-            clearNotice()
+            prepareForSelection()
             moveSelection(by: command == .next ? 1 : -1)
         case .density: density = density == .compact ? .comfortable : .compact
         case .sidebar:

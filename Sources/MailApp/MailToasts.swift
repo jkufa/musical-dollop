@@ -30,7 +30,6 @@ extension SpaceSession {
 
 struct MailToasts: View {
     let workspace: Workspace
-    var inToolbar = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mailTheme) private var theme
     @State private var dismissedWarning: String?
@@ -51,8 +50,7 @@ struct MailToasts: View {
             }
         }
         .frame(maxWidth: theme.toastWidth)
-        .padding(.horizontal, 12)
-        .padding(.vertical, inToolbar ? 4 : 16)
+        .padding(.bottom, theme.toastBottomInset)
         .animation(animation, value: session.visibleNotice?.text)
         .animation(animation, value: session.undoableSends.isEmpty)
         .onChange(of: warning) { _, _ in dismissedWarning = nil }

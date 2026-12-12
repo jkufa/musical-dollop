@@ -160,6 +160,25 @@ struct HotkeyTests {
         #expect(!workspace.sidebar)
     }
 
+    @Test func undoSettleSurvivesRowSelectionAndKeyboardNavigation() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("e", 14)
+        let deadline = try #require(workspace.session.visibleNotice?.expiresAt)
+        let table = try #require(app.table)
+        table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        #expect(workspace.inbox.selected?.id == 5)
+        #expect(workspace.session.visibleNotice?.undoFiling == true)
+        try app.press("k", 40)
+        #expect(workspace.inbox.selected?.id == 4)
+        #expect(workspace.session.visibleNotice?.expiresAt == deadline)
+        try app.press("z", 6, .command)
+        #expect(workspace.inbox.selected?.id == 1)
+        #expect(workspace.session.visibleNotice == nil)
+    }
+
     @Test func replyAndUndoSettle() throws {
         let app = TestWindow()
         defer { app.close() }

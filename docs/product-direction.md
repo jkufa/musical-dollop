@@ -57,6 +57,10 @@ source thread while the undo countdown runs. Undo Send restores its draft and fi
 the thread has since moved. Keep scheduled replies in the inbox until sent. Undo restores the inbox position
 and leaves delivery alone. The mapping from Settled to provider folders is still open.
 
+Keep every toast in the same place at the bottom center of the window, clear of the
+composer actions. Moving to another thread preserves the Undo settle action without
+restarting its timer. Filing undo and Undo Send remain independent.
+
 When the last thread leaves a Space’s inbox, let the list give way to a small illustration and
 a scoped message such as “Work inbox is clear.” Keep Undo available. Use a system symbol
 as the placeholder while the illustration style is undecided.

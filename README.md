@@ -77,10 +77,14 @@ The HTML sample runs with JavaScript disabled, remote content blocked and links 
 
 ## In-app notifications
 
-Confirmations float over the reader and fade after five seconds. While writing, look over
-the message list or at the top in Zen Mode. Errors stay until dismissed or replaced.
-Closing a toast leaves filing undo available with ⌘Z. The send countdown stays available
-for the full Undo Send delay.
+Toasts appear at the bottom center of the window, including while writing and in Zen Mode.
+Switch threads by clicking a row or using J, K or the arrows. Undo settle stays available
+for the rest of its original five seconds. For Send & Settle, the two undo actions stay
+together through the countdown. Undo settle restores the conversation and leaves the
+message queued. Undo Send restores the draft.
+
+Errors stay until dismissed or replaced. After a filing toast closes, ⌘Z still undoes the
+last filing when you’re browsing mail.
 
 ## Test delivery
 
@@ -152,6 +156,9 @@ The [delivery plan](docs/delivery-plan.md) defines what to build first, what to 
 and where to pause for product decisions.
 
 ## Development checks
+
+The [performance review](docs/performance-review.md) covers draft storage, delivery,
+search, command filtering and window layout with synthetic mail.
 
 Use Xcode 26.3 with its bundled swift-format and install SwiftLint with `brew install swiftlint`.
 CI uses SwiftLint 0.65.1. Run these commands from the repository root.

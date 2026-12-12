@@ -17,6 +17,7 @@ struct MailTheme: Equatable {
     var editorFont: NSFont { .preferredFont(forTextStyle: .title3) }
     var readerWidth: CGFloat { 680 }
     var toastWidth: CGFloat { 455 }
+    var toastBottomInset: CGFloat { 72 }
     var toolbarHeight: CGFloat { 48 }
     var senderFont: Font { .body.weight(.semibold) }
     var listSubjectFont: Font { .body }
