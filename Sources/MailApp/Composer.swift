@@ -6,14 +6,13 @@ struct Composer: View {
     @Bindable var editor: DraftEditor
     @Environment(\.mailTheme) private var theme
     @State private var confirming = false
-    @FocusState private var enteringRecipient: Bool
+    @FocusState private var activeHeader: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             identity
             Divider()
             field("To", text: $editor.draft.recipient)
-                .focused($enteringRecipient)
             if editor.extraFields {
                 field("Cc", text: $editor.draft.copies)
                 field("Bcc", text: $editor.draft.blindCopies)
@@ -36,7 +35,11 @@ struct Composer: View {
         .padding(.horizontal, theme.rowInset)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
-        .onAppear { enteringRecipient = editor.draft.threadID == nil && editor.draft.recipient.isEmpty }
+        .onAppear {
+            if editor.draft.threadID == nil && editor.draft.recipient.isEmpty { activeHeader = "To" }
+        }
+        .onChange(of: activeHeader) { _, field in editor.editingHeader = field != nil }
+        .onDisappear { editor.editingHeader = false }
     }
 
     private var identity: some View {
@@ -57,6 +60,7 @@ struct Composer: View {
             TextField("", text: text).accessibilityLabel(label)
                 .textFieldStyle(.plain)
                 .labelsHidden()
+                .focused($activeHeader, equals: label)
         }
     }
 

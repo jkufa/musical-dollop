@@ -24,9 +24,9 @@ struct ThreadReader: View {
                 ScrollView {
                     column {
                         subject
-                        ForEach(thread.messages) { message in
-                            ConversationMessage(message: message, latest: message.id == thread.latest.id)
-                        }
+                        EarlierMessages(messages: thread.messages.dropLast())
+                        MessageHeader(message: thread.latest, expanded: true)
+                        MessageBodyView(message: thread.latest)
                     }
                     .padding(.bottom, theme.readerInset)
                 }
@@ -61,43 +61,101 @@ struct ThreadReader: View {
     }
 }
 
-private struct ConversationMessage: View {
-    let message: MailMessage
-    let latest: Bool
-    @Environment(\.mailTheme) private var theme
+struct ThreadHistory {
+    private var showingPreviews: Bool?
+    private var expanded: Set<MailMessage.ID> = []
+
+    func showsPreviews(count: Int) -> Bool {
+        count == 1 || (showingPreviews ?? (count == 2))
+    }
+
+    func allExpanded(_ messages: ArraySlice<MailMessage>) -> Bool {
+        showsPreviews(count: messages.count) && messages.allSatisfy { expanded.contains($0.id) }
+    }
+
+    func isExpanded(_ id: MailMessage.ID) -> Bool {
+        expanded.contains(id)
+    }
+
+    mutating func toggle(_ id: MailMessage.ID) {
+        expanded.formSymmetricDifference([id])
+    }
+
+    mutating func togglePreviews(count: Int) {
+        showingPreviews = !showsPreviews(count: count)
+    }
+
+    mutating func toggleAll(_ messages: ArraySlice<MailMessage>) {
+        expanded = allExpanded(messages) ? [] : Set(messages.map(\.id))
+        showingPreviews = true
+    }
+}
+
+private struct EarlierMessages: View {
+    let messages: ArraySlice<MailMessage>
+    @State private var history = ThreadHistory()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if latest {
-                MessageHeader(message: message, expanded: true)
-            } else {
+        let visible = history.showsPreviews(count: messages.count)
+        if messages.count > 1 {
+            let allExpanded = history.allExpanded(messages)
+            HStack {
                 Button {
-                    withAnimation(reduceMotion ? nil : .snappy) {
-                        expanded.toggle()
-                    }
+                    history.togglePreviews(count: messages.count)
                 } label: {
-                    MessageHeader(message: message, expanded: expanded, collapsible: true)
-                        .contentShape(.rect)
+                    Label("\(messages.count) earlier messages", systemImage: visible ? "chevron.down" : "chevron.right")
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .help(expanded ? "Collapse message" : "Expand message")
+                .accessibilityValue(visible ? "Expanded" : "Collapsed")
+                .help(visible ? "Hide earlier messages" : "Show earlier messages")
+                Spacer()
+                Button(allExpanded ? "Collapse All" : "Expand All") {
+                    history.toggleAll(messages)
+                }
+                .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
             }
+            .buttonStyle(.borderless)
+            .padding(.vertical, 8)
+            Divider()
+        }
 
-            if latest || expanded {
-                messageBody
-                    .padding(.bottom, 20)
-            }
+        if visible {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(messages) { message in
+                    let expanded = history.isExpanded(message.id)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button {
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                history.toggle(message.id)
+                            }
+                        } label: {
+                            MessageHeader(message: message, expanded: expanded, collapsible: true)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                        .help(expanded ? "Collapse message" : "Expand message")
 
-            if !latest {
-                Divider()
+                        if expanded {
+                            MessageBodyView(message: message)
+                        }
+                        Divider()
+                    }
+                }
             }
         }
     }
+}
 
-    @ViewBuilder private var messageBody: some View {
+private struct MessageBodyView: View {
+    let message: MailMessage
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        content.padding(.bottom, 20)
+    }
+
+    @ViewBuilder private var content: some View {
         switch message.body {
         case .plain(let text):
             Text(verbatim: text)

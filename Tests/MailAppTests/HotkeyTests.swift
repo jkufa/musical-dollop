@@ -234,6 +234,51 @@ struct HotkeyTests {
         #expect(work.draft.body == "Proofs")
     }
 
+    @Test func guideOpensFromPaletteWithoutDispatchingMailActions() throws {
+        let workspace = Workspace()
+        workspace.showPalette()
+        workspace.query = "command guide"
+        #expect(workspace.results == [.guide])
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0,
+                context: nil, characters: "/", charactersIgnoringModifiers: "/", isARepeat: false, keyCode: 44))
+        #expect(workspace.handleKey(event, editing: true))
+        #expect(workspace.guidePresented)
+        #expect(!workspace.palette)
+        #expect(workspace.inbox.selected?.id == 1)
+    }
+
+    @Test func searchFocusCannotSendAnOpenReply() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Still writing.")
+        try app.press("f", 3, .command)
+        try app.focusPalette()
+        try app.press("\r", 36, .command)
+        #expect(app.workspace.session.outbox.isEmpty)
+        #expect(app.workspace.editor?.draft.body == "Still writing.")
+        let request = app.workspace.session.searchRequest
+        try app.press("f", 3, .command)
+        #expect(app.workspace.session.searchRequest > request)
+    }
+
+    @Test func keyboardCyclesThroughAllWorkSections() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let table = try #require(app.table)
+        for section in app.workspace.space.sections.dropFirst() {
+            try app.press("\t", 48, .control)
+            #expect(app.workspace.mailbox == section)
+            #expect(app.table === table)
+            #expect(table.isEnabled != section.isCollection)
+        }
+        try app.press("\t", 48, .control)
+        #expect(app.workspace.mailbox == .inbox)
+    }
+
     @Test func paletteAndEditorKeepTheirOwnShortcuts() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -245,7 +290,7 @@ struct HotkeyTests {
         try app.press("j", 38, .command)
         app.workspace.query = "draft"
         try app.press("\r", 36)
-        #expect(app.workspace.step == .drafts)
+        #expect(app.workspace.mailbox == .drafts)
         try app.press("\r", 36)
         #expect(app.workspace.editor?.draft.body == "Proofs")
         #expect(!app.workspace.palette)
@@ -333,6 +378,8 @@ private final class TestWindow {
         if let target = view as? ViewType { return target }
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
     }
+
+    var table: ConversationTable? { find(ConversationTable.self, in: host) }
 
     func focusPalette() throws {
         func editable(in view: NSView) -> NSTextField? {

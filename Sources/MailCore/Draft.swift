@@ -38,6 +38,24 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+public struct MessagePreview: Codable, Sendable {
+    public let space: MailSpace
+    public let recipient: String
+    public let copies: String
+    public let blindCopies: String
+    public let body: String
+    public let attachmentNames: [String]
+
+    public init(_ draft: Draft) {
+        space = draft.space
+        recipient = draft.recipient
+        copies = draft.copies
+        blindCopies = draft.blindCopies
+        body = draft.body
+        attachmentNames = draft.attachments?.map(\.name) ?? []
+    }
+}
+
 public struct Attachment: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let name: String

@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct DelightApp: App {
+    @AppStorage("undoSendSeconds") private var undoDelay = 10
     @State private var workspace = Workspace.local(file: DraftFile(url: draftURL))
 
     private static var draftURL: URL {
@@ -16,6 +17,7 @@ struct DelightApp: App {
     var body: some Scene {
         Window("Delight", id: "inbox") {
             MailWindow(workspace: workspace)
+                .onChange(of: undoDelay, initial: true) { _, delay in workspace.undoDelay = delay }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     workspace.library.save()
                 }
@@ -46,12 +48,20 @@ struct DelightApp: App {
                 menuItem(.reply, key: "r", modifiers: .command)
                 menuItem(.replyAll, key: "r", modifiers: [.command, .shift])
                 menuItem(.schedule, key: "s", modifiers: [.command, .shift])
+                Picker("Undo Send Delay", selection: $undoDelay) {
+                    ForEach([5, 10, 20, 30], id: \.self) { seconds in
+                        Text("\(seconds) seconds").tag(seconds)
+                    }
+                }.pickerStyle(.menu)
                 Divider()
                 menuItem(.space(.work), key: "1", modifiers: .command)
                 menuItem(.space(.personal), key: "2", modifiers: .command)
             }
+            CommandGroup(after: .help) {
+                menuItem(.guide, key: "/", modifiers: .command)
+            }
             CommandGroup(after: .toolbar) {
-                Button("Commands…") { workspace.togglePalette() }
+                Button("Commands…") { workspace.togglePalette() }.disabled(workspace.guidePresented)
                     .keyboardShortcut("k")
                 menuItem(.search, key: "f", modifiers: .command)
                 menuItem(.jump, key: "j", modifiers: .command)
@@ -70,12 +80,12 @@ struct DelightApp: App {
     private func menuItem(_ command: MailCommand, key: KeyEquivalent, modifiers: EventModifiers) -> some View {
         Button(workspace.title(for: command)) { workspace.run(command) }
             .keyboardShortcut(key, modifiers: modifiers)
-            .disabled(!workspace.enabled(command) || workspace.palette)
+            .disabled(!workspace.enabled(command) || workspace.palette || workspace.guidePresented)
     }
 }
 
 struct MailWindow: View {
-    let workspace: Workspace
+    @Bindable var workspace: Workspace
 
     var body: some View {
         HStack(spacing: 0) {
@@ -102,6 +112,7 @@ struct MailWindow: View {
         }
         .frame(minWidth: 910, minHeight: 550)
         .background(.background)
+        .sheet(isPresented: $workspace.guidePresented) { CommandGuide() }
         .background(WindowKeys(workspace: workspace))
         .accessibilityHidden(workspace.palette)
         .overlay {
@@ -151,6 +162,11 @@ private struct Sidebar: View {
                             .foregroundStyle(selected ? .primary : .secondary)
                         Text(folder.rawValue)
                         Spacer()
+                        if let count = workspace.collectionCount(folder), count > 0 {
+                            let due = folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
+                            Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
+                                .foregroundStyle(due > 0 ? .primary : .secondary)
+                        }
                     }
                     .padding(.horizontal, 10)
                     .frame(height: 31)
@@ -165,22 +181,21 @@ private struct Sidebar: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .padding(.horizontal, 8)
             }
-            OutboxMenu(workspace: workspace)
-            ReminderMenu(workspace: workspace)
-            if !workspace.drafts.isEmpty {
-                Menu {
-                    ForEach(workspace.drafts) { editor in
-                        Button(editor.draft.preview) { workspace.run(.resume(editor.id)) }
-                    }
-                } label: {
-                    Label("Drafts (\(workspace.drafts.count))", systemImage: "pencil")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .menuStyle(.borderlessButton)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-            }
+            SenderRules(workspace: workspace)
             Spacer()
+            Button {
+                workspace.run(.guide)
+            } label: {
+                HStack {
+                    Label(MailCommand.guide.label, systemImage: MailCommand.guide.symbol)
+                    Spacer()
+                    Text(MailCommand.guide.shortcut).font(theme.metadataFont)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .contentShape(.rect)
+            }.buttonStyle(.plain)
             Button {
                 workspace.togglePalette()
             } label: {
@@ -221,7 +236,7 @@ private struct ConversationList: View {
                 }
                 .buttonStyle(.plain)
                 .help("Jump to section (⌘J)")
-                Text(workspace.inbox.threads.count, format: .number)
+                Text(workspace.rowCount, format: .number)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -234,16 +249,27 @@ private struct ConversationList: View {
             .frame(height: theme.toolbarHeight)
             .background(.background)
             Divider()
-            if workspace.session.searching {
+            if workspace.session.searching && !workspace.mailbox.isCollection {
                 MailSearch(workspace: workspace).id(workspace.space)
                 Divider()
             }
-            InboxList(
-                threads: workspace.inbox.threads,
-                selectedIndex: workspace.inbox.selectedIndex,
-                onSelect: workspace.select,
-                space: workspace.space
-            )
+            ZStack {
+                InboxList(
+                    threads: workspace.session.mail.inbox.threads,
+                    selectedIndex: workspace.session.mail.inbox.selectedIndex,
+                    onSelect: workspace.select,
+                    space: workspace.space
+                )
+                .opacity(workspace.mailbox.isCollection ? 0 : 1)
+                .disabled(workspace.mailbox.isCollection)
+                .allowsHitTesting(!workspace.mailbox.isCollection)
+                .accessibilityHidden(workspace.mailbox.isCollection)
+                if workspace.mailbox.isCollection {
+                    VStack(spacing: 0) {
+                        CollectionList(workspace: workspace).id(workspace.mailbox)
+                    }.id(workspace.space)
+                }
+            }
         }
     }
 }
@@ -260,18 +286,22 @@ private struct ReaderPane: View {
                         .buttonStyle(.borderless)
                         .help("Exit Zen Mode (⌥⌘Z)")
                     Spacer()
-                    ToolButton(.reply, workspace: workspace)
-                    ToolButton(.replyAll, workspace: workspace)
+                    if !workspace.mailbox.isCollection {
+                        ToolButton(.reply, workspace: workspace)
+                        ToolButton(.replyAll, workspace: workspace)
+                    }
                 } else {
                     ToolButton(.zen, workspace: workspace)
                     Spacer()
-                    ToolButton(.reply, workspace: workspace)
-                    ToolButton(.replyAll, workspace: workspace)
-                    Divider().frame(height: 15).padding(.horizontal, 4)
-                    ToolButton(.settle, workspace: workspace)
-                    ToolButton(.move, workspace: workspace)
-                    SenderMenu(workspace: workspace)
-                    Divider().frame(height: 15).padding(.horizontal, 4)
+                    if !workspace.mailbox.isCollection {
+                        ToolButton(.reply, workspace: workspace)
+                        ToolButton(.replyAll, workspace: workspace)
+                        Divider().frame(height: 15).padding(.horizontal, 4)
+                        ToolButton(.settle, workspace: workspace)
+                        ToolButton(.move, workspace: workspace)
+                        SenderMenu(workspace: workspace)
+                        Divider().frame(height: 15).padding(.horizontal, 4)
+                    }
                     Button {
                         workspace.togglePalette()
                     } label: {
@@ -293,12 +323,14 @@ private struct ReaderPane: View {
             if let warning = workspace.library.warning ?? workspace.storageWarning {
                 Text(warning).padding(8).foregroundStyle(.red)
             }
-            if let notice = workspace.session.notice {
+            SendCountdown(workspace: workspace)
+            if let notice = workspace.session.notice, !workspace.session.showingCountdown {
                 HStack {
                     Text(notice).lineLimit(2)
                     Spacer()
                     if let item = workspace.session.outbox.first(where: { delivery in
-                        delivery.id == workspace.session.recent && delivery.state == .queued
+                        delivery.id == workspace.session.recent && delivery.immediate != true
+                            && delivery.state == .queued
                     }) {
                         Button("Undo Send") { workspace.recall(item) }
                     }
@@ -321,7 +353,9 @@ private struct ReaderPane: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            if workspace.showsConversation {
+            if workspace.mailbox.isCollection {
+                CollectionReader(workspace: workspace)
+            } else if workspace.showsConversation {
                 if let thread = workspace.inbox.selected {
                     ThreadReader(
                         thread: thread, reading: workspace.zen && workspace.editor == nil,
@@ -342,7 +376,7 @@ private struct ReaderPane: View {
                     .id(editor.id)
                     .layoutPriority(1)
                     .transition(.opacity)
-            } else if let draft = workspace.folded {
+            } else if !workspace.mailbox.isCollection, let draft = workspace.folded {
                 FoldedDraft(workspace: workspace, editor: draft)
             }
         }

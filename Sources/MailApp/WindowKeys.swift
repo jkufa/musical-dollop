@@ -70,7 +70,8 @@ struct WindowKeys: NSViewRepresentable {
                     }
                 }
                 let editing = (window.firstResponder as? NSTextView)?.isEditable == true
-                let handled = workspace.handleKey(event, editing: editing)
+                let composing = editor is DraftText.BodyView || workspace.editor?.editingHeader == true
+                let handled = workspace.handleKey(event, editing: editing, composing: composing)
                 return handled ? nil : event
             }
         }
@@ -91,11 +92,16 @@ extension Workspace {
         return true
     }
 
-    func handleKey(_ event: NSEvent, editing: Bool) -> Bool {
+    func handleKey(_ event: NSEvent, editing: Bool, composing: Bool = false) -> Bool {
+        guard !guidePresented else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let key = event.charactersIgnoringModifiers?.lowercased()
-        if modifiers == .command && event.keyCode == 36 && editing && !palette && editor != nil {
+        if modifiers == .command && event.keyCode == 36 && editing && composing && !palette && editor != nil {
             if !event.isARepeat { send() }
+            return true
+        }
+        if modifiers == .command && key == "/" {
+            if !event.isARepeat { run(.guide) }
             return true
         }
         if modifiers == .command && key == "k" {
@@ -117,8 +123,13 @@ extension Workspace {
         case 53:
             return dismiss()
         case 36, 76:
-            guard palette else { return false }
-            if !event.isARepeat { confirm() }
+            if palette {
+                if !event.isARepeat { confirm() }
+            } else if case .draft(let draft) = selectedItem {
+                if !event.isARepeat { run(.resume(draft.id)) }
+            } else {
+                return false
+            }
         case 125, 126:
             let next = event.keyCode == 125
             if palette {

@@ -30,7 +30,7 @@ struct MailSearch: View {
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .padding(12)
-        .onAppear { focused = true }
+        .onChange(of: workspace.session.searchRequest, initial: true) { _, _ in focused = true }
     }
 
     private func close() {

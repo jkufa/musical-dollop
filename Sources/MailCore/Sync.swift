@@ -1,5 +1,3 @@
-import Foundation
-
 public struct MailRecord: Codable, Sendable {
     public let threadID: Int
     public let subject: String
@@ -32,7 +30,10 @@ public struct SampleSource: MailSource {
                     unread: thread.unread, message: message, labels: ["Inbox", "All Mail"])
             }
         }
-        return messages.enumerated().dropFirst(cursor).prefix(limit).map { offset, record in
+        let backfill = messages.filter { $0.message.id < 11 }
+        let original = messages.filter { $0.message.id >= 11 && $0.threadID <= 12 }
+        let revisions = original + backfill + messages.filter { $0.threadID > 12 }
+        return revisions.enumerated().dropFirst(cursor).prefix(limit).map { offset, record in
             MailChange(revision: offset + 1, messageID: record.message.id, record: record)
         }
     }
@@ -70,6 +71,7 @@ extension MailDatabase {
     }
 
     public func threads(in space: MailSpace, matching query: String = "") throws -> [MailThread] {
+        let filter = MailQuery(query, in: space)
         let messages = try records(MailRecord.self, in: space, category: "messages")
         return Dictionary(grouping: messages, by: \.threadID).values.compactMap { group -> MailThread? in
             let ordered = group.sorted { $0.message.id < $1.message.id }
@@ -79,30 +81,7 @@ extension MailDatabase {
                 unread: ordered.contains(where: \.unread), earlier: ordered.dropLast().map(\.message),
                 latest: latest.message)
         }
-        .filter { $0.matches(query, in: space) }
+        .filter { filter.matches($0) }
         .sorted { $0.id < $1.id }
-    }
-}
-
-extension MailThread {
-    func matches(_ query: String, in space: MailSpace) -> Bool {
-        guard !query.isEmpty else { return true }
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { part in
-            let word = String(part)
-            if word.lowercased().hasPrefix("to:") {
-                let alias = word.dropFirst(3).lowercased()
-                return messages.contains { ($0.deliveredTo ?? space.address).lowercased() == alias }
-            }
-            if subject.localizedStandardContains(word) || preview.localizedStandardContains(word) { return true }
-            return messages.contains { message in
-                if message.sender.localizedStandardContains(word) || message.address.localizedStandardContains(word) {
-                    return true
-                }
-                switch message.body {
-                case .plain(let text): return text.localizedStandardContains(word)
-                case .html(let markup): return markup.localizedStandardContains(word)
-                }
-            }
-        }
     }
 }

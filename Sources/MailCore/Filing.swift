@@ -7,7 +7,7 @@ public enum MailSpace: String, Codable, CaseIterable, Sendable {
     }
 
     public var sections: [Mailbox] {
-        Mailbox.allCases.filter { destinations.contains($0.folder) }
+        Mailbox.allCases.filter { $0.isCollection || destinations.contains($0.folder) }
     }
 
     public var destinations: [Mailbox] {
@@ -22,9 +22,14 @@ public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
     case newsletters = "Newsletters"
     case projects = "Projects"
     case receipts = "Receipts"
+    case drafts = "Drafts"
+    case outbox = "Outbox"
+    case reminders = "Reminders"
     case settled = "Settled"
 
     public var id: Self { self }
+
+    public var isCollection: Bool { self == .drafts || self == .outbox || self == .reminders }
 
     public var folder: Mailbox {
         switch self {
@@ -51,7 +56,7 @@ public struct AccountMail: Sendable {
     public private(set) var largeSample = false
     public private(set) var search = ""
     public var aliases: [String] {
-        Set(threads.flatMap(\.messages).compactMap(\.deliveredTo)).sorted()
+        catalog.aliases
     }
 
     public mutating func filter(_ query: String) {
@@ -87,7 +92,7 @@ public struct AccountMail: Sendable {
         if let selected { select(selected) }
     }
 
-    private var threads: [MailThread]
+    private var catalog: MailCatalog
     private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
     private struct Filing: Sendable {
@@ -100,7 +105,7 @@ public struct AccountMail: Sendable {
 
     public init(space: MailSpace, threads: [MailThread]) {
         self.space = space
-        self.threads = threads
+        catalog = MailCatalog(threads)
         inbox = Inbox(threads: threads)
     }
 
@@ -123,13 +128,13 @@ public struct AccountMail: Sendable {
         guard space == .work else { return }
         let selected = inbox.selected?.id
         largeSample.toggle()
-        threads = SampleMail.work(count: largeSample ? 10_000 : 12)
+        catalog = MailCatalog(SampleMail.work(count: largeSample ? 10_000 : 12))
         reload()
         if let selected { select(selected) }
     }
 
     public mutating func reveal(_ identifier: Int) {
-        if !threads.contains(where: { $0.id == identifier }), !largeSample, space == .work { toggleSample() }
+        if !catalog.threads.contains(where: { $0.id == identifier }), !largeSample, space == .work { toggleSample() }
         if !search.isEmpty { filter("") }
         choose(locations[identifier] ?? .inbox)
         select(identifier)
@@ -158,12 +163,11 @@ public struct AccountMail: Sendable {
     private mutating func reload() {
         let hidden = Set(rules.map(\.address))
         inbox = Inbox(
-            threads: threads.filter { thread in
+            threads: catalog.matching(search, in: space) { thread in
                 (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
                     && (mailbox.folder != .inbox
                         || (!snoozed.contains(thread.id)
-                            && !hidden.contains(thread.latest.address.lowercased())))
-                    && thread.matches(search, in: space)
+                            && (hidden.isEmpty || !hidden.contains(thread.latest.address.lowercased()))))
             })
     }
 }

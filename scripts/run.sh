@@ -7,10 +7,10 @@ if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--build-only" ) ]]; then
     exit 2
 fi
 
-swift build --product Delight
+swift build --configuration release --product Delight
 bundle="$PWD/.local/Delight.app"
 mkdir -p "$bundle/Contents/MacOS"
-install -m 755 "$(swift build --show-bin-path)/Delight" "$bundle/Contents/MacOS/Delight"
+install -m 755 "$(swift build --configuration release --show-bin-path)/Delight" "$bundle/Contents/MacOS/Delight"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

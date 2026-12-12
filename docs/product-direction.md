@@ -38,6 +38,11 @@ the editor. Use ⌥⌘Z to enter or leave Zen Mode without changing the draft. J
 with ⌘J or cycle through mailboxes with Control-Tab. The command palette shows applicable actions
 with their shortcuts alongside them. Inside the palette, a single-letter shortcut acts as a
 search alias. Rank its command first and wait for Return. Always let people continue typing.
+Show the full shortcut guide with ⌘/. Drafts, Outbox and Reminders use the same section
+navigation as mail folders. Keep them out of the Move menu.
+
+In longer conversations, show the count of earlier messages near the subject. Offer a
+choice between scanning previews and expanding every reply. Keep the latest message open.
 
 | Action | Behavior |
 | --- | --- |
@@ -47,8 +52,9 @@ search alias. Rank its command first and wait for Return. Always let people cont
 | Move to Folder | Choose the destination inside the palette, scoped to the current account. |
 | Remind Me | Pick a time inside the palette. Escape returns to the preceding step. |
 
-Try “Settle” for finishing an inbox conversation. A successful immediate reply settles only its
-source thread. Keep scheduled replies in the inbox until sent. Undo restores the inbox position
+Try “Settle” for finishing an inbox conversation. An immediate reply settles its
+source thread while the undo countdown runs. Undo Send restores its draft and filing unless
+the thread has since moved. Keep scheduled replies in the inbox until sent. Undo restores the inbox position
 and leaves delivery alone. The mapping from Settled to provider folders is still open.
 
 When the last thread leaves a Space’s inbox, let the list give way to a small illustration and

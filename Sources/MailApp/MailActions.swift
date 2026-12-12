@@ -50,42 +50,22 @@ struct AttachmentStrip: View {
     }
 }
 
-struct OutboxMenu: View {
+struct SenderRules: View {
     let workspace: Workspace
 
     var body: some View {
-        let pending = workspace.session.outbox
-        Menu {
-            if pending.isEmpty { Text("No pending messages") }
-            ForEach(pending) { item in
-                Menu(item.subject.isEmpty ? "No subject" : item.subject) {
-                    switch item.state {
-                    case .queued:
-                        Text(item.due.formatted(.dateTime.month().day().hour().minute().second().timeZone()))
-                        Button("Send in one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }
-                        Button("Send tomorrow morning") {
-                            workspace.reschedule(item, to: workspace.deliveryTime(.tomorrow))
-                        }
-                        Button("Undo Send") { workspace.recall(item) }
-                    case .failed:
-                        Button("Retry send") { workspace.retry(item) }
-                        Button("Return to drafts") { workspace.recall(item) }
-                    case .uncertain:
-                        Button("Check delivery") { workspace.retry(item) }
-                    }
-                }
-            }
-            if !workspace.session.mail.rules.isEmpty {
-                Divider()
+        if !workspace.session.mail.rules.isEmpty {
+            Menu("Hidden senders", systemImage: "person.crop.circle.badge.minus") {
                 ForEach(workspace.session.mail.rules) { rule in
                     Button((rule.kind == .block ? "Unblock " : "Resubscribe to ") + rule.address) {
                         workspace.updateRule(rule, enabled: false)
                     }
                 }
             }
-        } label: {
-            Label("Outbox (\(pending.count))", systemImage: "tray.and.arrow.up")
-        }.menuStyle(.borderlessButton).padding(.horizontal, 18).padding(.vertical, 6)
+            .menuStyle(.borderlessButton)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+        }
     }
 }
 
@@ -118,7 +98,7 @@ struct SenderMenu: View {
         } message: { rule in
             Text(
                 "Hide mail from \(rule.address) in the \(workspace.space.rawValue) inbox."
-                    + " This simulation won’t contact the sender. Reverse it in Outbox."
+                    + " This simulation won’t contact the sender. Reverse it in Hidden senders."
             )
         }
     }

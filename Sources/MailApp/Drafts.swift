@@ -6,6 +6,7 @@ import Observation
 final class DraftEditor: Identifiable {
     let id: UUID
     var extraFields: Bool
+    var editingHeader = false
     @ObservationIgnored lazy var bodyView = DraftText.BodyView(draft: draft)
     var draft: Draft {
         didSet { changed() }

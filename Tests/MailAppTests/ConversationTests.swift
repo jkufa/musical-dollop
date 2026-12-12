@@ -114,7 +114,7 @@ struct ConversationTests {
         }
         #expect(!workspace.handleKey(send, editing: false))
         #expect(workspace.editor != nil)
-        #expect(workspace.handleKey(send, editing: true))
+        #expect(workspace.handleKey(send, editing: true, composing: true))
         #expect(workspace.editor == nil)
         #expect(workspace.session.notice == "Queued and settled · Simulation")
     }

@@ -6,14 +6,18 @@ result locally. No messages leave your Mac and no credentials are required.
 
 ## Try the inbox
 
-With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens a locally signed
+With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens an optimized, locally signed
 `.local/Delight.app`. Use `scripts/run.sh --build-only` to update the app without opening a
-window. You can also run `swift run Delight` from the terminal.
+window. Run `swift run Delight` for a debug build.
 
 Quit an older build first. Check the running revision in the Delight menu. Use sample text only. Drafts, including recipients and the body caret,
 are stored as plain JSON in the ignored `.local/sample-drafts.json`. Run one copy at a time.
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
+
+Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
+Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
+sender to read one message, or choose Expand All. The latest message stays open.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⌘⇧R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
@@ -32,7 +36,7 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 | J / K | Next or previous thread, including while reading |
 | ↓ / ↑ | Move through the list or palette, or scroll in Zen Mode |
 | ⌥⌘Z | Toggle Zen Mode for reading or writing |
-| ⌘J | Jump to a section by name, including Drafts when available |
+| ⌘J | Jump to a section by name |
 | Control-Tab / Control-Shift-Tab | Cycle forward or backward through the current Space’s mailboxes |
 | Escape | Go back a palette step, close the palette, fold a draft or leave Zen Mode |
 | ⌘1 / ⌘2 | Switch to Work or Personal |
@@ -42,10 +46,16 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 | ⌘Z | Undo text edits while writing or undo the last filing in this Space |
 | ⌘Return | Simulate Send while editing a draft with a recipient and body |
 | ⌘⇧S | Queue Send Later on this Mac or simulate a failure |
+| ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
 | ⌘⇧D | Switch between one and two preview lines |
 | ⌘⌥S | Toggle the sidebar, or leave Zen Mode and show it |
 | ⌘⇧L | Switch between the curated inbox and 10,000 generated threads |
+
+Drafts, Outbox and Reminders are separate sections in each Space. Open one from the
+sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move through the list.
+Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
+Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer.
@@ -70,7 +80,9 @@ Use synthetic files and text only. The paperclip adds up to 5 MB in total. Click
 The message body uses macOS spell checking. Drafts, attachments and local delivery records are
 unencrypted in the ignored development directory. Use one running copy of Delight.
 
-Press ⌘Return to queue a reply for ten seconds. Undo Send restores the draft and its source
+Press ⌘Return in the composer to queue a message. **Message → Undo Send Delay** offers 5, 10,
+20 or 30 seconds. The default is 10 seconds. The countdown stays visible as you navigate
+within the sending Space. Undo Send restores the draft and its source
 conversation unless you’ve moved the thread elsewhere. Undo settle only changes filing.
 Outbox keeps pending messages across restarts. Keep the window open for the local simulation.
 A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the
@@ -78,7 +90,7 @@ isolated recipient’s receipt before any retry. Tests inject both failures.
 
 Settle moves a thread out of Inbox into Settled in the sample mailbox. All messages stay
 in the cache. Use the reader’s ellipsis menu to simulate blocking a sender or unsubscribing
-from a newsletter. Both hide that sender in this Space’s inbox. Reverse the rule in Outbox.
+from a newsletter. Both hide that sender in this Space’s inbox. Reverse the rule under Hidden senders in the sidebar.
 These actions never contact a mailing list or a live account.
 
 ## Try timing
@@ -87,7 +99,7 @@ These actions never contact a mailing list or a live account.
   hour or 9 AM tomorrow in the local time zone. Snooze hides a thread from the inbox until
   it’s due. A follow-up leaves it where it is, even if you move it to Settled.
 - Use Reminders in the sidebar to change the time or cancel. When a reminder is due,
-  the sidebar shows a count. Open the conversation from the menu or dismiss it.
+  the sidebar shows a count. Open the conversation from Reminders or dismiss it.
   A reminder won’t switch Spaces or interrupt a draft.
 - In a draft, press ⇧⌘S and pick a time. The message stays queued on this Mac. Reschedule
   or cancel in Outbox. Undo Send puts the message back in the editor. Send Later leaves
@@ -101,7 +113,9 @@ live delivery or system notification. The tests advance a simulated clock withou
 
 Press ⌘F to search the current section by sender, subject or message text. The filter menu
 limits results to an address. Try `to:proofs@example.com daylight` in Work. Each Space keeps its
-own filter. The synthetic mailbox and sync cursors live in `.local/sample.sqlite`.
+own filter. For a large sample, press ⇧⌘L and type `proof #42`, then try `Zoe` and
+`to:proofs@example.com`. Search prepares aliases and searchable text once per dataset. See the [search audit](docs/search-performance.md).
+The synthetic mailbox and sync cursors live in `.local/sample.sqlite`.
 
 The headless CLI shares this cache. Run these commands from the repository root. They emit counts
 and revisions only. Search and status read SQLite without contacting the source.

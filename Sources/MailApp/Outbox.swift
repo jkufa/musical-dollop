@@ -7,10 +7,16 @@ extension Workspace {
         let space = session.mail.space
         let pending = try database.pending(in: space)
         let queued = Set(pending.map(\.id))
-        for editor in library.editors where editor.draft.space == space && queued.contains(editor.id) {
-            library.remove(editor)
+        for editor in library.editors where editor.draft.space == space {
+            if try queued.contains(editor.id) || database.hasReceipt(for: editor.draft) {
+                library.remove(editor)
+            }
         }
         for draft in try database.recovered(in: space) {
+            if try queued.contains(draft.id) || database.hasReceipt(for: draft) {
+                try database.acknowledge(draft)
+                continue
+            }
             if !library.editors.contains(where: { $0.id == draft.id }) {
                 _ = library.start(draft)
             }
@@ -50,11 +56,11 @@ extension Workspace {
         }
     }
 
-    func queue(due: Date, settle: Bool, message: String) {
+    func queue(due: Date, settle: Bool, immediate: Bool = false, message: String) {
         guard let draft = editor?.draft, draft.ready else { return }
         do {
             guard let database else { throw MailStoreError.database }
-            let item = try database.enqueue(draft, due: due, settle: settle)
+            let item = try database.enqueue(draft, due: due, settle: settle, immediate: immediate)
             session.outbox.append(item)
             session.outbox.sort { $0.due < $1.due }
             finishDraft(message)

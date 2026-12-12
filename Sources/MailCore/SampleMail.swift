@@ -17,6 +17,18 @@ public enum SampleMail {
             unread: false,
             earlier: [
                 MailMessage(
+                    id: 7, sender: "Ari Bell", address: "ari@example.com", timestamp: "Monday",
+                    body: .plain("The gallery is ours on Friday. Can you join Sam and me for a walkthrough?")),
+                MailMessage(
+                    id: 8, sender: "You", address: "studio@example.com", timestamp: "Monday",
+                    body: .plain("Yes. I’ll bring two paper samples for the window wall.")),
+                MailMessage(
+                    id: 9, sender: "Sam Rivera", address: "sam@example.com", timestamp: "Tuesday",
+                    body: .plain("Let’s try the warmer white next to the oak frames. The gallery lights are cool.")),
+                MailMessage(
+                    id: 10, sender: "You", address: "studio@example.com", timestamp: "Yesterday",
+                    body: .plain("I’ve ordered the warmer stock and a neutral sheet for comparison.")),
+                MailMessage(
                     id: 11, sender: "Ari Bell", address: "ari@example.com", timestamp: "8:06 AM",
                     body: .plain("Will the proofs be ready for Friday? I’d like to see them in daylight.")),
                 MailMessage(

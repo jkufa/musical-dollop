@@ -24,12 +24,16 @@ extension Workspace {
     }
 
     func openReminder(_ reminder: Reminder) {
-        session.editor = nil
-        updateReminder(reminder, cancel: true)
-        session.mail.reveal(reminder.thread)
-        if inbox.selected?.id != reminder.thread {
-            session.notice = "This conversation is hidden. Check sender settings."
+        var updated = session.mail
+        updated.reveal(reminder.thread)
+        guard updated.inbox.selected?.id == reminder.thread else {
+            session.notice = "This conversation is hidden. Check snoozes and hidden senders."
+            return
         }
+        session.editor = nil
+        session.collection = nil
+        session.mail = updated
+        updateReminder(reminder, cancel: true)
     }
 
     func processReminders(_ account: SpaceSession, now: Date) throws {
@@ -43,6 +47,7 @@ extension Workspace {
             guard let database else { throw MailStoreError.database }
             try database.reschedule(item, in: space, to: date)
             session.outbox = try database.pending(in: space)
+            if item.settledThread != nil { try reloadMail(session) }
             clearNotice()
             session.recent = item.id
             session.notice = "Queued on this Mac · " + date.mailTime + " · Simulation"

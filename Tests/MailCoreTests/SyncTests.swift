@@ -12,6 +12,16 @@ struct SyncTests {
         }
     }
 
+    @Test func existingCachePicksUpEarlierRepliesBeforeGrowingTheSample() throws {
+        let database = try MailDatabase()
+        try database.sync(SampleSource(), in: .work, limit: 15)
+        #expect(try database.threads(in: .work).first?.messages.count == 3)
+        #expect(try database.sync(SampleSource(), in: .work) == 4)
+        let larger = SampleMail.work(count: 16)
+        try database.sync(SampleSource(work: larger), in: .work)
+        #expect(try database.threads(in: .work) == larger)
+    }
+
     @Test func resumesAfterDisconnectAndReopensOffline() throws {
         let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
         let url = folder.appending(path: "cache.sqlite")
