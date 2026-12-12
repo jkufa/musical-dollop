@@ -6,8 +6,21 @@ enum Density: String, CaseIterable {
     case compact = "Compact"
 }
 
+struct MailMotion {
+    let feedback: Animation?
+    let arrival: Animation?
+    let disclosure: Animation?
+}
+
 struct MailTheme: Equatable {
     let density: Density
+
+    func motion(reduceMotion: Bool) -> MailMotion {
+        MailMotion(
+            feedback: reduceMotion ? nil : .easeOut(duration: 0.13),
+            arrival: reduceMotion ? nil : .easeOut(duration: 0.16),
+            disclosure: reduceMotion ? nil : .easeInOut(duration: 0.18))
+    }
 
     var previewLines: Int { density == .compact ? 1 : 2 }
     var rowInset: CGFloat { 16 }

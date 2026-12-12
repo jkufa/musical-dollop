@@ -154,3 +154,33 @@ main-actor heartbeat measures responsiveness during startup.
 - **Reader.** [HTMLMessage](../Sources/MailApp/Reader/HTMLMessage.swift) compares
   markup and presentation inputs before rebuilding a sanitized document. The
   existing content restrictions still apply.
+
+## Motion audit
+
+An independent review found no blocking code or performance problems. The palette
+and toasts animate opacity and a four-point offset on insertion. Draft motion is
+scoped to the editor area. Only an individual message disclosure animates its
+layout. Navigation, bulk expansion and dismissal stay immediate. The offscreen
+tests verify keyboard input immediately after a fold and the shared Reduce Motion
+policy. A separate probe checked palette dismissal followed immediately by typing
+or filing, and the toast dismiss target with Reduce Motion on and off.
+
+A Release probe used a noninteractive offscreen window, one warm-up and five
+samples per action. The measurements cover dispatch and the first forced layout
+and display. They exclude work between calls, and cannot establish on-screen
+frame rates. Instruments could not start its kernel tracing session on this Mac.
+
+| Median milliseconds | Before | After |
+| --- | ---: | ---: |
+| Open commands | 20.02 | 19.19 |
+| Close commands | 5.68 | 5.56 |
+| Open reply | 17.90 | 17.98 |
+| Fold reply | 9.83 | 9.59 |
+| Settle | 24.43 | 28.24 |
+| Undo | 20.49 | 20.45 |
+
+Settle took about four milliseconds longer and measured 28.55 ms in a second
+run that also exercised history disclosures. Other timings varied between runs.
+The 95th percentile for repeated layout and display calls during the transitions
+was 0.20 ms before and 0.16 ms after. Verify perceived smoothness on a visible
+display when testing with real mail.

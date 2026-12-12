@@ -94,9 +94,11 @@ struct ThreadHistory {
 private struct EarlierMessages: View {
     let messages: ArraySlice<MailMessage>
     @State private var history = ThreadHistory()
+    @Environment(\.mailTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let motion = theme.motion(reduceMotion: reduceMotion)
         let visible = history.showsPreviews(count: messages.count)
         if messages.count > 1 {
             let allExpanded = history.allExpanded(messages)
@@ -104,7 +106,12 @@ private struct EarlierMessages: View {
                 Button {
                     history.togglePreviews(count: messages.count)
                 } label: {
-                    Label("\(messages.count) earlier messages", systemImage: visible ? "chevron.down" : "chevron.right")
+                    Label {
+                        Text("\(messages.count) earlier messages")
+                    } icon: {
+                        DisclosureChevron(expanded: visible)
+                            .animation(motion.feedback, value: visible)
+                    }
                 }
                 .accessibilityValue(visible ? "Expanded" : "Collapsed")
                 .help(visible ? "Hide earlier messages" : "Show earlier messages")
@@ -125,7 +132,7 @@ private struct EarlierMessages: View {
                     let expanded = history.isExpanded(message.id)
                     VStack(alignment: .leading, spacing: 0) {
                         Button {
-                            withAnimation(reduceMotion ? nil : .snappy) {
+                            withAnimation(motion.disclosure) {
                                 history.toggle(message.id)
                             }
                         } label: {
@@ -138,6 +145,9 @@ private struct EarlierMessages: View {
 
                         if expanded {
                             MessageBodyView(message: message)
+                                .transition(
+                                    .asymmetric(
+                                        insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
                         }
                         Divider()
                     }
@@ -170,6 +180,17 @@ private struct MessageBodyView: View {
     }
 }
 
+private struct DisclosureChevron: View {
+    let expanded: Bool
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        Image(systemName: "chevron.forward")
+            .rotationEffect(.degrees(expanded ? (direction == .rightToLeft ? -90 : 90) : 0))
+            .accessibilityHidden(true)
+    }
+}
+
 private struct MessageHeader: View {
     let message: MailMessage
     let expanded: Bool
@@ -190,11 +211,10 @@ private struct MessageHeader: View {
                         .font(theme.senderFont)
                         .lineLimit(expanded ? nil : 1)
                     if collapsible {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        DisclosureChevron(expanded: expanded)
                             .font(theme.metadataFont)
                             .imageScale(.small)
                             .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
                     }
                     Spacer(minLength: 8)
                     Text(verbatim: message.timestamp)

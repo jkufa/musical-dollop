@@ -30,14 +30,12 @@ extension SpaceSession {
 
 struct MailToasts: View {
     let workspace: Workspace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.mailTheme) private var theme
     @State private var dismissedWarning: String?
 
     var body: some View {
         let session = workspace.session
         let warning = workspace.library.warning ?? workspace.storageWarning
-        let animation: Animation? = reduceMotion ? nil : .easeOut(duration: 0.16)
         VStack(spacing: 8) {
             if let warning, warning != dismissedWarning {
                 toast(MailNotice(warning, isError: true)) { dismissedWarning = warning }
@@ -51,8 +49,6 @@ struct MailToasts: View {
         }
         .frame(maxWidth: theme.toastWidth)
         .padding(.bottom, theme.toastBottomInset)
-        .animation(animation, value: session.visibleNotice?.text)
-        .animation(animation, value: session.undoableSends.isEmpty)
         .onChange(of: warning) { _, _ in dismissedWarning = nil }
     }
 
@@ -97,6 +93,6 @@ extension View {
             }
             .overlay(shape.strokeBorder(.separator).allowsHitTesting(false))
             .accessibilityElement(children: .contain)
-            .transition(.opacity)
+            .modifier(FloatingArrival(surface: .toast))
     }
 }

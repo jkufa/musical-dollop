@@ -80,6 +80,12 @@ Unread, Conversations and Newsletters filter the current inbox. Reading leaves t
 Closing the palette returns focus to the previous view when it’s still available.
 The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
 
+## Motion
+
+The palette, replies and toasts move a few points as they appear. Expanding one earlier
+message turns its disclosure arrow. Expand All stays immediate, as do arrow-key
+navigation and dismissal. macOS Reduce Motion disables the custom transitions.
+
 ## In-app notifications
 
 Toasts appear at the bottom center of the window, including while writing and in Zen Mode.

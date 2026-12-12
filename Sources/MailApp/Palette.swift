@@ -72,6 +72,7 @@ struct Palette: View {
             .background(.regularMaterial, in: .rect(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator))
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
+            .modifier(FloatingArrival(surface: .palette))
             .padding(.top, 100)
         }
         .onAppear { searching = true }

@@ -390,16 +390,29 @@ private struct ReaderPane: View {
                 readingSurface
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            draftSurface
+                .id(workspace.editor?.threadID ?? workspace.inbox.selected?.id)
+                .layoutPriority(1)
+        }
+    }
+
+    private var draftSurface: some View {
+        let motion = theme.motion(reduceMotion: reduceMotion)
+        return VStack(spacing: 0) {
             if let editor = workspace.editor {
                 Composer(workspace: workspace, editor: editor)
                     .id(editor.id)
-                    .layoutPriority(1)
-                    .transition(.opacity)
+                    .transition(
+                        .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: 6)), removal: .identity))
             } else if !workspace.mailbox.isCollection, let draft = workspace.folded {
                 FoldedDraft(workspace: workspace, editor: draft)
+                    .transition(
+                        .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: -4)), removal: .identity))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: workspace.editor?.draft.threadID)
+        .animation(motion.arrival, value: workspace.editor?.id)
     }
 }
 

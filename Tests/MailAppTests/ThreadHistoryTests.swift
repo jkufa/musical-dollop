@@ -5,6 +5,26 @@ import Testing
 
 @MainActor
 struct ThreadHistoryTests {
+    @Test func foldingAReplyImmediatelyReleasesItsInput() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, .command)
+        let editor = try #require(app.workspace.editor)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("A quick reply")
+        try app.press("\u{1b}", 53)
+        #expect(app.workspace.folded === editor)
+        #expect(editor.bodyView.window == nil)
+        try app.press("j", 38)
+        #expect(app.workspace.inbox.selected?.id == 2)
+        try app.press("k", 40)
+        try app.press("r", 15, .command)
+        #expect(app.workspace.editor === editor)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert(".")
+        #expect(editor.draft.body == "A quick reply.")
+    }
+
     @Test func longThreadsStartCompactAndKeepIndividualChoices() throws {
         let thread = try #require(SampleMail.work().first)
         let messages = thread.messages[...]
