@@ -132,6 +132,7 @@ final class Workspace {
         case .samples: largeSample ? "Restore sample inbox" : "Load 10,000 threads"
         case .space(let target): "Switch to " + target.rawValue
         case .reply: reply == nil ? "Reply" : "Resume reply"
+        case .recall(let id): session.undoableSends.first { $0.id == id }?.recallLabel ?? ""
         case .resume(let identifier): "Draft · " + (drafts.first { $0.id == identifier }?.draft.preview ?? "")
         case .tomorrow: "Tomorrow at " + deliveryTime(.tomorrow).formatted(date: .omitted, time: .shortened)
         default: command.label
@@ -167,6 +168,8 @@ final class Workspace {
 
     private func timingEnabled(_ command: MailCommand) -> Bool {
         switch command {
+        case .undoSend: !session.undoableSends.isEmpty
+        case .recall(let id): session.undoableSends.contains { $0.id == id }
         case .schedule, .failure: editor?.draft.ready == true
         case .later, .tomorrow: timeEnabled
         case .snooze: enabled(.settle)
@@ -189,6 +192,15 @@ final class Workspace {
             showPalette(step: command)
             return
         }
+        if command == .undoSend {
+            let items = session.undoableSends
+            if items.count == 1, let item = items.first {
+                run(.recall(item.id))
+            } else {
+                showPalette(step: .undoSend)
+            }
+            return
+        }
         if command == .later || command == .tomorrow {
             chooseTime(command)
             return
@@ -199,6 +211,8 @@ final class Workspace {
 
     private func perform(_ command: MailCommand) {
         switch command {
+        case .recall(let id):
+            if let item = session.undoableSends.first(where: { $0.id == id }) { recall(item) }
         case .zen: session.zen.toggle()
         case .next, .previous:
             session.editor = nil
@@ -318,13 +332,15 @@ final class Workspace {
         switch step {
         case .jump:
             options = space.sections.map(MailCommand.section)
+        case .undoSend: options = session.undoableSends.map { .recall($0.id) }
         case .move: options = space.destinations.map(MailCommand.file)
         case .snooze, .followUp: options = [.later, .tomorrow]
         case .schedule: options = [.later, .tomorrow, .failure]
         default:
             options =
                 [
-                    .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .settle, .undo, .move, .next,
+                    .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .undoSend, .settle, .undo, .move,
+                    .next,
                     .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
                     .nextSection, .previousSection, .snooze, .followUp, .guide,
                 ]

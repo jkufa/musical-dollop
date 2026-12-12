@@ -6,6 +6,7 @@ public struct Delivery: Codable, Identifiable, Equatable, Sendable {
     }
     public let id: UUID
     public let subject: String
+    public let recipient: String?
     public internal(set) var settledThread: Int?
     public var immediate: Bool?
     public var due: Date
@@ -38,7 +39,8 @@ extension MailDatabase {
                 try !contains(in: draft.space, category: "outbox", key: key)
             else { throw MailStoreError.conflict }
             let item = Delivery(
-                id: draft.id, subject: draft.subject, settledThread: settle ? draft.threadID : nil,
+                id: draft.id, subject: draft.subject, recipient: draft.recipient,
+                settledThread: settle ? draft.threadID : nil,
                 immediate: immediate, due: due,
                 state: .queued)
             try remove(in: draft.space, category: "recovered", key: key)

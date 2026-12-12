@@ -67,6 +67,29 @@ struct SectionTests {
         #expect(try workspace.database?.received(in: .work).isEmpty == true)
     }
 
+    @Test func expiringChoiceNeverRedirectsUndoSendToAnotherMessage() throws {
+        let workspace = Workspace()
+        let now = Date()
+        for offset in [0.0, 5.0] {
+            workspace.run(.reply)
+            workspace.editor?.draft.body = "Thank you."
+            workspace.send(now: now.addingTimeInterval(offset))
+        }
+        workspace.run(.undoSend)
+        #expect(workspace.step == .undoSend)
+        let first = try #require(workspace.session.outbox.first)
+        workspace.process(now: first.due)
+        workspace.confirm()
+        #expect(!workspace.palette)
+        #expect(workspace.editor == nil)
+        #expect(workspace.session.outbox.count == 1)
+        let last = try #require(workspace.session.outbox.first)
+        workspace.reschedule(last, to: .distantFuture)
+        #expect(!workspace.results.contains(.undoSend))
+        workspace.run(.undoSend)
+        #expect(workspace.session.outbox.count == 1)
+    }
+
     @Test func reschedulingImmediateReplyRestoresInboxUntilDue() throws {
         let workspace = Workspace()
         let original = workspace.inbox.selected

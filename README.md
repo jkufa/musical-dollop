@@ -45,6 +45,7 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | E / V | Settle / Move to Folder in the list or reader |
 | ⌘Z | Undo text edits while writing or undo the last filing in this Space |
 | ⌘Return | Simulate Send while editing a draft with a recipient and body |
+| ⌥⌘U | Undo Send during the countdown in the current Space |
 | ⌘⇧S | Queue Send Later on this Mac or simulate a failure |
 | ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
@@ -82,7 +83,9 @@ unencrypted in the ignored development directory. Use one running copy of Deligh
 
 Press ⌘Return in the composer to queue a message. **Message → Undo Send Delay** offers 5, 10,
 20 or 30 seconds. The default is 10 seconds. The countdown stays visible as you navigate
-within the sending Space. Undo Send restores the draft and its source
+within the sending Space. Press ⌥⌘U or choose Undo Send in ⌘K or the Message menu.
+If several countdowns are running, choose the message by recipient or subject and press
+Return. Manage Send Later messages separately in Outbox. Undo Send restores the draft and its source
 conversation unless you’ve moved the thread elsewhere. Undo settle only changes filing.
 Outbox keeps pending messages across restarts. Keep the window open for the local simulation.
 A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the

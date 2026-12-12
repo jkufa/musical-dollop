@@ -83,7 +83,7 @@ extension Workspace {
                 try processReminders(account, now: now)
                 guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
                 try database.runDue(in: account.mail.space, now: now)
-                account.outbox = try database.pending(in: account.mail.space)
+                replaceOutbox(try database.pending(in: account.mail.space), for: account)
                 if let recent = account.recent, !account.outbox.contains(where: { $0.id == recent }) {
                     account.notice = "Sent · Simulation"
                     account.recent = nil
@@ -91,6 +91,18 @@ extension Workspace {
             } catch {
                 account.notice = "Can’t check delivery. Check the Outbox."
             }
+        }
+    }
+
+    private func replaceOutbox(_ pending: [Delivery], for account: SpaceSession) {
+        let choices = account === session && palette ? results : []
+        account.outbox = pending
+        guard choices.indices.contains(highlight) else { return }
+        let selected = choices[highlight]
+        if let index = results.firstIndex(of: selected) {
+            highlight = index
+        } else if step == .undoSend || selected == .undoSend {
+            togglePalette()
         }
     }
 

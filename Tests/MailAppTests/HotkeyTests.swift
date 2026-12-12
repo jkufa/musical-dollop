@@ -187,6 +187,54 @@ struct HotkeyTests {
         #expect(workspace.inbox.threads.count == 12)
     }
 
+    @Test func undoSendShortcutFindsTheReplyAfterNavigation() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("See you tomorrow.")
+        let draft = try #require(workspace.editor?.draft)
+        try app.press("\r", 36, .command)
+        try app.press("\t", 48, .control)
+        try app.press("2", 19, .command)
+        #expect(!workspace.enabled(.undoSend))
+        try app.press("u", 32, [.option, .command])
+        #expect(workspace.editor == nil)
+        try app.press("1", 18, .command)
+        try app.press("u", 32, [.option, .command])
+        #expect(workspace.editor?.draft == draft)
+        #expect(workspace.inbox.selected?.id == draft.threadID)
+        #expect(!workspace.enabled(.undoSend))
+        workspace.process(now: .distantFuture)
+        #expect(try workspace.database?.received(in: .work).isEmpty == true)
+    }
+
+    @Test func undoSendFromPaletteChoosesOnePendingMessage() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        for recipient in ["ari@example.com", "sam@example.com"] {
+            workspace.run(.compose)
+            workspace.editor?.draft.recipient = recipient
+            workspace.editor?.draft.body = "Yes"
+            workspace.send()
+        }
+        try app.press("k", 40, .command)
+        workspace.query = "undo send"
+        #expect(workspace.results == [.undoSend])
+        try app.press("\r", 36)
+        #expect(workspace.step == .undoSend)
+        #expect(workspace.results.count == 2)
+        workspace.query = "sam@"
+        try app.press("\r", 36)
+        #expect(!workspace.palette)
+        #expect(workspace.editor?.draft.recipient == "sam@example.com")
+        workspace.process(now: .distantFuture)
+        #expect(try workspace.database?.received(in: .work).map(\.recipient) == ["ari@example.com"])
+        #expect(!workspace.enabled(.undoSend))
+    }
+
     @Test func replyFillsThePaneAndKeepsTheCaretInZen() async throws {
         let app = TestWindow()
         defer { app.close() }

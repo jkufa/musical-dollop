@@ -22,12 +22,13 @@ extension MailSpace {
 
 enum MailCommand: Identifiable, Hashable {
     case zen, next, previous, density, sidebar, samples
-    case compose, reply, replyAll, settle, undo, move, fold, schedule
+    case compose, reply, replyAll, settle, undo, undoSend, move, fold, schedule
     case search, jump, guide, nextSection, previousSection
     case section(Mailbox)
     case space(MailSpace)
     case file(Mailbox)
     case resume(DraftEditor.ID)
+    case recall(DraftEditor.ID)
     case later, tomorrow, failure, snooze, followUp
 
     var id: Self { self }
@@ -46,6 +47,7 @@ enum MailCommand: Identifiable, Hashable {
         case .replyAll: "Reply all"
         case .settle: "Settle"
         case .undo: "Undo filing"
+        case .undoSend: "Undo Send"
         case .move: "Move to folder…"
         case .file(let folder): folder.rawValue
         case .fold: "Fold draft"
@@ -76,6 +78,7 @@ enum MailCommand: Identifiable, Hashable {
         case .replyAll: "⌘⇧R"
         case .settle: "E"
         case .undo: "⌘Z"
+        case .undoSend: "⌥⌘U"
         case .move: "V"
         case .space(let space): space == .work ? "⌘1" : "⌘2"
         case .fold: "Esc"
@@ -116,6 +119,7 @@ enum MailCommand: Identifiable, Hashable {
         case .replyAll: "arrowshape.turn.up.left.2"
         case .settle: "checkmark.circle"
         case .undo: "arrow.uturn.backward"
+        case .undoSend, .recall: "arrow.uturn.backward.circle"
         case .move: "folder"
         case .space(let space): space.symbol
         case .file(let folder): folder.symbol

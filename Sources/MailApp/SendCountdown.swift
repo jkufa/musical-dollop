@@ -1,6 +1,14 @@
 import MailCore
 import SwiftUI
 
+extension Delivery {
+    var recallLabel: String {
+        let title = subject.isEmpty ? "No subject" : subject
+        guard let recipient, !recipient.isEmpty else { return title }
+        return recipient + " · " + title
+    }
+}
+
 extension SpaceSession {
     var showingCountdown: Bool {
         guard let recent else { return false }
@@ -27,13 +35,12 @@ struct SendCountdown: View {
                     Button("Undo settle") { workspace.run(.undo) }
                 }
                 if pending.count == 1 {
-                    Button("Undo Send") { workspace.recall(item) }
+                    Button(MailCommand.undoSend.label) { workspace.run(.recall(item.id)) }
+                        .help("Undo Send (\(MailCommand.undoSend.shortcut))")
                 } else {
                     Menu("Undo Send (\(pending.count))") {
                         ForEach(pending) { delivery in
-                            Button(delivery.subject.isEmpty ? "No subject" : delivery.subject) {
-                                workspace.recall(delivery)
-                            }
+                            Button(delivery.recallLabel) { workspace.run(.recall(delivery.id)) }
                         }
                     }.fixedSize()
                 }

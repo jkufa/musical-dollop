@@ -48,6 +48,7 @@ struct DelightApp: App {
                 menuItem(.reply, key: "r", modifiers: .command)
                 menuItem(.replyAll, key: "r", modifiers: [.command, .shift])
                 menuItem(.schedule, key: "s", modifiers: [.command, .shift])
+                menuItem(.undoSend, key: "u", modifiers: [.command, .option])
                 Picker("Undo Send Delay", selection: $undoDelay) {
                     ForEach([5, 10, 20, 30], id: \.self) { seconds in
                         Text("\(seconds) seconds").tag(seconds)

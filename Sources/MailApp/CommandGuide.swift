@@ -75,6 +75,7 @@ struct CommandGuide: View {
                 row(.replyAll)
                 row(.fold)
                 row("Send or Send & Settle", "⌘↩")
+                row(.undoSend)
                 row(.schedule)
             }
             group("Drafts and timing", symbol: "clock") {

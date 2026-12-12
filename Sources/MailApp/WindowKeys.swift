@@ -155,7 +155,7 @@ extension Workspace {
         case [.command, .shift]:
             return ["r": .replyAll, "s": .schedule, "d": .density, "l": .samples][key]
         case [.command, .option]:
-            return ["s": .sidebar, "z": .zen][key]
+            return ["s": .sidebar, "z": .zen, "u": .undoSend][key]
         case .control where event.keyCode == 48: return .nextSection
         case [.control, .shift] where event.keyCode == 48: return .previousSection
         case [] where !editing: return MailCommand.letterCommand(for: key)
