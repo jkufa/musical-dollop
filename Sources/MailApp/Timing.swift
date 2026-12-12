@@ -30,6 +30,7 @@ extension Workspace {
             session.notice = MailNotice("This conversation is hidden. Check snoozes and hidden senders.", isError: true)
             return
         }
+        session.cancelSearch()
         session.editor = nil
         session.collection = nil
         session.mail = updated

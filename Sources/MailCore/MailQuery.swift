@@ -4,6 +4,7 @@ struct MailQuery {
     private enum Term {
         case recipient(String)
         case text(String, Data?)
+        case localized(String, Data)
     }
 
     private let terms: [Term]
@@ -16,10 +17,14 @@ struct MailQuery {
                 return .recipient(word.dropFirst(3).lowercased())
             }
             let text = String(word)
-            let bytes = locale.flatMap { locale in
-                text.unicodeScalars.allSatisfy(\.isASCII) ? Data(text.lowercased(with: locale).utf8) : nil
+            guard let locale else { return .text(text, nil) }
+            let lowercase = text.lowercased(with: locale)
+            if text.unicodeScalars.allSatisfy(\.isASCII) {
+                return .text(text, Data(lowercase.utf8))
             }
-            return .text(text, bytes)
+            let folded = lowercase.folding(options: .diacriticInsensitive, locale: locale)
+            guard !folded.isEmpty, folded.unicodeScalars.allSatisfy(\.isASCII) else { return .text(text, nil) }
+            return .localized(text, Data(folded.utf8))
         }
     }
 
@@ -31,12 +36,15 @@ struct MailQuery {
             case .text(let word, let bytes):
                 if let bytes, let indexedText { return indexedText.range(of: bytes) != nil }
                 return thread.searchFields.contains { $0.localizedStandardContains(word) }
+            case .localized(let word, let candidate):
+                if let indexedText, indexedText.range(of: candidate) == nil { return false }
+                return thread.searchFields.contains { $0.localizedStandardContains(word) }
             }
         }
     }
 }
 
-struct MailCatalog: Sendable {
+final class MailCatalog: Sendable {
     let threads: [MailThread]
     let aliases: [String]
     private let locale: Locale
@@ -55,14 +63,16 @@ struct MailCatalog: Sendable {
         }
     }
 
-    func matching(_ search: String, in space: MailSpace, including includes: (MailThread) -> Bool) -> [MailThread] {
-        guard !search.isEmpty else { return threads.filter(includes) }
+    func matching(_ search: String, in space: MailSpace, cancelled: () -> Bool = { false }) -> [MailThread] {
+        guard !search.isEmpty else { return threads }
         let query = MailQuery(search, in: space, locale: locale == .current ? locale : nil)
-        return threads.indices.compactMap { offset in
+        var matches: [MailThread] = []
+        for offset in threads.indices {
+            if offset.isMultiple(of: 64), cancelled() { return [] }
             let thread = threads[offset]
-            guard includes(thread), query.matches(thread, indexedText: index[offset]) else { return nil }
-            return thread
+            if query.matches(thread, indexedText: index[offset]) { matches.append(thread) }
         }
+        return matches
     }
 }
 

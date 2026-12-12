@@ -3,32 +3,33 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AttachButton: View {
-    let editor: DraftEditor
+    @Bindable var editor: DraftEditor
     @State private var choosing = false
-    @State private var failed = false
 
     var body: some View {
-        Button("Attach file", systemImage: "paperclip") { choosing = true }
-            .labelStyle(.iconOnly).buttonStyle(.borderless)
-            .help("Attach sample file (5 MB total)")
-            .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
-                do {
-                    let url = try result.get()
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { file.closeFile() }
-                    let data = try file.read(upToCount: 5_000_001) ?? Data()
-                    try editor.draft.attach(name: url.lastPathComponent, data: data)
-                } catch {
-                    failed = true
-                }
+        Button {
+            choosing = true
+        } label: {
+            if editor.importTask == nil {
+                Label("Attach file", systemImage: "paperclip")
+            } else {
+                ProgressView().controlSize(.small).accessibilityLabel("Adding attachment")
             }
-            .alert("Can’t add file", isPresented: $failed) {
-                Button("OK", role: .cancel) { failed = false }
-            } message: {
-                Text("Choose a readable sample file. Attachments can total up to 5 MB.")
+        }
+        .disabled(editor.importTask != nil)
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .help("Attach sample file (5 MB total)")
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
+            switch result {
+            case .success(let url): editor.importFile(at: url)
+            case .failure: editor.importFailed = true
             }
+        }
+        .alert("Can’t add file", isPresented: $editor.importFailed) {
+            Button("OK", role: .cancel) { editor.importFailed = false }
+        } message: {
+            Text("Choose a readable sample file. Attachments can total up to 5 MB.")
+        }
     }
 }
 

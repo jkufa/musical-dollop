@@ -77,6 +77,47 @@ public final class MailDatabase {
         return result
     }
 
+    private func fileKeys(for draft: Draft) -> [String] {
+        [draft.space.rawValue, "attachments/" + draft.id.uuidString]
+    }
+
+    func storeFiles(for draft: Draft) throws {
+        let keys = fileKeys(for: draft)
+        try removeFiles(for: draft)
+        for file in draft.attachments ?? [] {
+            try execute("INSERT INTO records VALUES(?,?,?,?)", keys + [file.id.uuidString], file.data)
+        }
+    }
+
+    func removeFiles(for draft: Draft) throws {
+        try execute("DELETE FROM records WHERE account=? AND category=?", fileKeys(for: draft))
+    }
+
+    func fileSize(_ id: UUID, for draft: Draft) throws -> Int? {
+        var size: Int?
+        try execute(
+            "SELECT length(payload) FROM records WHERE account=? AND category=? AND identity=?",
+            fileKeys(for: draft) + [id.uuidString]
+        ) { size = Int(sqlite3_column_int64($0, 0)) }
+        return size
+    }
+
+    func readFile(_ id: UUID, for draft: Draft) throws -> Data {
+        var data: Data?
+        try execute(
+            "SELECT payload FROM records WHERE account=? AND category=? AND identity=?",
+            fileKeys(for: draft) + [id.uuidString]
+        ) { row in
+            if let bytes = sqlite3_column_blob(row, 0) {
+                data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(row, 0)))
+            } else {
+                data = Data()
+            }
+        }
+        guard let data else { throw MailStoreError.malformed }
+        return data
+    }
+
     private func execute(
         _ sql: String, _ parameters: [String] = [], _ data: Data? = nil, read: ((OpaquePointer) throws -> Void)? = nil
     ) throws {
@@ -90,10 +131,13 @@ public final class MailDatabase {
             else { throw MailStoreError.database }
         }
         if let data {
-            let status = data.withUnsafeBytes { buffer in
-                sqlite3_bind_blob64(
-                    statement, Int32(parameters.count + 1), buffer.baseAddress, UInt64(data.count), copy)
-            }
+            let status =
+                data.isEmpty
+                ? sqlite3_bind_zeroblob(statement, Int32(parameters.count + 1), 0)
+                : data.withUnsafeBytes { buffer in
+                    sqlite3_bind_blob64(
+                        statement, Int32(parameters.count + 1), buffer.baseAddress, UInt64(data.count), copy)
+                }
             guard status == SQLITE_OK else { throw MailStoreError.database }
         }
         while true {

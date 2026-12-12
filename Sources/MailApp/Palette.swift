@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct PaletteOption: Identifiable {
+    let id: MailCommand
+    let title: String
+}
+
 struct Palette: View {
     @Bindable var workspace: Workspace
     @FocusState private var searching: Bool
@@ -33,24 +38,32 @@ struct Palette: View {
                 .padding(16)
                 Divider()
                 ScrollViewReader { reader in
+                    let options = workspace.paletteOptions
+                    let index = workspace.highlight
+                    let selected = options.indices.contains(index) ? options[index].id : nil
                     ScrollView {
-                        VStack(spacing: 2) {
-                            ForEach(Array(workspace.results.enumerated()), id: \.element) { index, command in
-                                commandButton(command, index: index).id(index)
+                        LazyVStack(spacing: 2) {
+                            ForEach(options) { option in
+                                commandButton(option, selected: selected == option.id)
                             }
-                            if workspace.results.isEmpty {
+                            if options.isEmpty {
                                 Text("No matching commands")
                                     .foregroundStyle(.secondary)
                                     .padding(18)
                             }
                         }
                         .padding(6)
+                        .id(VerticalEdge.top)
                     }
-                    .frame(height: min(316, CGFloat(max(1, workspace.results.count)) * 38 + 12))
-                    .onChange(of: workspace.highlight) { _, index in reader.scrollTo(index) }
-                    .onChange(of: workspace.query) { _, _ in reader.scrollTo(0) }
+                    .frame(height: min(316, CGFloat(max(1, options.count)) * 38 + 12))
+                    .onChange(of: selected) { _, command in
+                        if let command { reader.scrollTo(command) }
+                    }
+                    .onChange(of: workspace.query) { _, _ in
+                        reader.scrollTo(VerticalEdge.top, anchor: .top)
+                    }
                     .onChange(of: workspace.step) { _, _ in
-                        reader.scrollTo(0)
+                        reader.scrollTo(VerticalEdge.top, anchor: .top)
                         searching = true
                     }
                 }
@@ -64,8 +77,8 @@ struct Palette: View {
         .onAppear { searching = true }
     }
 
-    private func commandButton(_ command: MailCommand, index: Int) -> some View {
-        let selected = workspace.highlight == index
+    private func commandButton(_ option: PaletteOption, selected: Bool) -> some View {
+        let command = option.id
         return Button {
             workspace.run(command)
         } label: {
@@ -73,7 +86,7 @@ struct Palette: View {
                 Image(systemName: command.symbol)
                     .frame(width: 20)
                     .accessibilityHidden(true)
-                Text(workspace.title(for: command)).lineLimit(1)
+                Text(option.title).lineLimit(1)
                 Spacer()
                 Text(selected && !workspace.query.isEmpty ? "↩" : command.paletteHint)
                     .foregroundStyle(.secondary)

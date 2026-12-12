@@ -6,14 +6,27 @@ final class SpaceSession {
     var mail: AccountMail
     var searching = false
     var searchRequest = 0
+    var pendingSearch: String?
+    var searchText: String { pendingSearch ?? mail.search }
+    @ObservationIgnored var searchTask: Task<Void, Never>?
     var collection: Mailbox?
     var collectionSelections: [Mailbox: String] = [:]
     var collectionSearch: String?
     var zen = false
-    var editor: DraftEditor?
+    var editor: DraftEditor? {
+        didSet {
+            if editor != nil { cancelSearch() }
+        }
+    }
     var notice: MailNotice?
     var outbox: [Delivery] = []
     var reminders: [Reminder] = []
+
+    func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        pendingSearch = nil
+    }
 
     init(space: MailSpace, threads: [MailThread]) {
         mail = AccountMail(space: space, threads: threads)
@@ -52,10 +65,16 @@ final class Workspace {
     var composingNew: Bool { editor != nil && editor?.draft.threadID == nil }
     private(set) var sidebar = true
     private(set) var density = Density.comfortable
-    private(set) var palette = false
+    private(set) var palette = false {
+        didSet {
+            if palette { session.cancelSearch() }
+        }
+    }
     var step: MailCommand?
     var query = "" {
-        didSet { highlight = 0 }
+        didSet {
+            if query != oldValue { highlight = 0 }
+        }
     }
     var highlight = 0
 
@@ -94,10 +113,24 @@ final class Workspace {
     }
 
     func filter(_ text: String) {
-        guard text != session.mail.search else { return }
+        let session = session
+        guard text != session.searchText else { return }
+        session.cancelSearch()
         session.editor = nil
-        session.mail.filter(text)
         clearNotice()
+        guard text != session.mail.search else { return }
+        guard !text.isEmpty, session.mail.threadCount > 256 else {
+            session.mail.filter(text)
+            return
+        }
+        session.pendingSearch = text
+        session.searchTask = Task { [weak session, mail = session.mail] in
+            guard let result = await mail.matching(text), !Task.isCancelled, let session else { return }
+            session.pendingSearch = nil
+            session.searchTask = nil
+            guard session.mail.search == mail.search else { return }
+            session.mail.apply(result)
+        }
     }
 
     func choose(_ folder: Mailbox) {
@@ -172,7 +205,7 @@ final class Workspace {
         switch command {
         case .undoSend: !session.undoableSends.isEmpty
         case .recall(let id): session.undoableSends.contains { $0.id == id }
-        case .schedule, .failure: editor?.draft.ready == true
+        case .schedule, .failure: editor?.ready == true
         case .later, .tomorrow: timeEnabled
         case .snooze: enabled(.settle)
         case .followUp: enabled(.move)
@@ -223,7 +256,9 @@ final class Workspace {
         case .sidebar:
             sidebar = zen || !sidebar
             session.zen = false
-        case .samples: session.mail.toggleSample()
+        case .samples:
+            session.cancelSearch()
+            session.mail.toggleSample()
         case .space(let target): space = target
         default: performMessageAction(command)
         }
@@ -243,6 +278,7 @@ final class Workspace {
         case .file(let folder): file(folder)
         case .undo:
             guard let thread = session.mail.lastFiled else { return }
+            session.cancelSearch()
             var updated = session.mail
             updated.undo()
             clearNotice()
@@ -292,7 +328,7 @@ final class Workspace {
     }
 
     func send(now: Date = Date()) {
-        guard editor?.draft.ready == true else { return }
+        guard editor?.ready == true else { return }
         let settle = settlesOnSend
         queue(
             due: now.addingTimeInterval(TimeInterval(undoDelay)), settle: settle, immediate: true,
@@ -326,56 +362,66 @@ final class Workspace {
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? later
     }
 
-    var results: [MailCommand] {
+    var results: [MailCommand] { paletteOptions.map(\.id) }
+
+    var paletteOptions: [PaletteOption] {
+        let available = availableOptions
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let options: [MailCommand]
+        guard !term.isEmpty else { return available }
+        let matches = available.filter { option in
+            option.title.localizedCaseInsensitiveContains(term)
+                || (option.id == .settle && "archive".localizedCaseInsensitiveContains(term))
+        }
+        guard let alias = MailCommand.letterCommand(for: term),
+            let first = available.first(where: { $0.id == alias })
+        else { return matches }
+        return [first] + matches.filter { $0.id != alias }
+    }
+
+    private var availableOptions: [PaletteOption] {
+        let commands: [MailCommand]
         switch step {
-        case .jump:
-            options = space.sections.map(MailCommand.section)
-        case .undoSend: options = session.undoableSends.map { .recall($0.id) }
-        case .move: options = space.destinations.map(MailCommand.file)
-        case .snooze, .followUp: options = [.later, .tomorrow]
-        case .schedule: options = [.later, .tomorrow, .failure]
+        case .jump: commands = space.sections.map(MailCommand.section)
+        case .undoSend: return session.undoableSends.map { PaletteOption(id: .recall($0.id), title: $0.recallLabel) }
+        case .move: commands = space.destinations.map(MailCommand.file)
+        case .snooze, .followUp: commands = [.later, .tomorrow]
+        case .schedule: commands = [.later, .tomorrow, .failure]
         default:
-            options =
+            commands =
                 [
                     .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .undoSend, .settle, .undo, .move,
-                    .next,
-                    .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
+                    .next, .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
                     .nextSection, .previousSection, .snooze, .followUp, .guide,
                 ]
                 + space.sections.filter(\.isCollection).map(MailCommand.section)
-                + drafts.map { .resume($0.id) }
         }
-        let available = options.filter { enabled($0) }
-        guard !term.isEmpty else { return available }
-        let matches = available.filter { command in
-            title(for: command).localizedCaseInsensitiveContains(term)
-                || (command == .settle && "archive".localizedCaseInsensitiveContains(term))
-        }
-        guard let alias = MailCommand.letterCommand(for: term), available.contains(alias) else { return matches }
-        return [alias] + matches.filter { $0 != alias }
+        let options = commands.filter { enabled($0) }.map { PaletteOption(id: $0, title: title(for: $0)) }
+        guard step == nil else { return options }
+        return options + drafts.map { PaletteOption(id: .resume($0.id), title: "Draft · " + $0.draft.preview) }
     }
 
     func showPalette(step: MailCommand? = nil) {
         palette = true
         self.step = step
         query = ""
+        highlight = 0
     }
 
     func togglePalette() {
         palette.toggle()
         step = nil
         query = ""
+        highlight = 0
     }
 
     func moveHighlight(by delta: Int) {
-        highlight = max(0, min(highlight + delta, results.count - 1))
+        highlight = max(0, min(highlight + delta, paletteOptions.count - 1))
     }
 
     func confirm() {
-        if palette, results.indices.contains(highlight) {
-            run(results[highlight])
-        }
+        guard palette else { return }
+        let options = paletteOptions
+        guard options.indices.contains(highlight) else { return }
+        run(options[highlight].id)
     }
 }

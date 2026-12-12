@@ -1,8 +1,26 @@
 import MailCore
 import SwiftUI
 
+private final class DraftTermination: NSObject, NSApplicationDelegate {
+    weak var library: DraftLibrary?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let library else { return .terminateNow }
+        guard library.editors.contains(where: { $0.importTask != nil }) else {
+            library.save()
+            return .terminateNow
+        }
+        Task {
+            await library.finishImportsAndSave()
+            sender.reply(toApplicationShouldTerminate: library.warning == nil)
+        }
+        return .terminateLater
+    }
+}
+
 @main
 struct DelightApp: App {
+    @NSApplicationDelegateAdaptor(DraftTermination.self) private var termination
     @AppStorage("undoSendSeconds") private var undoDelay = 10
     @State private var workspace = Workspace.local(file: DraftFile(url: draftURL))
 
@@ -18,9 +36,6 @@ struct DelightApp: App {
         Window("Delight", id: "inbox") {
             MailWindow(workspace: workspace)
                 .onChange(of: undoDelay, initial: true) { _, delay in workspace.undoDelay = delay }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-                    workspace.library.save()
-                }
                 .task {
                     while !Task.isCancelled {
                         workspace.process(now: Date())
@@ -29,6 +44,7 @@ struct DelightApp: App {
                 }
                 .onDisappear { workspace.library.save() }
                 .onAppear {
+                    termination.library = workspace.library
                     NSApp.setActivationPolicy(.regular)
                     NSApp.activate()
                 }

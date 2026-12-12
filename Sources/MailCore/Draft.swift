@@ -1,7 +1,7 @@
 import Foundation
 
 public struct Draft: Codable, Equatable, Sendable, Identifiable {
-    public let id: UUID
+    public private(set) var id: UUID
     public let space: MailSpace
     public let threadID: Int?
     public var recipient: String
@@ -27,13 +27,19 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
         subject = thread.map { "Re: " + $0.subject } ?? ""
     }
 
+    public func duplicate() -> Draft {
+        var copy = self
+        copy.id = UUID()
+        return copy
+    }
+
     public var ready: Bool {
         !recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public var preview: String {
-        let words = body.split(whereSeparator: \.isWhitespace).prefix(10)
+        let words = body.split(maxSplits: 10, whereSeparator: \.isWhitespace).prefix(10)
         return words.isEmpty ? (subject.isEmpty ? "New message" : subject) : words.joined(separator: " ")
     }
 }
@@ -46,13 +52,13 @@ public struct MessagePreview: Codable, Sendable {
     public let body: String
     public let attachmentNames: [String]
 
-    public init(_ draft: Draft) {
+    public init(_ draft: Draft, attachmentNames: [String]? = nil) {
         space = draft.space
         recipient = draft.recipient
         copies = draft.copies
         blindCopies = draft.blindCopies
         body = draft.body
-        attachmentNames = draft.attachments?.map(\.name) ?? []
+        self.attachmentNames = attachmentNames ?? draft.attachments?.map(\.name) ?? []
     }
 }
 
@@ -60,20 +66,4 @@ public struct Attachment: Codable, Equatable, Sendable, Identifiable {
     public let id: UUID
     public let name: String
     public let data: Data
-}
-
-public struct DraftFile: Sendable {
-    public let url: URL
-
-    public init(url: URL) { self.url = url }
-
-    public func load() throws -> [Draft] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        return try JSONDecoder().decode([Draft].self, from: Data(contentsOf: url))
-    }
-
-    public func save(_ drafts: [Draft]) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(drafts).write(to: url, options: .atomic)
-    }
 }

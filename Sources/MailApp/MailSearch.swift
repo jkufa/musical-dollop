@@ -6,7 +6,7 @@ struct MailSearch: View {
     @FocusState private var focused: Bool
 
     private var query: Binding<String> {
-        Binding(get: { workspace.session.mail.search }, set: { workspace.filter($0) })
+        Binding(get: { workspace.session.searchText }, set: { workspace.filter($0) })
     }
 
     var body: some View {

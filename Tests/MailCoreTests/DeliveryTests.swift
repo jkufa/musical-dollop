@@ -67,4 +67,78 @@ struct DeliveryTests {
         _ = try database.recall(item, in: .work)
         #expect(try database.placements(in: .work).first?.destination == .projects)
     }
+
+    @Test func attachedRecoverySurvivesRestartAndOnlyReleasesFilesAfterAcknowledgment() throws {
+        let folder = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
+        let url = folder.appending(path: "cache.sqlite")
+        var draft = try message()
+        try draft.attach(name: "empty.txt", data: Data())
+        try draft.attach(name: "proof.txt", data: Data(repeating: 242, count: 4_999_994))
+        let first = try #require(draft.attachments?.first)
+        let database = try MailDatabase(url: url)
+        let item = try database.enqueue(draft, due: now, settle: true)
+        let queued = try #require(database.records(DraftRecord.self, in: .work, category: "payload").first)
+        #expect(queued.draft.attachments == nil)
+        #expect(queued.files?.map(\.id) == draft.attachments?.map(\.id))
+        #expect(try database.preview(item, in: .work).attachmentNames == ["proof.txt", "empty.txt", "proof.txt"])
+        #expect(try database.recall(item, in: .work) == draft)
+        let reopened = try MailDatabase(url: url)
+        #expect(try reopened.recovered(in: .work) == [draft])
+        #expect(try reopened.recovered(in: .personal).isEmpty)
+        try reopened.acknowledge(draft)
+        #expect(try database.fileSize(first.id, for: draft) == nil)
+        #expect(try database.recovered(in: .work).isEmpty)
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func requeueReplacesFilesAndLateAcknowledgmentCannotDeleteReceipt() throws {
+        let database = try MailDatabase()
+        var draft = try message()
+        let old = try #require(draft.attachments?.first)
+        let item = try database.enqueue(draft, due: now)
+        _ = try database.recall(item, in: .work)
+        draft.attachments = []
+        try draft.attach(name: "updated", data: Data([1, 2, 3]))
+        try database.enqueue(draft, due: now)
+        try database.acknowledge(draft)
+        #expect(try database.fileSize(old.id, for: draft) == nil)
+        try database.runDue(in: .work, now: now)
+        try database.acknowledge(draft)
+        #expect(try database.received(in: .work) == [draft])
+    }
+
+    @Test func missingAttachmentDoesNotProduceReceiptOrLoseQueuedMessage() throws {
+        let database = try MailDatabase()
+        let draft = try message()
+        let item = try database.enqueue(draft, due: now, settle: true)
+        let valid = try message()
+        try database.enqueue(valid, due: now.addingTimeInterval(1))
+        try database.removeFiles(for: draft)
+        try database.runDue(in: .work, now: now.addingTimeInterval(2))
+        let failed = try #require(database.pending(in: .work).first)
+        #expect(failed.id == item.id)
+        #expect(failed.state == .failed)
+        #expect(try database.placements(in: .work).first?.destination == .inbox)
+        #expect(throws: MailStoreError.malformed) { try database.recall(failed, in: .work) }
+        #expect(throws: MailStoreError.malformed) { try database.retry(failed, in: .work) }
+        #expect(try database.received(in: .work) == [valid])
+        #expect(try database.recovered(in: .work).isEmpty)
+    }
+
+    @Test func legacyInlinePayloadsStillRecallAndDeliver() throws {
+        let database = try MailDatabase()
+        let draft = try message()
+        let key = draft.id.uuidString
+        let item = Delivery(
+            id: draft.id, subject: draft.subject, recipient: draft.recipient, due: now, state: .queued)
+        try database.put(item, in: .work, category: "outbox", key: key)
+        try database.put(draft, in: .work, category: "payload", key: key)
+        #expect(try database.recall(item, in: .work) == draft)
+        #expect(try database.recovered(in: .work) == [draft])
+        try database.acknowledge(draft)
+        try database.put(item, in: .work, category: "outbox", key: key)
+        try database.put(draft, in: .work, category: "payload", key: key)
+        try database.runDue(in: .work, now: now)
+        #expect(try database.received(in: .work) == [draft])
+    }
 }

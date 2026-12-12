@@ -88,6 +88,39 @@ struct WorkspaceTests {
         #expect(workspace.inbox.selectedIndex == 0)
     }
 
+    @Test func paletteShowsCurrentSpaceAndLatestTenWordPreview() {
+        let workspace = Workspace()
+        var draft = Draft(space: .work)
+        draft.body = "  One\ntwo\tthree four  five six seven eight nine ten eleven twelve"
+        let editor = workspace.library.start(draft)
+        var other = Draft(space: .personal)
+        other.body = draft.body
+        _ = workspace.library.start(other)
+        workspace.showPalette()
+        workspace.query = "One two"
+        #expect(workspace.results == [.resume(editor.id)])
+        #expect(workspace.paletteOptions.first?.title == "Draft · One two three four five six seven eight nine ten")
+        workspace.query = "eleven"
+        #expect(workspace.results.isEmpty)
+        editor.draft.body = "Eleven"
+        #expect(workspace.results == [.resume(editor.id)])
+        #expect(workspace.paletteOptions.first?.title == "Draft · Eleven")
+    }
+
+    @Test func reapplyingFilterKeepsSelectionUntilPaletteStepChanges() {
+        let workspace = Workspace()
+        workspace.showPalette()
+        workspace.moveHighlight(by: 5)
+        workspace.query = ""
+        #expect(workspace.highlight == 5)
+        workspace.showPalette(step: .move)
+        #expect(workspace.highlight == 0)
+        workspace.moveHighlight(by: 1)
+        workspace.togglePalette()
+        workspace.togglePalette()
+        #expect(workspace.highlight == 0)
+    }
+
     @Test func commandsReflectSelectionAndSearch() {
         let workspace = Workspace()
         workspace.togglePalette()

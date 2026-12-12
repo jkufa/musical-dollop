@@ -27,7 +27,7 @@ extension MailDatabase {
     }
 
     public func received(in space: MailSpace) throws -> [Draft] {
-        try records(Draft.self, in: space, category: "receipt")
+        try messages(in: space, category: "receipt")
     }
 
     @discardableResult
@@ -44,10 +44,8 @@ extension MailDatabase {
                 immediate: immediate, due: due,
                 state: .queued)
             try remove(in: draft.space, category: "recovered", key: key)
-            if draft.attachments?.isEmpty == false {
-                try put(MessagePreview(draft), in: draft.space, category: "preview", key: key)
-            }
-            try put(draft, in: draft.space, category: "payload", key: key)
+            try storeFiles(for: draft)
+            try put(DraftRecord(draft), in: draft.space, category: "payload", key: key)
             try put(item, in: draft.space, category: "outbox", key: key)
             if let thread = item.settledThread {
                 try file(thread, in: draft.space, destination: .settled, owner: draft.id)
@@ -59,7 +57,7 @@ extension MailDatabase {
     public func reschedule(_ item: Delivery, in space: MailSpace, to date: Date) throws {
         try transaction {
             guard item.state == .queued else { throw MailStoreError.invalidChange }
-            _ = try payload(item, in: space)
+            guard try filesPresent(for: payload(item, in: space)) else { throw MailStoreError.malformed }
             var updated = item
             updated.due = date
             updated.immediate = false
@@ -71,21 +69,26 @@ extension MailDatabase {
 
     public func recall(_ item: Delivery, in space: MailSpace) throws -> Draft {
         try transaction {
-            let draft = try payload(item, in: space)
+            let message = try payload(item, in: space)
             guard item.state != .uncertain else { throw MailStoreError.conflict }
             try restoreLocation(item, in: space)
-            try put(draft, in: space, category: "recovered", key: item.id.uuidString)
+            try put(message, in: space, category: "recovered", key: item.id.uuidString)
             try clear(item, in: space)
-            return draft
+            return try materialize(message)
         }
     }
 
     public func recovered(in space: MailSpace) throws -> [Draft] {
-        try records(Draft.self, in: space, category: "recovered")
+        try messages(in: space, category: "recovered")
     }
 
     public func acknowledge(_ draft: Draft) throws {
-        try remove(in: draft.space, category: "recovered", key: draft.id.uuidString)
+        try transaction {
+            let key = draft.id.uuidString
+            guard try contains(in: draft.space, category: "recovered", key: key) else { return }
+            try remove(in: draft.space, category: "recovered", key: key)
+            try removeFiles(for: draft)
+        }
     }
 
     public func runDue(in space: MailSpace, now: Date, outcome: TransportOutcome = .accepted) throws {
@@ -101,7 +104,7 @@ extension MailDatabase {
 
     private func attempt(_ item: Delivery, in space: MailSpace, outcome: TransportOutcome) throws {
         try transaction {
-            let draft = try payload(item, in: space)
+            let message = try payload(item, in: space)
             let key = item.id.uuidString
             if try contains(in: space, category: "receipt", key: key) {
                 try clear(item, in: space)
@@ -109,11 +112,13 @@ extension MailDatabase {
             }
             guard item.state != .uncertain else { throw MailStoreError.conflict }
             var updated = item
-            if outcome == .offline {
+            let intact = try filesPresent(for: message)
+            guard intact || item.state == .queued else { throw MailStoreError.malformed }
+            if outcome == .offline || !intact {
                 updated.state = .failed
                 try restoreLocation(item, in: space)
             } else {
-                try put(draft, in: space, category: "receipt", key: key)
+                try put(message, in: space, category: "receipt", key: key)
                 if outcome == .accepted {
                     try clear(item, in: space)
                     return
@@ -129,16 +134,32 @@ extension MailDatabase {
         {
             return preview
         }
-        return try MessagePreview(payload(item, in: space))
+        let message = try payload(item, in: space)
+        return MessagePreview(message.draft, attachmentNames: message.files?.map(\.name))
     }
 
-    private func payload(_ item: Delivery, in space: MailSpace) throws -> Draft {
+    private func materialize(_ message: DraftRecord) throws -> Draft {
+        try message.restored { try readFile($0, for: message.draft) }
+    }
+
+    private func messages(in space: MailSpace, category: String) throws -> [Draft] {
+        try records(DraftRecord.self, in: space, category: category).map { message in
+            guard message.draft.space == space else { throw MailStoreError.malformed }
+            return try materialize(message)
+        }
+    }
+
+    private func payload(_ item: Delivery, in space: MailSpace) throws -> DraftRecord {
         let key = item.id.uuidString
         guard try records(Delivery.self, in: space, category: "outbox", key: key).first == item,
-            let draft = try records(Draft.self, in: space, category: "payload", key: key).first,
-            draft.space == space, draft.id == item.id
+            let message = try records(DraftRecord.self, in: space, category: "payload", key: key).first,
+            message.draft.space == space, message.draft.id == item.id
         else { throw MailStoreError.conflict }
-        return draft
+        return message
+    }
+
+    private func filesPresent(for message: DraftRecord) throws -> Bool {
+        try (message.files ?? []).allSatisfy { try fileSize($0.id, for: message.draft) == $0.size }
     }
 
     private func clear(_ item: Delivery, in space: MailSpace) throws {

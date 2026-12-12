@@ -9,7 +9,8 @@ struct MailSearchTests {
         for text in [
             "  ", "pr", "PROOF #4", "to:PROOFS@example.com DAYLIGHT", "TO:studio@example.com",
             "to:proofs", "Zoe martin cafe", "próof", "letters@example.com", "<html", "You wall",
-            "type@example.com revisions", "roomSession", "absent",
+            "type@example.com revisions", "roomSession", "absent", "café", "ZOË", "MARTI\u{301}N",
+            "PRÖÕF", "proo\u{308}f #2", "thé", "é", "☕", "文", "I\u{307}n",
         ] {
             let query = MailQuery(text, in: .work)
             account.filter(text)
@@ -35,6 +36,22 @@ struct MailSearchTests {
         account.filter("")
         #expect(account.inbox.threads.count == 10_000)
         #expect(account.inbox.selected?.id == 10_000)
+    }
+
+    @Test func resultsUseCurrentFilingAndRejectReplacementCatalogs() async throws {
+        var account = AccountMail(space: .work, threads: SampleMail.work(count: 600))
+        let matches = await account.matching("próof")
+        let results = try #require(matches)
+        account.file(in: .projects)
+        account.apply(results)
+        #expect(!account.inbox.threads.contains { $0.id == 1 })
+        account.choose(.projects)
+        #expect(account.inbox.selected?.id == 1)
+        account.filter("")
+        account.toggleSample()
+        account.apply(results)
+        #expect(account.search.isEmpty)
+        #expect(account.inbox.selected?.id == 1)
     }
 
     @Test func recipientsAndAliasesBelongToTheirAccount() {

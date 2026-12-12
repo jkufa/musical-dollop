@@ -54,14 +54,36 @@ public struct AccountMail: Sendable {
     public private(set) var inbox: Inbox
     public private(set) var mailbox = Mailbox.inbox
     public private(set) var largeSample = false
-    public private(set) var search = ""
+    public var search: String { results?.query ?? "" }
+    public var threadCount: Int { catalog.threads.count }
+    private var results: SearchResults?
+
+    public struct SearchResults: Sendable {
+        fileprivate let catalog: MailCatalog
+        fileprivate let query: String
+        fileprivate let threads: [MailThread]
+    }
+
     public var aliases: [String] {
         catalog.aliases
     }
 
     public mutating func filter(_ query: String) {
+        apply(SearchResults(catalog: catalog, query: query, threads: catalog.matching(query, in: space)))
+    }
+
+    @concurrent
+    public func matching(_ query: String) async -> SearchResults? {
+        await Task.yield()
+        let threads = catalog.matching(query, in: space, cancelled: { Task.isCancelled })
+        guard !Task.isCancelled else { return nil }
+        return SearchResults(catalog: catalog, query: query, threads: threads)
+    }
+
+    public mutating func apply(_ results: SearchResults) {
+        guard results.catalog === catalog else { return }
         let selected = inbox.selected?.id
-        search = query
+        self.results = results
         reload()
         if let selected { select(selected) }
     }
@@ -126,11 +148,9 @@ public struct AccountMail: Sendable {
 
     public mutating func toggleSample() {
         guard space == .work else { return }
-        let selected = inbox.selected?.id
         largeSample.toggle()
         catalog = MailCatalog(SampleMail.work(count: largeSample ? 10_000 : 12))
-        reload()
-        if let selected { select(selected) }
+        filter(search)
     }
 
     public mutating func reveal(_ identifier: Int) {
@@ -154,16 +174,15 @@ public struct AccountMail: Sendable {
         guard let action = history.popLast() else { return }
         locations[action.id] = action.source.folder
         if action.id > 12 && !largeSample && space == .work { toggleSample() }
-        search = action.search
         mailbox = action.source
-        reload()
+        filter(action.search)
         select(action.id)
     }
 
     private mutating func reload() {
         let hidden = Set(rules.map(\.address))
         inbox = Inbox(
-            threads: catalog.matching(search, in: space) { thread in
+            threads: (results?.threads ?? catalog.threads).filter { thread in
                 (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
                     && (mailbox.folder != .inbox
                         || (!snoozed.contains(thread.id)

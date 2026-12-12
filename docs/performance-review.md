@@ -1,14 +1,89 @@
 # Delight Mail performance review
 
-**Start with attachment storage.** A single 5 MB attachment brought a draft save from
-about 0.3 ms to 165–167 ms on the main actor. Even moving the insertion point can
-schedule that work. Two other repeatable delays affect typing. Searching 10,000
-threads with accented text took 75–77 ms per change, and filtering commands with 100
-drafts took 76–79 ms including layout.
+The original audit found the longest stalls in draft saves and simulated delivery
+with large attachments. Filtering accented text in a large inbox and filtering
+commands with many drafts also interrupted typing.
 
-## Measurements
+## Repeat the measurements
 
-Two Release runs on an M1 Pro with macOS 15.7.9 and Xcode 26.3. Each column gives
+Run the optimized benchmark by itself on a Mac with a window server.
+
+```sh
+DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests
+cat .local/performance.json
+```
+
+[MailPerformanceTests](../Tests/MailAppTests/MailPerformanceTests.swift) uses
+synthetic mail in a hidden 1220 × 720 window and a temporary SQLite database.
+It discards one warm-up for each case, then records the median, maximum and sample
+count. Times are in milliseconds. Search timings include waiting for the result and laying out
+the window. The palette timing includes layout. Storage measurements exclude UI,
+the 250 ms debounce and the app’s final recovery acknowledgment. Time to first
+visible frame, WebKit rendering, peak memory and energy use remain unmeasured.
+
+## Results
+
+Each column gives the median elapsed time in milliseconds for one Release run on
+an M1 Pro with macOS 15.7.9 and Xcode 26.3. The baseline was `ac9b1ea` with the
+same test harness, omitting the wait for the new asynchronous search task.
+The comparison includes two runs per build to show how much the timings varied.
+
+| Workload | Samples | Before 1 | Before 2 | After 1 | After 2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Save after moving the caret with 5 MB attached | 7 | 174.98 | 204.51 | 0.55 | 0.72 |
+| Enqueue and recall 5 MB, combined | 5 | 406.48 | 889.36 | 26.60 | 26.13 |
+| Filter 10,000 threads with `café` / `zoë` | 11 | 73.18 | 86.28 | 12.75 | 20.77 |
+| Filter commands with 100 drafts | 7 | 76.11 | 77.06 | 6.76 | 15.11 |
+| Filter commands with 500 drafts | 7 | 1,441.21 | 2,571.86 | 10.58 | 29.94 |
+| Filter commands with 20 drafts | 7 | 11.07 | 11.75 | 6.49 | 6.51 |
+| Filter commands with no drafts | 7 | 4.45 | 4.75 | 2.68 | 5.01 |
+| Filter 10,000 threads with `pro` / `proof` | 11 | 9.16 | 24.49 | 13.31 | 22.56 |
+| Save one plain draft | 11 | 0.27 | 0.45 | 0.28 | 0.34 |
+
+All four targeted workloads improved in both runs. Plain search and text-only
+saves varied across runs. The results show no consistent speedup for those two
+cases. A separate Release probe measured about 0.04 ms to submit a search on
+the main actor. Results arrive later. For example, a query that needs localized
+comparisons across the full dataset can still take over 100 ms on the worker.
+Use these numbers to investigate regressions, without treating them as CI limits.
+
+## Changes and remaining costs
+
+1. **Draft storage and import.** [DraftFile](../Sources/MailCore/DraftFile.swift)
+   writes changed drafts to new revisions and publishes their index atomically.
+   Immutable attachment files survive caret changes and edits in other drafts.
+   Older drafts migrate on the first successful save. File imports
+   and [automatic saves](../Sources/MailApp/Drafts.swift) run off the main actor.
+   Normal quit waits for active imports. Explicit saves for folding, recovery and
+   quit serialize with autosave and can wait on disk I/O. Run one copy at a time.
+
+2. **Delivery and Undo Send.** [Delivery](../Sources/MailCore/Delivery.swift)
+   writes attachment bytes to SQLite once when queuing. During simulated delivery,
+   each receipt refers to the same bytes. Recall restores the files and keeps a
+   recovery copy until the draft save succeeds. Legacy inline payloads remain
+   readable. A missing attachment fails that message and lets later deliveries
+   proceed. Queue and recall transactions are still synchronous. Slow disks and
+   lock contention can still delay the UI. Profile those cases before changing
+   the ordering of filing, delivery and recovery.
+
+3. **Search.** [MailQuery](../Sources/MailCore/MailQuery.swift) uses the index to
+   rule out impossible matches for accented queries that fold to ASCII, then
+   checks candidates with Foundation’s localized comparison. Above 256 threads,
+   [Workspace](../Sources/MailApp/Workspace.swift) runs cancellable matching in
+   the background and applies the latest query to current filing and selection.
+   Opening a command palette cancels pending results to keep the action on the
+   selected conversation. Complex Unicode terms can still require a full scan.
+   Loading the 10,000-thread sample still builds its index synchronously.
+
+4. **Commands.** [Palette](../Sources/MailApp/Palette.swift) uses identified
+   options, calculates labels once per list update and builds visible rows lazily.
+   Keyboard navigation scrolls to a command ID. A repeated text field update
+   leaves the highlighted row alone. `HotkeyTests` exercises navigation past the
+   visible rows with duplicate titles.
+
+## Original audit measurements
+
+The original audit used two Release runs on an M1 Pro with macOS 15.7.9 and Xcode 26.3. Each column gives
 the median in milliseconds after discarding one warm-up per operation. All mail
 and attachments were synthetic. The timing probe used a hidden 1220 × 720
 `NSWindow` hosting `MailWindow`. Each UI action included a forced layout pass
@@ -46,73 +121,32 @@ memory remain unmeasured. The earlier [search benchmark](search-performance.md)
 isolates model work across ten different queries, so its total cannot be compared
 directly with these per-change timings.
 
-## Priority findings
-
-1. **Draft autosave and import · High impact, large change.**
-   [Text selection](../Sources/MailApp/DraftText.swift#L95) mutates the draft.
-   [DraftLibrary](../Sources/MailApp/Drafts.swift#L57) waits 250 ms, then
-   [DraftFile](../Sources/MailCore/Draft.swift#L75) encodes the whole library and
-   atomically replaces the file. An attachment in a folded draft can therefore
-   slow down edits in another draft. [Import](../Sources/MailApp/MailActions.swift#L14)
-   also reads the file synchronously. Store immutable attachments once by ID,
-   save only dirty records through a serial background writer and flush the newest
-   revision on quit. Measure bytes written and keystroke latency with several
-   folded drafts. Verify caret, attachment and text recovery across restart.
-
-2. **Delivery and Undo Send · High impact, large change.**
-   [Queue and recall](../Sources/MailCore/Delivery.swift#L34) repeatedly encode or
-   decode payloads. The 366 ms measurement covers both operations together and
-   excludes the app’s [restored draft save and acknowledgment](../Sources/MailApp/Outbox.swift#L109).
-   [Due sends](../Sources/MailCore/Delivery.swift#L91) also process payloads on the
-   app’s main actor. Move SQLite ownership to a serial service and reference the
-   same immutable attachment data from draft, queue and recovery records. Retain
-   transactional checks for races. Measure each operation separately, including
-   lock contention, due batches, recall at expiry and restart after interrupted writes.
-
-3. **Localized search · High impact, medium change.**
-   The [search field](../Sources/MailApp/MailSearch.swift#L8) filters synchronously
-   on each edit. [MailQuery](../Sources/MailCore/MailQuery.swift#L18) falls back to
-   localized comparisons for non-ASCII queries. Keep those semantics. Prepare the
-   index and run cancellable matching away from the main actor. Apply a result only
-   if the query, Space, folder and dataset revision still match. Repeat with rapid
-   typing and filing while a query runs. Check selection and accent handling with
-   `MailSearchTests`.
-
-4. **Command palette · High impact with many drafts, medium change.**
-   [Command generation](../Sources/MailApp/Workspace.swift#L329) repeatedly filters
-   editors and looks up each draft by scanning the list. [Palette](../Sources/MailApp/Palette.swift#L35)
-   reads results multiple times and builds all rows eagerly. The gap between one
-   results read and a full update warrants profiling row creation as well as lookups.
-   Prepare one identified result list with titles, bound preview extraction to ten
-   words and render rows lazily. Retest at 0, 20, 100 and 500 drafts, including
-   keyboard highlighting and expiry of a highlighted Undo Send choice.
-
 ## Areas to profile before changing them
 
 - **Window and inbox · Medium priority.** Zen and density timings varied between
-  runs. [InboxList](../Sources/MailApp/InboxList.swift#L52) updates at most two
+  runs. [InboxList](../Sources/MailApp/InboxList.swift) updates at most two
   rows for ordinary selection, but changes to data or style can remeasure and
-  reload the table. The [window](../Sources/MailApp/DelightApp.swift#L93) retains
+  reload the table. The [window](../Sources/MailApp/DelightApp.swift) retains
   the table at zero width in Zen Mode. Use SwiftUI and Time Profiler to separate
   row sizing, reloads, split-view layout and reader creation before caching sizes
   or changing identity. Check focus, viewport and selection after each transition.
-- **Startup and sync · Medium priority.** [Initialization](../Sources/MailApp/Workspace.swift#L62)
-  restores both Spaces, including [cached messages](../Sources/MailCore/Sync.swift#L48)
-  and [delivery recovery](../Sources/MailApp/Outbox.swift#L5). Time cold and warm
+- **Startup and sync · Medium priority.** [Initialization](../Sources/MailApp/Workspace.swift)
+  restores both Spaces, including [cached messages](../Sources/MailCore/Sync.swift)
+  and [delivery recovery](../Sources/MailApp/Outbox.swift). Time cold and warm
   launches with a populated SQLite cache. The sample toggle only exercises an
   in-memory replacement. If startup stalls, load active summaries first and defer
   inactive data and body indexing.
-- **Collections and editors · Medium priority.** [Collection views](../Sources/MailApp/Collections.swift#L62)
+- **Collections and editors · Medium priority.** [Collection views](../Sources/MailApp/Collections.swift)
   repeatedly derive rows and selection. Queued previews read SQLite synchronously.
-  [Editors](../Sources/MailApp/Drafts.swift#L5) retain their text views for undo.
+  [Editors](../Sources/MailApp/Drafts.swift) retain their text views for undo.
   Measure large collections and memory after opening and folding many drafts.
   Consider sharing a filtered snapshot and ID index while preserving undo history.
-- **HTML reading · Lower priority.** [HTMLMessage](../Sources/MailApp/Reader/HTMLMessage.swift#L14)
+- **HTML reading · Lower priority.** [HTMLMessage](../Sources/MailApp/Reader/HTMLMessage.swift)
   prepares the document before checking for a change. Profile repeated navigation
   and expanded histories with large synthetic HTML. Check input and style identity
   before sanitizing again, preserving all content restrictions.
-- **Toasts and idle processing · Lower priority.** The [single overlay](../Sources/MailApp/DelightApp.swift#L116)
-  keeps countdown updates in [SendCountdown](../Sources/MailApp/SendCountdown.swift#L12).
+- **Toasts and idle processing · Lower priority.** The [single overlay](../Sources/MailApp/DelightApp.swift)
+  keeps countdown updates in [SendCountdown](../Sources/MailApp/SendCountdown.swift).
   Idle processing was cheap in isolation. Measure actual timer wakeups and
   visible redraws before replacing the one-second timer. Test wake from sleep,
   inactive Spaces, missing storage and simultaneous deadlines if scheduling changes.

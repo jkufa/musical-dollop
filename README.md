@@ -10,8 +10,13 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens an optimized
 `.local/Delight.app`. Use `scripts/run.sh --build-only` to update the app without opening a
 window. Run `swift run Delight` for a debug build.
 
-Quit an older build first. Check the running revision in the Delight menu. Use sample text only. Drafts, including recipients and the body caret,
-are stored as plain JSON in the ignored `.local/sample-drafts.json`. Run one copy at a time.
+Quit an older build first and run one copy at a time. Check the running revision in the Delight
+menu. Use sample text and files only. Local storage is unencrypted. The first successful save
+converts older draft JSON into an index at `.local/sample-drafts.json` and separate draft and
+attachment files under `.local/sample-drafts.json.files/`. Keep both together. Older builds
+cannot read this format. Attachment imports and automatic saves run in the background.
+Send and Send Later are unavailable until the selected file finishes loading.
+
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 
@@ -166,6 +171,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | Command | What it does |
 | --- | --- |
 | `scripts/check.sh` | Check scripts, formatting and lint, then run SwiftPM tests or build if there are no tests yet. |
+| `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search and command filtering in isolation. Read the timings in `.local/performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `swift test --filter MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Claude Code commit hook uses the equivalent `--lint-only` option. |

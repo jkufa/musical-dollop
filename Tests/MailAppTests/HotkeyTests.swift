@@ -346,6 +346,31 @@ struct HotkeyTests {
         #expect(app.workspace.mailbox == .inbox)
     }
 
+    @Test func paletteNavigatesPastVisibleRowsWithDuplicateDraftTitles() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        let drafts = (0..<24).map { _ in
+            var draft = Draft(space: .work)
+            draft.body = "Identical title"
+            return workspace.library.start(draft)
+        }
+        try app.press("k", 40, .command)
+        try app.focusPalette()
+        let input = try #require(app.window.firstResponder as? NSTextView)
+        input.insertText("identical", replacementRange: input.selectedRange())
+        for _ in 0..<10 where workspace.query.isEmpty { await Task.yield() }
+        try #require(workspace.query == "identical")
+        #expect(workspace.results == drafts.reversed().map { .resume($0.id) })
+        for _ in 0..<16 { try app.press("\u{f701}", 125) }
+        #expect(workspace.highlight == 16)
+        #expect(app.window.firstResponder === input)
+        try app.press("\u{f700}", 126)
+        try app.press("\r", 36)
+        #expect(workspace.editor === drafts[8])
+        #expect(!workspace.palette)
+    }
+
     @Test func paletteAndEditorKeepTheirOwnShortcuts() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -438,7 +463,7 @@ struct HotkeyTests {
 }
 
 @MainActor
-private final class TestWindow {
+final class TestWindow {
     let workspace = Workspace()
     let window: NSWindow
     let host: NSHostingView<MailWindow>

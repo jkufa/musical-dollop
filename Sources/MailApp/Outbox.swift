@@ -17,8 +17,8 @@ extension Workspace {
                 try database.acknowledge(draft)
                 continue
             }
-            if !library.editors.contains(where: { $0.id == draft.id }) {
-                _ = library.start(draft)
+            if library.restore(draft) {
+                storageWarning = "Two versions of a draft were recovered. Both are in Drafts."
             }
             if library.warning == nil { try database.acknowledge(draft) }
         }
@@ -57,7 +57,8 @@ extension Workspace {
     }
 
     func queue(due: Date, settle: Bool, immediate: Bool = false, message: String) {
-        guard let draft = editor?.draft, draft.ready else { return }
+        guard let editor, editor.ready else { return }
+        let draft = editor.draft
         do {
             guard let database else { throw MailStoreError.database }
             let item = try database.enqueue(draft, due: due, settle: settle, immediate: immediate)
@@ -82,8 +83,14 @@ extension Workspace {
                 try processReminders(account, now: now)
                 guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
                 try database.runDue(in: account.mail.space, now: now)
-                replaceOutbox(try database.pending(in: account.mail.space), for: account)
-                if let notice = account.notice, let id = notice.delivery,
+                let pending = try database.pending(in: account.mail.space)
+                let failures = Set(pending.filter { $0.state == .failed }.map(\.id))
+                let failed = account.outbox.contains { $0.state == .queued && failures.contains($0.id) }
+                replaceOutbox(pending, for: account)
+                if failed {
+                    try reloadMail(account)
+                    account.notice = MailNotice("Couldn’t send a message. Check the Outbox.", isError: true)
+                } else if let notice = account.notice, let id = notice.delivery,
                     !account.outbox.contains(where: { $0.id == id })
                 {
                     account.notice = MailNotice("Sent · Simulation", undoFiling: notice.undoFiling, now: now)

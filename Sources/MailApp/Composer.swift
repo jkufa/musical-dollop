@@ -73,7 +73,7 @@ struct Composer: View {
             }
             .buttonStyle(.borderedProminent)
             .help("Simulate send (⌘↩)")
-            .disabled(!editor.draft.ready)
+            .disabled(!editor.ready)
             ToolButton(.schedule, workspace: workspace)
             AttachButton(editor: editor)
             Spacer(minLength: 0)
