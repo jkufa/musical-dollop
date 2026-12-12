@@ -11,6 +11,7 @@ final class SpaceSession {
     var showUndo = false
     var outbox: [Delivery] = []
     var recent: UUID?
+    var reminders: [Reminder] = []
 
     init(space: MailSpace, threads: [MailThread]) {
         mail = AccountMail(space: space, threads: threads)
@@ -38,6 +39,11 @@ final class Workspace {
     }
     var folded: DraftEditor? {
         reply ?? drafts.first { $0.draft.threadID == nil }
+    }
+    var showsConversation: Bool {
+        guard let editor else { return true }
+        guard let source = editor.draft.threadID else { return false }
+        return inbox.selected?.id == source
     }
     var composingNew: Bool { editor != nil && editor?.draft.threadID == nil }
     private(set) var sidebar = true
@@ -147,18 +153,43 @@ final class Workspace {
         case .file(let folder): enabled(.move) && space.destinations.contains(folder) && folder != mailbox.folder
         case .fold: editor != nil
         case .resume(let identifier): drafts.contains { $0.id == identifier }
-        case .schedule, .later, .tomorrow, .failure: editor?.draft.ready == true
+        default: timingEnabled(command)
+        }
+    }
+
+    private func timingEnabled(_ command: MailCommand) -> Bool {
+        switch command {
+        case .schedule, .failure: editor?.draft.ready == true
+        case .later, .tomorrow: timeEnabled
+        case .snooze: enabled(.settle)
+        case .followUp: enabled(.move)
         default: true
+        }
+    }
+
+    private var timeEnabled: Bool {
+        switch step {
+        case .snooze: enabled(.snooze)
+        case .followUp: enabled(.followUp)
+        default: enabled(.schedule)
         }
     }
 
     func run(_ command: MailCommand) {
         guard enabled(command) else { return }
-        if [.move, .schedule, .jump, .drafts].contains(command) {
+        if [.move, .schedule, .jump, .drafts, .snooze, .followUp].contains(command) {
             showPalette(step: command)
             return
         }
+        if command == .later || command == .tomorrow {
+            chooseTime(command)
+            return
+        }
         if palette { togglePalette() }
+        perform(command)
+    }
+
+    private func perform(_ command: MailCommand) {
         switch command {
         case .zen: session.zen.toggle()
         case .next, .previous:
@@ -228,9 +259,6 @@ final class Workspace {
         case .failure:
             session.notice = "Couldn’t schedule. Try again."
             library.save()
-        case .later, .tomorrow:
-            let time = deliveryTime(command).formatted(.dateTime.month().day().hour().minute().timeZone())
-            finishDraft("Scheduled for " + time + " · Simulation")
         default: break
         }
     }
@@ -255,7 +283,19 @@ final class Workspace {
         session.notice = message
     }
 
-    private func deliveryTime(_ command: MailCommand) -> Date {
+    private func chooseTime(_ command: MailCommand) {
+        let action = step
+        if palette { togglePalette() }
+        let due = deliveryTime(command)
+        if action == .snooze || action == .followUp {
+            guard let thread = inbox.selected else { return }
+            updateReminder(Reminder(thread, kind: action == .snooze ? .snooze : .followUp, due: due))
+        } else {
+            queue(due: due, settle: false, message: "Queued on this Mac · " + due.mailTime + " · Simulation")
+        }
+    }
+
+    func deliveryTime(_ command: MailCommand) -> Date {
         let now = Date()
         let calendar = Calendar.current
         let later = now.addingTimeInterval(3600)
@@ -271,13 +311,14 @@ final class Workspace {
             options = space.sections.map(MailCommand.section) + [.drafts]
         case .drafts: options = drafts.map { .resume($0.id) }
         case .move: options = space.destinations.map(MailCommand.file)
+        case .snooze, .followUp: options = [.later, .tomorrow]
         case .schedule: options = [.later, .tomorrow, .failure]
         default:
             options =
                 [
                     .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .settle, .undo, .move, .next,
                     .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
-                    .nextSection, .previousSection,
+                    .nextSection, .previousSection, .snooze, .followUp,
                 ]
                 + drafts.map { .resume($0.id) }
         }

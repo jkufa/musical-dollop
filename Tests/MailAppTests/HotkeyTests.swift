@@ -32,6 +32,23 @@ struct HotkeyTests {
         #expect(workspace.inbox.selected?.id == 3)
     }
 
+    @Test func typeSettleInPaletteField() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.focus(ConversationTable.self)
+        try app.press("k", 40, .command)
+        try app.focusPalette()
+        let input = try #require(app.window.firstResponder as? NSTextView)
+        input.insertText("e", replacementRange: input.selectedRange())
+        try #require(input.string == "e")
+        for _ in 0..<10 where app.workspace.query.isEmpty { await Task.yield() }
+        try #require(app.workspace.query == "e")
+        #expect(app.workspace.results.first == .settle)
+        #expect(app.workspace.inbox.selected?.id == 1)
+        try app.press("\r", 36)
+        #expect(app.workspace.inbox.selected?.id == 2)
+    }
+
     @Test func moveLetterSearchesInPaletteAndOpensDirectlyInList() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -234,6 +251,22 @@ struct HotkeyTests {
         #expect(!app.workspace.palette)
     }
 
+    @Test func snoozeFromPaletteKeepsTheNextThreadSelected() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.focus(ConversationTable.self)
+        try app.press("k", 40, .command)
+        app.workspace.query = "snooze"
+        try app.press("\r", 36)
+        #expect(app.workspace.step == .snooze)
+        try app.press("\r", 36)
+        #expect(app.workspace.session.reminders.count == 1)
+        #expect(app.workspace.inbox.selected?.id == 2)
+        app.workspace.process(now: .distantFuture)
+        #expect(app.workspace.inbox.selected?.id == 2)
+        #expect(app.workspace.inbox.threads.count == 12)
+    }
+
     @Test func schedulingIsSeparateFromSettling() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -299,6 +332,16 @@ private final class TestWindow {
     private func find<ViewType: NSView>(_ type: ViewType.Type, in view: NSView) -> ViewType? {
         if let target = view as? ViewType { return target }
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
+    }
+
+    func focusPalette() throws {
+        func editable(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { editable(in: $0) }.first
+        }
+        let field = try #require(editable(in: host))
+        field.selectText(nil)
+        try #require(window.firstResponder is NSTextView)
     }
 
     func insert(_ text: String) throws {

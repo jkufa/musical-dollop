@@ -21,7 +21,7 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
    press ⌘Z to bring the conversation back.
 3. Press ⌘1 and ⌘R. Check the From address and type another word at the restored caret.
 4. Press ⌘⇧S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
-   and choose a time. A simulated success removes the local draft and shows the time and zone.
+   and choose a time. Find the message in Outbox and try a different time or Undo Send.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
 6. In the Work inbox try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
@@ -41,7 +41,7 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 | E / V | Settle / Move to Folder in the list or reader |
 | ⌘Z | Undo text edits while writing or undo the last filing in this Space |
 | ⌘Return | Simulate Send while editing a draft with a recipient and body |
-| ⌘⇧S | Choose a simulated Send Later outcome |
+| ⌘⇧S | Queue Send Later on this Mac or simulate a failure |
 | ⌘K | Find a command, then run it with Return |
 | ⌘⇧D | Switch between one and two preview lines |
 | ⌘⌥S | Toggle the sidebar, or leave Zen Mode and show it |
@@ -80,6 +80,22 @@ Settle moves a thread out of Inbox into Settled in the sample mailbox. All messa
 in the cache. Use the reader’s ellipsis menu to simulate blocking a sender or unsubscribing
 from a newsletter. Both hide that sender in this Space’s inbox. Reverse the rule in Outbox.
 These actions never contact a mailing list or a live account.
+
+## Try timing
+
+- In ⌘K or the reader’s ellipsis menu, choose Snooze or Remind me to follow up. Pick one
+  hour or 9 AM tomorrow in the local time zone. Snooze hides a thread from the inbox until
+  it’s due. A follow-up leaves it where it is, even if you move it to Settled.
+- Use Reminders in the sidebar to change the time or cancel. When a reminder is due,
+  the sidebar shows a count. Open the conversation from the menu or dismiss it.
+  A reminder won’t switch Spaces or interrupt a draft.
+- In a draft, press ⇧⌘S and pick a time. The message stays queued on this Mac. Reschedule
+  or cancel in Outbox. Undo Send puts the message back in the editor. Send Later leaves
+  the original conversation in place.
+
+Keep Delight’s window open for on-time processing. If the Mac sleeps or the app quits,
+overdue work resumes when the window runs again. There’s no external scheduling service,
+live delivery or system notification. The tests advance a simulated clock without waiting.
 
 ## Offline mailbox
 

@@ -93,6 +93,11 @@ Before deploying anything, choose where the always-on service may run and which 
 it may access. Validate snooze, send later, reschedule, cancellation and follow-up reminders
 with a test mailbox and a controllable clock.
 
+**Local validation.** The sample mailbox persists queued messages and reminders. Tests advance
+time through postponement, cancellation and restart, including a snooze expiring while another
+Space has an active draft. Delivery runs while the app window is open. Keep the label “Queued
+on this Mac” until an authorized service passes the offline test.
+
 **Review delivery confidence.** Schedule a message, turn the Mac off and verify delivery
 from another device. Repeat with a snoozed message and a failed handoff. Only show
 “Scheduled” once the Mac can safely go offline.

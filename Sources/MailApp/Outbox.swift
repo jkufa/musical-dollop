@@ -17,6 +17,8 @@ extension Workspace {
             if library.warning == nil { try database.acknowledge(draft) }
         }
         session.outbox = pending
+        session.reminders = try database.reminders(in: space)
+        session.mail.applyReminders(session.reminders)
         try reloadMail(session)
     }
 
@@ -72,6 +74,7 @@ extension Workspace {
         for account in [work, personal] {
             do {
                 guard let database else { throw MailStoreError.database }
+                try processReminders(account, now: now)
                 guard account.outbox.contains(where: { $0.state == .queued && $0.due <= now }) else { continue }
                 try database.runDue(in: account.mail.space, now: now)
                 account.outbox = try database.pending(in: account.mail.space)

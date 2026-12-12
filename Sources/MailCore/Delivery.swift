@@ -44,6 +44,16 @@ extension MailDatabase {
         }
     }
 
+    public func reschedule(_ item: Delivery, in space: MailSpace, to date: Date) throws {
+        try transaction {
+            guard item.state == .queued else { throw MailStoreError.invalidChange }
+            _ = try payload(item, in: space)
+            var updated = item
+            updated.due = date
+            try put(updated, in: space, category: "outbox", key: item.id.uuidString)
+        }
+    }
+
     public func recall(_ item: Delivery, in space: MailSpace) throws -> Draft {
         try transaction {
             let draft = try payload(item, in: space)

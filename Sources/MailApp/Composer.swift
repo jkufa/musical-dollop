@@ -20,6 +20,8 @@ struct Composer: View {
             }
             if editor.draft.threadID == nil {
                 field("Subject", text: $editor.draft.subject)
+            } else if !workspace.showsConversation {
+                Text(verbatim: editor.draft.subject).font(.headline).lineLimit(2)
             }
             Divider()
             DraftText(editor: editor)

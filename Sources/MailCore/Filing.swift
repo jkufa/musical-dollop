@@ -74,6 +74,19 @@ public struct AccountMail: Sendable {
         if let selected { select(selected) }
     }
 
+    private var snoozed: Set<Int> = []
+
+    public mutating func applyReminders(_ reminders: [Reminder]) {
+        let updated = Set(reminders.filter { $0.kind == .snooze && !$0.ready }.map(\.thread))
+        guard updated != snoozed else { return }
+        let selected = inbox.selected?.id
+        let index = inbox.selectedIndex ?? 0
+        snoozed = updated
+        reload()
+        inbox.move(by: index)
+        if let selected { select(selected) }
+    }
+
     private var threads: [MailThread]
     private var selections: [Mailbox: Int] = [:]
     private var locations: [Int: Mailbox] = [:]
@@ -147,7 +160,9 @@ public struct AccountMail: Sendable {
         inbox = Inbox(
             threads: threads.filter { thread in
                 (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
-                    && (mailbox.folder != .inbox || !hidden.contains(thread.latest.address.lowercased()))
+                    && (mailbox.folder != .inbox
+                        || (!snoozed.contains(thread.id)
+                            && !hidden.contains(thread.latest.address.lowercased())))
                     && thread.matches(search, in: space)
             })
     }

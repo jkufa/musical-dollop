@@ -62,6 +62,10 @@ struct OutboxMenu: View {
                     switch item.state {
                     case .queued:
                         Text(item.due.formatted(.dateTime.month().day().hour().minute().second().timeZone()))
+                        Button("Send in one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }
+                        Button("Send tomorrow morning") {
+                            workspace.reschedule(item, to: workspace.deliveryTime(.tomorrow))
+                        }
                         Button("Undo Send") { workspace.recall(item) }
                     case .failed:
                         Button("Retry send") { workspace.retry(item) }
@@ -91,6 +95,9 @@ struct SenderMenu: View {
 
     var body: some View {
         Menu("Sender actions", systemImage: "ellipsis.circle") {
+            Button("Snooze…") { workspace.run(.snooze) }.disabled(!workspace.enabled(.snooze))
+            Button("Remind me to follow up…") { workspace.run(.followUp) }
+            Divider()
             if let message = workspace.inbox.selected?.latest {
                 Button("Block sender…") { proposed = SenderRule(address: message.address, kind: .block) }
                 if case .html = message.body {

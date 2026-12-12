@@ -25,7 +25,7 @@ enum MailCommand: Identifiable, Hashable {
     case space(MailSpace)
     case file(Mailbox)
     case resume(DraftEditor.ID)
-    case later, tomorrow, failure
+    case later, tomorrow, failure, snooze, followUp
 
     var id: Self { self }
 
@@ -47,6 +47,8 @@ enum MailCommand: Identifiable, Hashable {
         case .file(let folder): folder.rawValue
         case .fold: "Fold draft"
         case .schedule: "Send later…"
+        case .snooze: "Snooze…"
+        case .followUp: "Remind me to follow up…"
         case .later: "In one hour"
         case .failure: "Simulate scheduling failure"
         default: ""
@@ -115,6 +117,8 @@ enum MailCommand: Identifiable, Hashable {
         case .file(let folder): folder.symbol
         case .fold: "chevron.down"
         case .resume: "pencil"
+        case .snooze: "moon"
+        case .followUp: "bell"
         case .schedule, .later, .tomorrow: "clock"
         case .failure: "exclamationmark.triangle"
         }

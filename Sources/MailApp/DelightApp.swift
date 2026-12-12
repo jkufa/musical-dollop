@@ -166,6 +166,7 @@ private struct Sidebar: View {
                 .padding(.horizontal, 8)
             }
             OutboxMenu(workspace: workspace)
+            ReminderMenu(workspace: workspace)
             if !workspace.drafts.isEmpty {
                 Menu {
                     ForEach(workspace.drafts) { editor in
@@ -320,7 +321,7 @@ private struct ReaderPane: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            if !workspace.composingNew {
+            if workspace.showsConversation {
                 if let thread = workspace.inbox.selected {
                     ThreadReader(
                         thread: thread, reading: workspace.zen && workspace.editor == nil,
