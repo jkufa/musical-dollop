@@ -28,6 +28,11 @@ struct DelightApp: App {
         .defaultSize(width: 1220, height: 780)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if let revision = Bundle.main.infoDictionary?["DelightRevision"] as? String {
+                    Text("Build \(revision)")
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 menuItem(.compose, key: "n", modifiers: .command)
             }

@@ -27,5 +27,8 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+revision="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
+if ! git diff --quiet HEAD -- Sources Package.swift; then revision="$revision + local edits"; fi
+plutil -insert DelightRevision -string "$revision" "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"
 if [[ $# -eq 0 ]]; then open "$bundle"; fi

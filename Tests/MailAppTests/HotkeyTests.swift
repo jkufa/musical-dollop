@@ -8,6 +8,30 @@ import WebKit
 @MainActor
 @Suite(.serialized)
 struct HotkeyTests {
+    @Test(arguments: ["e", "E", "archive", "settle"])
+    func settleFromPaletteAndUndo(term: String) throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        try app.press("j", 38)
+        try app.focus(WKWebView.self)
+        try app.press("k", 40, .command)
+        try app.press("e", 14)
+        #expect(workspace.palette)
+        #expect(workspace.inbox.selected?.id == 2)
+        workspace.query = term
+        try #require(workspace.results.first == .settle)
+        try app.press("\r", 36)
+        #expect(!workspace.palette)
+        #expect(workspace.inbox.selected?.id == 3)
+        #expect(workspace.session.mail.lastDestination == .settled)
+        try app.press("z", 6, .command)
+        #expect(workspace.inbox.selected?.id == 2)
+        try app.press("e", 14)
+        #expect(workspace.inbox.selected?.id == 3)
+    }
+
     @Test func moveLetterSearchesInPaletteAndOpensDirectlyInList() throws {
         let app = TestWindow()
         defer { app.close() }

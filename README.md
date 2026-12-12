@@ -10,7 +10,7 @@ With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens a locally si
 `.local/Delight.app`. Use `scripts/run.sh --build-only` to update the app without opening a
 window. You can also run `swift run Delight` from the terminal.
 
-Quit an older build first. Use sample text only. Drafts, including recipients and the body caret,
+Quit an older build first. Check the running revision in the Delight menu. Use sample text only. Drafts, including recipients and the body caret,
 are stored as plain JSON in the ignored `.local/sample-drafts.json`. Run one copy at a time.
 Filing, selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
@@ -52,6 +52,7 @@ writing. Click the section name above the list to jump with the pointer.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the folder picker.
+E followed by Return settles the conversation. Searching for “archive” also finds Settle.
 Keep typing for a longer search. In the composer these letters always enter text. ⌘V pastes
 and ⌘Z undoes edits in a text field.
 

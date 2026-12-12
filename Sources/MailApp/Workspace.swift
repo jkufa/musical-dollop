@@ -233,7 +233,10 @@ final class Workspace {
         }
         let available = options.filter { enabled($0) }
         guard !term.isEmpty else { return available }
-        let matches = available.filter { title(for: $0).localizedCaseInsensitiveContains(term) }
+        let matches = available.filter { command in
+            title(for: command).localizedCaseInsensitiveContains(term)
+                || (command == .settle && "archive".localizedCaseInsensitiveContains(term))
+        }
         guard let alias = MailCommand.letterCommand(for: term), available.contains(alias) else { return matches }
         return [alias] + matches.filter { $0 != alias }
     }
