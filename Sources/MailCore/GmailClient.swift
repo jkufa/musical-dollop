@@ -28,14 +28,18 @@ public actor GmailClient: MailProviderClient {
     public func inbox(limit: Int) async throws -> [RemoteMessage] {
         guard limit > 0 else { return [] }
         do {
-            let api = try await api()
-            let conversations = try await api.inbox(limit: min(limit, 100), cache: cache)
-            cache = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            return conversations.flatMap(\.messages)
-        } catch ProviderError.authentication {
+            return try await readInbox(limit: limit)
+        } catch GmailError.unauthorized {
             access = nil
-            throw ProviderError.authentication
+            return try await readInbox(limit: limit)
         }
+    }
+
+    private func readInbox(limit: Int) async throws -> [RemoteMessage] {
+        let api = try await api()
+        let conversations = try await api.inbox(limit: min(limit, 100), cache: cache)
+        cache = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return conversations.flatMap(\.messages)
     }
 
     public func submit(_ mail: OutgoingMail) async throws {
@@ -44,9 +48,9 @@ public actor GmailClient: MailProviderClient {
         else { throw ProviderError.invalidAddress }
         do {
             try await api().submit(mail)
-        } catch ProviderError.authentication {
+        } catch GmailError.unauthorized {
             access = nil
-            throw ProviderError.authentication
+            throw GmailError.unauthorized
         }
     }
 }

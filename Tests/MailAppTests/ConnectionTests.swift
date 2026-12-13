@@ -13,19 +13,26 @@ private actor FixtureVault: AccountSecrets {
 
 private actor FixtureProvider: MailProviderClient {
     var attempts: [OutgoingMail] = []
-    var failure: ProviderError?
+    var failure: (any Error)?
     var version = 1
 
     func advance() { version += 1 }
     func fail(_ error: ProviderError?) { failure = error }
+    func reject(_ error: GmailError) { failure = error }
 
     func inbox(limit: Int) throws -> [RemoteMessage] {
         #expect(limit == 50)
         if let failure { throw failure }
         let raw =
             "From: Alex <alex@example.com>\r\nTo: reader@example.com\r\nSubject: Plans\r\n"
+            + "Cc: Alias <ALIAS@example.org>, Other <other@example.net>\r\n"
             + "Message-ID: <message-\(version)@example.com>\r\nContent-Type: text/plain\r\n\r\nNote \(version)"
         return [RemoteMessage(id: String(version), threadID: "plans", raw: Data(raw.utf8), unread: true)]
+    }
+
+    func submit(_ mail: OutgoingMail, alias: String?) throws {
+        if let alias { #expect(alias == "alias@example.org") }
+        try submit(mail)
     }
 
     func submit(_ mail: OutgoingMail) throws {
@@ -94,17 +101,89 @@ struct ConnectionTests {
         }
     }
 
+    @Test func aliasIsAccountScopedAndDeliveryRetainsTheChosenSender() async throws {
+        try await withWorkspace { center, workspace, mailbox in
+            mailbox.sendingEnabled = true
+            try center.setAlias(" Alias@example.org ", for: workspace)
+            #expect(!workspace.sendingAllowed)
+            #expect(workspace.sender == "reader@example.com")
+            #expect(workspace.defaultSender == "alias@example.org")
+            #expect(workspace.senderChoices == ["alias@example.org", "reader@example.com"])
+            #expect(throws: ProviderError.invalidAddress) {
+                try center.setAlias("bad@example.net\r\nBcc: other@example.net", for: workspace)
+            }
+            mailbox.sendingEnabled = true
+            workspace.run(.replyAll)
+            #expect(workspace.editor?.draft.copies == "other@example.net")
+            #expect(workspace.editor?.draft.from == "alias@example.org")
+            workspace.editor?.draft.body = "Thanks"
+            workspace.send()
+            let item = try #require(workspace.session.outbox.first)
+            #expect(try workspace.database?.preview(item, in: .personal).from == "alias@example.org")
+            #expect(throws: AccountError.unavailable) { try center.setAlias("", for: workspace) }
+            workspace.run(.undoSend)
+            #expect(workspace.editor?.draft.from == "alias@example.org")
+            workspace.send()
+            let next = try #require(workspace.session.outbox.first)
+            workspace.process(now: next.due)
+            await mailbox.deliveryTask?.value
+            let sent = try #require(await client.attempts.first)
+            #expect(sent.from == "alias@example.org")
+            #expect(sent.recipients == ["alex@example.com", "other@example.net"])
+            let raw = try #require(String(data: sent.raw, encoding: .utf8))
+            #expect(raw.contains("From: alias@example.org\r\n"))
+            try await center.disconnect(workspace)
+            try await center.install(login, connect: false, client: client)
+            let restored = try #require(center.connected[.personal])
+            #expect(restored.defaultSender == "alias@example.org")
+            restored.run(.compose)
+            #expect(restored.editor?.draft.from == "alias@example.org")
+            try center.setAlias("", for: restored)
+            restored.connection?.sendingEnabled = true
+            #expect(!restored.canSendDraft)
+            restored.editor?.draft.from = restored.sender
+            #expect(restored.canSendDraft)
+        }
+    }
+
+    @Test func gmailPermissionDetailsReachTheAccountAndOutbox() async throws {
+        #expect(AccountCenter.describe(GmailError.apiDisabled) == GmailError.apiDisabled.message)
+        #expect(AccountCenter.describe(GmailError.missingSend) == GmailError.missingSend.message)
+        #expect(AccountCenter.describe(GmailError.workspacePolicy) == GmailError.workspacePolicy.message)
+        try await withWorkspace { center, _, _ in
+            let workClient = FixtureProvider()
+            try await center.install(try googleLogin(), connect: true, client: workClient)
+            let workspace = try #require(center.current)
+            #expect(throws: ProviderError.invalidAddress) {
+                try workspace.connection?.identity.normalizedAlias("alias@example.org")
+            }
+            workspace.connection?.sendingEnabled = true
+            workspace.run(.reply)
+            workspace.editor?.draft.body = "Thanks"
+            workspace.send()
+            let item = try #require(workspace.session.outbox.first)
+            await workClient.reject(.workspacePolicy)
+            workspace.process(now: item.due)
+            await workspace.connection?.deliveryTask?.value
+            #expect(workspace.session.outbox.first?.state == .failed)
+            #expect(workspace.session.notice?.text == GmailError.workspacePolicy.message)
+        }
+    }
+
+    private func googleLogin() throws -> AccountLogin {
+        let fixture = """
+            {"address":"work@example.com","client":{"client_id":"example","client_secret":"fixture"},
+            "refreshToken":"fixture"}
+            """
+        return try .google(JSONDecoder().decode(GmailCredentials.self, from: Data(fixture.utf8)))
+    }
+
     @Test func switchingConnectedAccountsIsolatesDraftsAndDelivery() async throws {
         try await withWorkspace { center, personal, mailbox in
             personal.run(.reply)
             personal.editor?.draft.body = "Personal"
             let workClient = FixtureProvider()
-            let fixture = """
-                {"address":"work@example.com","client":{"client_id":"example","client_secret":"fixture"},
-                "refreshToken":"fixture"}
-                """
-            let credentials = try JSONDecoder().decode(GmailCredentials.self, from: Data(fixture.utf8))
-            try await center.install(.google(credentials), connect: true, client: workClient)
+            try await center.install(try googleLogin(), connect: true, client: workClient)
             let work = try #require(center.current)
             #expect(work.space == .work)
             #expect(work.drafts.isEmpty)

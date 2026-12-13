@@ -62,6 +62,9 @@ final class AccountCenter {
         let prepared = try await ConnectedMailbox.prepare(identity, store: store, folder: folder, connect: connect)
         try Task.checkCancellation()
         let mailbox = ConnectedMailbox(identity: identity, store: store)
+        if identity.provider == .iCloud {
+            mailbox.alias = try identity.normalizedAlias(defaults.string(forKey: aliasKey(identity)) ?? "")
+        }
         let workspace = Workspace(prepared, connection: mailbox)
         if connect {
             try await vault.store(login)
@@ -72,6 +75,21 @@ final class AccountCenter {
         workspace.accounts = self
         connected[identity.space] = workspace
         if connect { select(workspace) }
+    }
+
+    private func aliasKey(_ identity: MailIdentity) -> String {
+        "sender." + identity.directory(under: root).lastPathComponent
+    }
+
+    func setAlias(_ input: String, for workspace: Workspace) throws {
+        guard let mailbox = workspace.connection, mailbox.identity.provider == .iCloud,
+            connected[mailbox.identity.space] === workspace, !mailbox.disconnected, mailbox.sending == nil,
+            !workspace.session.outbox.contains(where: { $0.state == .queued })
+        else { throw AccountError.unavailable }
+        let alias = try mailbox.identity.normalizedAlias(input)
+        mailbox.sendingEnabled = false
+        defaults.set(alias, forKey: aliasKey(mailbox.identity))
+        mailbox.alias = alias
     }
 
     func forgetUnavailable(_ provider: MailProvider) async throws {
@@ -126,10 +144,12 @@ final class AccountCenter {
 
     static func describe(_ error: any Error, sending: Bool = false) -> String {
         switch error {
+        case let issue as GmailError: issue.message
         case AccountError.keychain: "Couldn’t access the login in Keychain."
         case AccountError.unavailable: "Save drafts and finish or cancel queued sends first."
         case ProviderError.configuration: "Choose the JSON file for a Google Desktop app client."
-        case ProviderError.authentication: "Sign-in failed. Check your app password or Google permissions."
+        case ProviderError.authentication:
+            "iCloud rejected the login. Check your primary address and app-specific password."
         case ProviderError.invalidAddress: "Check the email addresses and reply details."
         case ProviderError.cancelled, is CancellationError: "Sign-in cancelled."
         case ProviderError.uncertain: "Delivery unconfirmed. Check with your provider before sending again."

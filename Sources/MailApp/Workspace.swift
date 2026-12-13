@@ -214,7 +214,7 @@ final class Workspace {
         switch command {
         case .undoSend: !session.undoableSends.isEmpty
         case .recall(let id): session.undoableSends.contains { $0.id == id }
-        case .schedule: sendingAllowed && editor?.ready == true
+        case .schedule: canSendDraft && editor?.ready == true
         case .failure: connection == nil && editor?.ready == true
         case .later, .tomorrow: timeEnabled
         case .snooze: enabled(.settle)
@@ -330,10 +330,10 @@ final class Workspace {
         switch command {
         case .compose:
             session.collection = nil
-            session.editor = library.start(Draft(space: space))
+            session.editor = library.start(newDraft())
         case .reply, .replyAll:
             session.editor =
-                reply ?? library.start(Draft(space: space, replyingTo: inbox.selected, all: command == .replyAll))
+                reply ?? library.start(newDraft(replyingTo: inbox.selected, all: command == .replyAll))
         case .fold:
             session.editor = nil
             library.save()

@@ -33,7 +33,8 @@ struct GmailHTTP: GmailTransport {
             guard let http = response as? HTTPURLResponse else { throw ProviderError.offline }
             return (data, http.statusCode)
         } catch {
-            throw Task.isCancelled ? ProviderError.cancelled : ProviderError.offline
+            if Task.isCancelled { throw ProviderError.cancelled }
+            throw GmailError.network
         }
     }
 }
@@ -57,16 +58,13 @@ struct GmailAPI: Sendable {
     func get<Response: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Response {
         try Task.checkCancellation()
         let (data, status) = try await transport.execute(request(path, query: query))
-        switch status {
-        case 200:
-            guard let response = try? JSONDecoder().decode(Response.self, from: data) else {
-                throw ProviderError.malformed
-            }
-            return response
-        case 401, 403: throw ProviderError.authentication
-        case 404: throw ProviderError.refused
-        default: throw ProviderError.offline
+        let step: GmailError = path == "profile" ? .profile : .inbox
+        if status == 404 && (path.hasPrefix("threads/") || path.hasPrefix("messages/")) {
+            throw ProviderError.refused
         }
+        guard status == 200 else { throw GmailError.api(data, status: status, fallback: step) }
+        guard let response = try? JSONDecoder().decode(Response.self, from: data) else { throw step }
+        return response
     }
 
     func submit(_ mail: OutgoingMail) async throws {
@@ -91,8 +89,8 @@ struct GmailAPI: Sendable {
             guard let receipt = try? JSONDecoder().decode(Receipt.self, from: result.0), !receipt.id.isEmpty else {
                 throw ProviderError.uncertain
             }
-        case 401, 403: throw ProviderError.authentication
-        case 400, 404, 413, 429: throw ProviderError.refused
+        case 401, 403, 429: throw GmailError.api(result.0, status: result.1, fallback: .send)
+        case 400, 404, 413: throw ProviderError.refused
         default: throw ProviderError.uncertain
         }
     }

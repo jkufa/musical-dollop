@@ -4,7 +4,9 @@ Delight Mail aims to make writing, organizing, scheduling and following up on em
 The development build runs on macOS 15 or later. It starts with two sample accounts that simulate
 delivery locally, without credentials. To try your own inbox, open **Delight → Accounts…** (⌘,)
 and follow the [Gmail and iCloud setup guide](docs/accounts.md). Connected accounts can send real
-mail once you enable sending for that account. Live sign-in and delivery still need a trial.
+mail once you enable sending for that account. For a custom iCloud domain, connect with the
+primary address first, then use **Add alias…** to set the default From address. Live sign-in
+and delivery still need a trial.
 
 ## Try the inbox
 

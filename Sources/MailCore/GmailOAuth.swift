@@ -45,7 +45,9 @@ public struct GmailAuthorization: Sendable {
         state = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).gmailBase64 }
     }
 
-    private static let scopes = ["gmail.readonly", "gmail.send"].map { "https://www.googleapis.com/auth/" + $0 }
+    private static let read = "https://www.googleapis.com/auth/gmail.readonly"
+    private static let send = "https://www.googleapis.com/auth/gmail.send"
+    private static let scopes = [read, send]
 
     private func redirect(_ port: UInt16) -> String { "http://127.0.0.1:\(port)/" }
 
@@ -78,14 +80,18 @@ public struct GmailAuthorization: Sendable {
                 "code_verifier": verifier, "code": code,
             ], transport: transport)
         let granted = Set((token.scope ?? "").split(separator: " ").map(String.init))
-        guard let refresh = token.refreshToken, !refresh.isEmpty, granted.isSuperset(of: Self.scopes) else {
-            throw ProviderError.authentication
+        switch (granted.contains(Self.read), granted.contains(Self.send)) {
+        case (false, false): throw GmailError.missingPermissions
+        case (false, true): throw GmailError.missingRead
+        case (true, false): throw GmailError.missingSend
+        case (true, true): break
         }
+        guard let refresh = token.refreshToken, !refresh.isEmpty else { throw GmailError.missingRefresh }
         struct Profile: Decodable { let emailAddress: String }
         let profile: Profile = try await GmailAPI(token: token.accessToken, transport: transport).get("profile")
         let address = profile.emailAddress
         guard address.contains("@"), !address.contains(where: { $0.isWhitespace || $0.isNewline }) else {
-            throw ProviderError.authentication
+            throw GmailError.profile
         }
         return GmailCredentials(address: address, client: client, refreshToken: refresh)
     }
@@ -124,12 +130,11 @@ extension GmailDesktopClient {
         }
         request.httpBody = Data(form.joined(separator: "&").utf8)
         let (body, status) = try await transport.execute(request)
-        guard status == 200 else {
-            throw status >= 500 || status == 429 ? ProviderError.offline : ProviderError.authentication
-        }
+        let renewing = fields["grant_type"] == "refresh_token"
+        guard status == 200 else { throw GmailError.token(body, status: status, renewing: renewing) }
         guard let token = try? JSONDecoder().decode(GmailToken.self, from: body),
             !token.accessToken.isEmpty, token.expiresIn > 0
-        else { throw ProviderError.authentication }
+        else { throw renewing ? GmailError.refresh : GmailError.exchange }
         return token
     }
 }

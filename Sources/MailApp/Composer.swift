@@ -45,7 +45,22 @@ struct Composer: View {
     private var identity: some View {
         HStack {
             Text("From").foregroundStyle(.secondary)
-            Text(verbatim: workspace.sender).font(theme.senderFont)
+            let sender = editor.draft.from ?? workspace.defaultSender
+            if workspace.connection?.alias != nil || !workspace.senderChoices.contains(sender) {
+                Menu {
+                    ForEach(workspace.senderChoices, id: \.self) { choice in
+                        Button(choice) { editor.draft.from = choice }
+                    }
+                } label: {
+                    if workspace.senderChoices.contains(sender) {
+                        Text(verbatim: sender)
+                    } else {
+                        Text("Choose a sender")
+                    }
+                }.menuStyle(.borderlessButton).fixedSize().font(theme.senderFont)
+            } else {
+                Text(verbatim: sender).font(theme.senderFont)
+            }
             Spacer(minLength: 4)
             if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty {
                 Button("Cc, Bcc") { editor.extraFields.toggle() }.buttonStyle(.borderless)
@@ -73,7 +88,7 @@ struct Composer: View {
             }
             .buttonStyle(.borderedProminent)
             .help(workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)")
-            .disabled(!editor.ready || !workspace.sendingAllowed)
+            .disabled(!editor.ready || !workspace.canSendDraft)
             ToolButton(.schedule, workspace: workspace)
             AttachButton(editor: editor)
             Spacer(minLength: 0)

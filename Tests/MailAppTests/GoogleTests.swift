@@ -47,11 +47,13 @@ struct GoogleTests {
         let code = UUID().uuidString
         let query = "state=\(state)&code=\(code)"
         let host = "127.0.0.1:31999"
-        func parse(_ path: String, authority: String = "127.0.0.1:31999") -> Result<String, ProviderError>? {
+        func parse(_ path: String, authority: String = "127.0.0.1:31999") -> Result<String, GmailError>? {
             GoogleCallback.parse("GET \(path) HTTP/1.1\r\nHost: \(authority)", port: 31999, state: state)
         }
         #expect(parse("/?\(query)") == .success(code))
-        #expect(parse("/?state=\(state)&error=access_denied") == .failure(.cancelled))
+        #expect(parse("/?state=\(state)&error=access_denied") == .failure(.denied))
+        #expect(parse("/?state=\(state)&error=admin_policy_enforced") == .failure(.workspacePolicy))
+        #expect(parse("/?\(query)&error=access_denied") == nil)
         #expect(parse("/?\(query)", authority: "example.com") == nil)
         #expect(parse("/?\(query)", authority: host + "\r\nHost: " + host) == nil)
         #expect(parse("/?state=x&code=\(code)") == nil)

@@ -18,6 +18,7 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
     public private(set) var id: UUID
     public let space: MailSpace
     public let threadID: Int?
+    public var from: String?
     public var recipient: String
     public var copies: String
     public var blindCopies = ""
@@ -61,6 +62,7 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
 
 public struct MessagePreview: Codable, Sendable {
     public let space: MailSpace
+    public let from: String?
     public let recipient: String
     public let copies: String
     public let blindCopies: String
@@ -69,6 +71,7 @@ public struct MessagePreview: Codable, Sendable {
 
     public init(_ draft: Draft, attachmentNames: [String]? = nil) {
         space = draft.space
+        from = draft.from
         recipient = draft.recipient
         copies = draft.copies
         blindCopies = draft.blindCopies

@@ -20,6 +20,13 @@ Live sign-in, unread state and delivery still need verification.
    to a temporary address on this Mac (`127.0.0.1`). Return to Delight and check the address.
    If Workspace blocks consent, ask your administrator to review the client ID and both scopes.
 
+If sign-in fails, check the message in Accounts. When Google asks you to select permissions,
+approve both read and send. If the Gmail API is disabled, enable it in the project that issued
+the Desktop client. If your organization blocks access, the Workspace administrator can
+review that client. Delight reports the failed step without displaying raw Google responses.
+For troubleshooting, share the displayed error only. Keep the JSON, browser callback URL,
+tokens and passwords private.
+
 ## iCloud · Personal
 
 1. With two-factor authentication enabled, sign in at [account.apple.com](https://account.apple.com).
@@ -27,6 +34,23 @@ Live sign-in, unread state and delivery still need verification.
 2. In Accounts, enter your primary `@icloud.com`, `@me.com` or `@mac.com` mailbox address
    and that app-specific password. Keep your Apple Account password out of Delight.
    Choose **Connect iCloud**. Delight uses [Apple’s IMAP and SMTP settings](https://support.apple.com/en-us/102525).
+
+### Send from a custom domain
+
+1. Confirm you can already send from the address in [iCloud Mail](https://www.icloud.com/mail/).
+   Apple manages [custom domain addresses](https://support.apple.com/en-us/102540).
+2. In **Accounts → iCloud**, choose **Add alias…**, enter one address and click **Save**.
+   Delight keeps the primary login and makes this address the default for new messages and
+   replies. Click **From** in a draft to choose either address. Reply All excludes both of
+   your addresses when building the Cc list.
+3. Check **From** before enabling sending. Test with a second mailbox and confirm which
+   address arrives. If iCloud rejects the alias, Delight won’t retry with the primary address.
+
+Delight remembers one alias per iCloud login on this Mac, including after disconnecting.
+Choose **Change…** to replace it, or clear the field and save to return to the primary address.
+Changing the alias pauses sending. Undo queued sends first. Outbox items keep the sender
+chosen when queued, including across restarts. A draft with a removed alias needs a new
+From address before you can send it.
 
 ## First checks
 

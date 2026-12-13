@@ -40,7 +40,7 @@ final class GoogleCallback {
         self.open = open
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        guard let listener = try? NWListener(using: parameters) else { throw ProviderError.configuration }
+        guard let listener = try? NWListener(using: parameters) else { throw GmailError.browser }
         self.listener = listener
     }
 
@@ -57,7 +57,7 @@ final class GoogleCallback {
                 }
                 timeout = Task {
                     do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                    finish(.failure(.cancelled))
+                    finish(.failure(.timedOut))
                 }
                 listener.start(queue: .main)
             }
@@ -74,11 +74,11 @@ final class GoogleCallback {
             guard let bound = listener.port?.rawValue, let url = try? grant.authorizationURL(port: bound),
                 open(url)
             else {
-                finish(.failure(.configuration))
+                finish(.failure(.browser))
                 return
             }
             port = bound
-        case .failed, .cancelled: finish(.failure(.configuration))
+        case .failed, .cancelled: finish(.failure(.browser))
         default: break
         }
     }
@@ -112,7 +112,7 @@ final class GoogleCallback {
         }
     }
 
-    static func parse(_ request: String, port: UInt16, state: String) -> Result<String, ProviderError>? {
+    static func parse(_ request: String, port: UInt16, state: String) -> Result<String, GmailError>? {
         let lines = request.components(separatedBy: "\r\n")
         guard let first = lines.first else { return nil }
         let parts = first.split(separator: " ")
@@ -123,13 +123,17 @@ final class GoogleCallback {
         else { return nil }
         let states = items.filter { $0.name == "state" }
         guard states.count == 1, states.first?.value == state else { return nil }
-        if items.contains(where: { $0.name == "error" }) { return .failure(.cancelled) }
         let codes = items.filter { $0.name == "code" }
+        let errors = items.filter { $0.name == "error" }
+        if !errors.isEmpty {
+            guard errors.count == 1, codes.isEmpty, let error = errors.first?.value else { return nil }
+            return .failure(.authorization(error))
+        }
         guard codes.count == 1, let code = codes.first?.value, !code.isEmpty else { return nil }
         return .success(code)
     }
 
-    private func respond(_ connection: NWConnection, result: Result<String, ProviderError>?) {
+    private func respond(_ connection: NWConnection, result: Result<String, GmailError>?) {
         connections.removeValue(forKey: ObjectIdentifier(connection))
         let status = result == nil ? "400 Bad Request" : "200 OK"
         let body = result == nil ? "Invalid request." : "Return to Delight Mail to finish signing in."
@@ -143,7 +147,7 @@ final class GoogleCallback {
         if let result { finish(result) }
     }
 
-    private func finish(_ result: Result<String, ProviderError>) {
+    private func finish(_ result: Result<String, GmailError>) {
         guard let pending else { return }
         self.pending = nil
         timeout?.cancel()

@@ -39,10 +39,10 @@ MailSMTPResult MailClassifySubmission(long response, bool complete, bool loginDe
     return bytesRead ? MailSMTPUncertain : MailSMTPOffline;
 }
 
-MailSMTPResult MailSubmitICloud(const char *sender, const char *password,
+MailSMTPResult MailSubmitICloud(const char *username, const char *password, const char *sender,
     const char *recipients, const void *message, size_t size) {
-    if (!sender || !password || !recipients || !message || !size ||
-        strpbrk(sender, "\r\n") || strchr(recipients, '\r')) return MailSMTPRefused;
+    if (!username || !sender || !password || !recipients || !message || !size ||
+        strpbrk(username, "\r\n") || strpbrk(sender, "\r\n") || strchr(recipients, '\r')) return MailSMTPRefused;
     pthread_once(&once, initialize);
     if (initialized != CURLE_OK) return MailSMTPOffline;
     CURL *client = curl_easy_init();
@@ -71,7 +71,7 @@ MailSMTPResult MailSubmitICloud(const char *sender, const char *password,
     SET(CURLOPT_SSLVERSION, (long)CURL_SSLVERSION_TLSv1_2);
     SET(CURLOPT_SSL_VERIFYPEER, 1L);
     SET(CURLOPT_SSL_VERIFYHOST, 2L);
-    SET(CURLOPT_USERNAME, sender);
+    SET(CURLOPT_USERNAME, username);
     SET(CURLOPT_PASSWORD, password);
     SET(CURLOPT_MAIL_FROM, sender);
     SET(CURLOPT_MAIL_RCPT, addresses);

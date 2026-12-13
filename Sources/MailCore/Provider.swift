@@ -44,4 +44,12 @@ public struct OutgoingMail: Sendable {
 public protocol MailProviderClient: Sendable {
     func inbox(limit: Int) async throws -> [RemoteMessage]
     func submit(_ mail: OutgoingMail) async throws
+    func submit(_ mail: OutgoingMail, alias: String?) async throws
+}
+
+extension MailProviderClient {
+    public func submit(_ mail: OutgoingMail, alias: String?) async throws {
+        guard alias == nil else { throw ProviderError.invalidAddress }
+        try await submit(mail)
+    }
 }

@@ -5,6 +5,7 @@ import MailCore
 final class ConnectedMailbox {
     let identity: MailIdentity
     let store: ConnectedStore
+    var alias: String?
     var pendingMail: AccountMail?
     var refreshing = false
     var nextCheck = Date.distantPast
@@ -49,6 +50,24 @@ final class ConnectedMailbox {
 
 extension Workspace {
     var sender: String { connection?.identity.address ?? space.address }
+    var defaultSender: String { connection?.alias ?? sender }
+    var senderChoices: [String] { [connection?.alias, sender].compactMap(\.self) }
+    var canSendDraft: Bool {
+        sendingAllowed && senderChoices.contains(editor?.draft.from ?? defaultSender)
+    }
+
+    func newDraft(replyingTo thread: MailThread? = nil, all: Bool = false) -> Draft {
+        var draft = Draft(space: space, replyingTo: thread, all: all)
+        draft.from = connection?.alias
+        if let alias = connection?.alias, let message = thread?.latest {
+            if draft.recipient.lowercased() == alias { draft.recipient = "" }
+            if all {
+                draft.copies = message.copies.filter { $0.lowercased() != alias }.joined(separator: ", ")
+            }
+        }
+        return draft
+    }
+
     var sendingAllowed: Bool { connection?.sendingEnabled ?? true }
     var simulationSuffix: String { connection == nil ? " · Simulation" : "" }
 
@@ -63,7 +82,7 @@ extension Workspace {
                 connection.nextCheck = Date.now.addingTimeInterval(180)
             }
             do {
-                let updated = try await connection.store.refresh(keeping: pinned)
+                let updated = try await connection.store.refresh(keeping: pinned, alias: connection.alias)
                 guard let self, !connection.disconnected, !Task.isCancelled else { return }
                 connection.lastChecked = .now
                 connection.problem = nil
@@ -114,7 +133,7 @@ extension Workspace {
             }
             var failure: String?
             do {
-                try await connection.store.submit(item, replyingTo: thread)
+                try await connection.store.submit(item, replyingTo: thread, alias: connection.alias)
             } catch {
                 failure = AccountCenter.describe(error, sending: true)
             }

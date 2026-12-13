@@ -214,7 +214,7 @@ struct CollectionReader: View {
                     switch item {
                     case .draft(let editor):
                         Button("Resume writing") { workspace.run(.resume(editor.id)) }.buttonStyle(.borderedProminent)
-                        DraftPreview(sender: workspace.sender, draft: MessagePreview(editor.draft))
+                        DraftPreview(sender: workspace.defaultSender, draft: MessagePreview(editor.draft))
                     case .delivery(let delivery):
                         status(item)
                         deliveryActions(delivery)
@@ -349,7 +349,7 @@ private struct DraftPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("From  \(sender)")
+            Text("From  \(draft.from ?? sender)")
             Text("To  \(draft.recipient)")
             if !draft.copies.isEmpty { Text("Cc  \(draft.copies)") }
             if !draft.blindCopies.isEmpty { Text("Bcc  \(draft.blindCopies)") }

@@ -10,6 +10,19 @@ public struct MailIdentity: Codable, Sendable, Equatable {
     }
 
     public var space: MailSpace { provider.space }
+
+    public func normalizedAlias(_ input: String) throws -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.isEmpty || value == address.lowercased() { return nil }
+        guard provider == .iCloud, WireAddress.valid(value) else { throw ProviderError.invalidAddress }
+        return value
+    }
+
+    public func permits(_ sender: String, alias: String?) -> Bool {
+        guard WireAddress.valid(sender) else { return false }
+        return sender.lowercased() == address.lowercased()
+            || (provider == .iCloud && sender.lowercased() == alias?.lowercased())
+    }
 }
 
 public actor ConnectedStore {
@@ -40,7 +53,7 @@ public actor ConnectedStore {
         return snapshot.threads
     }
 
-    public func refresh(keeping references: Set<Int>) async throws -> AccountMail? {
+    public func refresh(keeping references: Set<Int>, alias: String? = nil) async throws -> AccountMail? {
         let messages = try await client.inbox(limit: 50)
         try Task.checkCancellation()
         guard messages != lastPage else { return nil }
@@ -48,7 +61,7 @@ public actor ConnectedStore {
         guard messages.isEmpty || !fresh.isEmpty else { throw ProviderError.malformed }
         let previous = try cached()
         let database = try MailDatabase(url: databaseURL)
-        let placements = try reconcile(fresh, previous: previous, in: database)
+        let placements = try reconcile(fresh, previous: previous, alias: alias, in: database)
         let pending = try database.pending(in: identity.space)
         var keep = references.union(placements.filter { $0.destination != .inbox }.map(\.thread))
         keep.formUnion(try database.reminders(in: identity.space).map(\.thread))
@@ -64,7 +77,8 @@ public actor ConnectedStore {
         return AccountMail(space: identity.space, threads: threads, samplesAllowed: false)
     }
 
-    private func reconcile(_ fresh: [MailThread], previous: [MailThread], in database: MailDatabase) throws
+    private func reconcile(_ fresh: [MailThread], previous: [MailThread], alias: String?, in database: MailDatabase)
+        throws
         -> [Placement]
     {
         let prior = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -74,25 +88,30 @@ public actor ConnectedStore {
                 let known = Set(earlier.messages.compactMap(\.remoteID))
                 return thread.messages.contains { message in
                     guard let remote = message.remoteID else { return false }
-                    return !known.contains(remote) && message.address.lowercased() != identity.address.lowercased()
+                    return !known.contains(remote) && !identity.permits(message.address, alias: alias)
                 } ? thread.id : nil
             })
         return try database.reopenSettled(arrivals, in: identity.space)
     }
 
-    public func submit(_ item: Delivery, replyingTo thread: MailThread?) async throws {
+    public func submit(_ item: Delivery, replyingTo thread: MailThread?, alias: String? = nil) async throws {
         let database = try MailDatabase(url: databaseURL)
         let draft = try database.claim(item, in: identity.space)
         let mail: OutgoingMail
         do {
             guard draft.threadID == thread?.id else { throw ProviderError.malformed }
-            mail = try WireMail.outgoing(draft, from: identity.address, replyingTo: thread, provider: identity.provider)
+            let sender = draft.from ?? identity.address
+            guard identity.permits(sender, alias: alias) else { throw ProviderError.invalidAddress }
+            mail = try WireMail.outgoing(draft, from: sender, replyingTo: thread, provider: identity.provider)
         } catch {
             try database.finishSubmission(item, in: identity.space, accepted: false)
             throw ProviderError.invalidAddress
         }
         do {
-            try await client.submit(mail)
+            try await client.submit(mail, alias: alias)
+        } catch let issue as GmailError {
+            try database.finishSubmission(item, in: identity.space, accepted: false)
+            throw issue
         } catch let error as ProviderError
             where [.authentication, .refused, .invalidAddress, .configuration, .offline].contains(error)
         {

@@ -14,7 +14,7 @@ typedef enum {
 
 MailSMTPResult MailClassifySubmission(long response, bool complete, bool loginDenied, size_t bytesRead);
 
-MailSMTPResult MailSubmitICloud(const char *sender, const char *password,
+MailSMTPResult MailSubmitICloud(const char *username, const char *password, const char *sender,
     const char *recipients, const void *message, size_t size);
 
 #endif

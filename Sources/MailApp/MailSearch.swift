@@ -10,7 +10,8 @@ struct MailSearch: View {
     }
 
     private var recipients: [String] {
-        [workspace.sender] + workspace.session.mail.aliases.filter { $0 != workspace.sender }
+        let senders = workspace.senderChoices
+        return senders + workspace.session.mail.aliases.filter { !senders.contains($0) }
     }
 
     var body: some View {

@@ -31,8 +31,9 @@ extension Workspace {
     }
 
     func queue(due: Date, settle: Bool, immediate: Bool = false, message: String) {
-        guard sendingAllowed, connection?.disconnected != true, let editor, editor.ready else { return }
-        let draft = editor.draft
+        guard canSendDraft, connection?.disconnected != true, let editor, editor.ready else { return }
+        var draft = editor.draft
+        if connection?.identity.provider == .iCloud { draft.from = draft.from ?? defaultSender }
         do {
             guard let database else { throw MailStoreError.database }
             let item = try database.enqueue(draft, due: due, settle: settle, immediate: immediate)

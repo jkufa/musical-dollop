@@ -43,8 +43,12 @@ public actor ICloudClient: MailProviderClient {
     }
 
     public func submit(_ mail: OutgoingMail) async throws {
+        try await submit(mail, alias: nil)
+    }
+
+    public func submit(_ mail: OutgoingMail, alias: String?) async throws {
         try validateAccount()
-        try Self.validate(mail, address: address)
+        try Self.validate(mail, address: address, alias: alias)
         try Task.checkCancellation()
         let cancelled = Mutex(false)
         try await withTaskCancellationHandler {
@@ -56,7 +60,7 @@ public actor ICloudClient: MailProviderClient {
                     }
                     let recipients = mail.recipients.joined(separator: "\n")
                     let result = mail.raw.withUnsafeBytes { bytes in
-                        MailSubmitICloud(address, password, recipients, bytes.baseAddress, bytes.count)
+                        MailSubmitICloud(address, password, mail.from, recipients, bytes.baseAddress, bytes.count)
                     }
                     completion.resume(with: Result { try Self.checkSubmission(result) })
                 }
@@ -82,14 +86,16 @@ public actor ICloudClient: MailProviderClient {
         return parts.count == 2 && parts.allSatisfy { !$0.isEmpty }
     }
 
-    static func validate(_ mail: OutgoingMail, address: String) throws {
-        guard mail.from.lowercased() == address.lowercased(), !mail.recipients.isEmpty,
+    static func validate(_ mail: OutgoingMail, address: String, alias: String? = nil) throws {
+        let identity = MailIdentity(provider: .iCloud, address: address)
+        guard identity.permits(mail.from, alias: alias), !mail.recipients.isEmpty,
             mail.recipients.allSatisfy(isMailbox)
         else { throw ProviderError.invalidAddress }
         guard !mail.raw.isEmpty, mail.raw.count <= 12_000_000,
             let end = mail.raw.range(of: Data("\r\n\r\n".utf8)),
             let headers = String(data: mail.raw[..<end.lowerBound], encoding: .utf8),
-            !headers.split(whereSeparator: \.isNewline).contains(where: { $0.lowercased().hasPrefix("bcc:") })
+            let fields = try? WireHeaders(headers.replacingOccurrences(of: "\r\n", with: "\n") + "\n\n"),
+            fields["from"].lowercased() == mail.from.lowercased(), fields.values["bcc"] == nil
         else { throw ProviderError.malformed }
     }
 

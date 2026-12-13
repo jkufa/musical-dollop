@@ -32,6 +32,7 @@ struct AccountsView: View {
     @State private var address = ""
     @State private var password = ""
     @State private var choosingClient = false
+    @State private var editingAlias = false
     @State private var task: Task<Void, Never>?
     @State private var removal: Workspace?
     @State private var forgotten: MailProvider?
@@ -52,7 +53,8 @@ struct AccountsView: View {
                             Button("Remove unavailable login from Keychain…") { forgotten = provider }
                                 .disabled(task != nil)
                         } else if provider == .gmail {
-                            Button("Choose Google Desktop client JSON…") { choosingClient = true }.disabled(task != nil)
+                            Button("Choose Google Desktop client JSON…") { choosingClient = true }
+                                .disabled(task != nil || editingAlias)
                         } else {
                             appleLogin
                         }
@@ -81,10 +83,10 @@ struct AccountsView: View {
                 }
                 Spacer()
                 Button("Done") { accounts.presented = false }.keyboardShortcut(.cancelAction)
-            }.disabled(task != nil)
+            }.disabled(task != nil || editingAlias)
         }
         .padding(24).frame(width: 530).fixedSize(horizontal: false, vertical: true)
-        .interactiveDismissDisabled(task != nil)
+        .interactiveDismissDisabled(task != nil || editingAlias)
         .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }
             perform(.gmail) {
@@ -148,12 +150,17 @@ struct AccountsView: View {
                 }
                 Button("Disconnect…") { removal = workspace }
                     .disabled(queued > 0 || mailbox.sending != nil)
+            }.disabled(editingAlias)
+            if mailbox.identity.provider == .iCloud {
+                AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
+                    .disabled(queued > 0 || mailbox.sending != nil)
             }
             Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
-                .disabled(mailbox.sending != nil)
+                .disabled(mailbox.sending != nil || editingAlias)
             if queued > 0 {
                 Text(
-                    "\(queued) queued. Enabling sending resumes delivery. Undo sends before disconnecting."
+                    "\(queued) queued. Undo queued sends to change aliases or disconnect."
+                        + " Enabling sending resumes delivery."
                 ).font(.caption)
             }
         }.disabled(task != nil)
@@ -169,6 +176,50 @@ struct AccountsView: View {
                 task = nil
             }
             do { try await operation() } catch { accounts.problem = AccountCenter.describe(error) }
+        }
+    }
+}
+
+private struct AliasField: View {
+    let accounts: AccountCenter
+    let workspace: Workspace
+    let mailbox: ConnectedMailbox
+    @State private var input = ""
+    @Binding var editing: Bool
+    @State private var invalid = false
+
+    var body: some View {
+        if editing {
+            HStack {
+                TextField("iCloud alias or custom domain address", text: $input)
+                    .accessibilityLabel("Default From address")
+                    .onSubmit(save)
+                Button("Save", action: save)
+                Button("Cancel") { editing = false }
+            }
+            Text(invalid ? "Enter a single email address." : "Use an address set up in iCloud Mail. Clear to reset.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            HStack {
+                Text("From").foregroundStyle(.secondary)
+                Text(verbatim: workspace.defaultSender).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button(mailbox.alias == nil ? "Add alias…" : "Change…") {
+                    mailbox.sendingEnabled = false
+                    input = mailbox.alias ?? ""
+                    invalid = false
+                    editing = true
+                }
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            try accounts.setAlias(input, for: workspace)
+            editing = false
+        } catch {
+            invalid = true
         }
     }
 }

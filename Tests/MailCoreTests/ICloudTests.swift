@@ -167,7 +167,7 @@ struct ICloudTests {
 
     @Test func smtpAcceptsOnlyTheIntendedEnvelopeAndKeepsBlindRecipientsPrivate() throws {
         func validate(sender: String, recipient: String, headers: String = "Subject: hello") throws {
-            let raw = Data((headers + "\r\n\r\nHello\r\n").utf8)
+            let raw = Data(("From: " + sender + "\r\n" + headers + "\r\n\r\nHello\r\n").utf8)
             let mail = OutgoingMail(from: sender, recipients: [recipient], raw: raw)
             try ICloudClient.validate(mail, address: address)
         }
@@ -179,6 +179,21 @@ struct ICloudTests {
         }
         #expect(throws: ProviderError.malformed) {
             try validate(sender: address, recipient: recipient, headers: "Subject: hello\r\nBcc: hidden@example.com")
+        }
+    }
+
+    @Test func customSenderMustMatchBothConfigurationAndFromHeader() throws {
+        let login = "reader@icloud.com"
+        let alias = "reader@example.org"
+        var draft = Draft(space: .personal)
+        draft.body = "Hello"
+        draft.recipient = "other@example.net"
+        let mail = try WireMail.outgoing(draft, from: alias, replyingTo: nil, provider: .iCloud)
+        try ICloudClient.validate(mail, address: login, alias: alias)
+        #expect(throws: ProviderError.invalidAddress) { try ICloudClient.validate(mail, address: login) }
+        let mismatched = OutgoingMail(from: login, recipients: mail.recipients, raw: mail.raw)
+        #expect(throws: ProviderError.malformed) {
+            try ICloudClient.validate(mismatched, address: login, alias: alias)
         }
     }
 

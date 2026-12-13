@@ -77,20 +77,80 @@ struct GmailTests {
         }
     }
 
-    @Test func partialConsentDoesNotPersistCredentials() async throws {
+    @Test func incompleteAuthorizationsStopBeforeProfileLookup() async throws {
         let fixture = Fixture()
         let grant = try GmailAuthorization(configuration: fixture.config)
-        let mock = Transport { _ in
-            let data = try JSONSerialization.data(withJSONObject: [
-                "access_token": fixture.access, "expires_in": 3600, "refresh_token": fixture.refresh,
-                "scope": "https://www.googleapis.com/auth/gmail.readonly",
-            ])
-            return (data, 200)
+        let cases: [([String], GmailError)] = [
+            (["gmail.readonly"], .missingSend), (["gmail.send"], .missingRead),
+            ([], .missingPermissions), (["gmail.readonly", "gmail.send"], .missingRefresh),
+        ]
+        for (scopes, expected) in cases {
+            let mock = Transport { _ in
+                var response: [String: Any] = [
+                    "access_token": fixture.access, "expires_in": 3600,
+                    "scope": scopes.map { "https://www.googleapis.com/auth/" + $0 }.joined(separator: " "),
+                ]
+                if expected != .missingRefresh { response["refresh_token"] = fixture.refresh }
+                return (try JSONSerialization.data(withJSONObject: response), 200)
+            }
+            await #expect(throws: expected) {
+                try await grant.exchange(code: UUID().uuidString, port: 31889, transport: mock)
+            }
+            #expect(await mock.paths == ["/token"])
         }
-        await #expect(throws: ProviderError.authentication) {
+    }
+
+    @Test(arguments: ["errors", "details"])
+    func recognizesGoogleCloudAndWorkspaceFailuresWithoutEchoingPayloads(field: String) async throws {
+        let fixture = Fixture()
+        let grant = try GmailAuthorization(configuration: fixture.config)
+        let cases: [(String, GmailError)] = [
+            ("SERVICE_DISABLED", .apiDisabled), ("accessNotConfigured", .apiDisabled),
+            ("domainPolicy", .workspacePolicy), ("userRateLimitExceeded", .quota),
+            ("ACCESS_TOKEN_SCOPE_INSUFFICIENT", .missingPermissions),
+            ("unknown", .profile),
+        ]
+        for (reason, expected) in cases {
+            let mock = Transport { request in
+                if request.url?.host == "oauth2.googleapis.com" { return (try fixture.token, 200) }
+                let body = ["error": [field: [["reason": reason, "message": fixture.address]]]]
+                return (try JSONEncoder().encode(body), 403)
+            }
+            await #expect(throws: expected) {
+                try await grant.exchange(code: UUID().uuidString, port: 31889, transport: mock)
+            }
+            #expect(!expected.message.contains(fixture.address))
+        }
+    }
+
+    @Test func invalidGrantIdentifiesInitialExchangeOrRenewal() async throws {
+        let fixture = Fixture()
+        let grant = try GmailAuthorization(configuration: fixture.config)
+        let mock = Transport { _ in (Data(#"{"error":"invalid_grant"}"#.utf8), 400) }
+        await #expect(throws: GmailError.exchange) {
             try await grant.exchange(code: UUID().uuidString, port: 31889, transport: mock)
         }
-        #expect(await mock.paths == ["/token"])
+        let client = GmailClient(credentials: fixture.credentials, transport: mock)
+        await #expect(throws: GmailError.refresh) { try await client.inbox(limit: 1) }
+        #expect(await mock.paths == ["/token", "/token"])
+    }
+
+    @Test func unauthorizedReadsRefreshOnceAndRejectedSendsNeverRepeat() async throws {
+        let fixture = Fixture()
+        let mail = OutgoingMail(from: fixture.address, recipients: [fixture.address], raw: Data([255, 252]))
+        let cases: [(Int, GmailError)] = [(401, .unauthorized), (403, .inbox), (429, .quota)]
+        for (status, readFailure) in cases {
+            let sendFailure: GmailError = status == 403 ? .send : readFailure
+            let mock = Transport { request in
+                if request.url?.host == "oauth2.googleapis.com" { return (try fixture.token, 200) }
+                return (Data(), status)
+            }
+            let client = GmailClient(credentials: fixture.credentials, transport: mock)
+            await #expect(throws: readFailure) { try await client.inbox(limit: 1) }
+            #expect(await mock.paths.count == (status == 401 ? 4 : 2))
+            await #expect(throws: sendFailure) { try await client.submit(mail) }
+            #expect(await mock.paths.count { $0.hasSuffix("/messages/send") } == 1)
+        }
     }
 
     @Test func readsInboxWithoutModifyingLabelsAndCachesOnlyUnchangedThreads() async throws {
