@@ -1,9 +1,33 @@
 import Foundation
 
-public struct Placement: Codable, Sendable {
+public struct Placement: Codable, Equatable, Sendable {
     public let thread: Int
     public let destination: Mailbox
     let owner: UUID?
+    var finished: Set<Int>?
+    var legacyCategory: String?
+    var snapshot: FilingSnapshot?
+
+    var category: String? {
+        switch destination {
+        case .projects: "Projects"
+        case .receipts: "Shopping"
+        default: legacyCategory
+        }
+    }
+
+    func moved(
+        to folder: Mailbox, owner: UUID? = nil, finished: Set<Int>? = nil, conversation: MailThread? = nil
+    ) -> Placement {
+        var updated = Placement(thread: thread, destination: folder, owner: owner)
+        updated.finished = finished.map { (self.finished ?? []).union($0) } ?? self.finished
+        updated.legacyCategory = category
+        if folder != .inbox, let conversation {
+            updated.finished = (updated.finished ?? []).union(conversation.messages.map(\.id))
+            updated.snapshot = FilingSnapshot(conversation)
+        }
+        return updated
+    }
 }
 
 public struct SenderRule: Codable, Identifiable, Equatable, Sendable {
@@ -22,20 +46,33 @@ public struct SenderRule: Codable, Identifiable, Equatable, Sendable {
 
 extension MailDatabase {
     public func placements(in space: MailSpace) throws -> [Placement] {
-        try records(Placement.self, in: space, category: "location")
+        try recordKeys(in: space, category: "location").compactMap { key in
+            guard let id = Int(key), key == String(id) else { return nil }
+            do { return try placement(id, in: space) } catch is DecodingError { return nil } catch MailStoreError
+                .malformed
+            { return nil }
+        }
     }
 
-    public func file(_ thread: Int, in space: MailSpace, destination: Mailbox, owner: UUID? = nil) throws {
-        guard space.destinations.contains(destination) else { throw MailStoreError.invalidChange }
-        let placement = Placement(thread: thread, destination: destination, owner: owner)
-        try put(placement, in: space, category: "location", key: String(thread))
+    func placement(_ thread: Int, in space: MailSpace) throws -> Placement? {
+        let record = try records(Placement.self, in: space, category: "location", key: String(thread)).first
+        if let record, record.thread != thread || !space.destinations.contains(record.destination) {
+            throw MailStoreError.malformed
+        }
+        return record
     }
 
-    func restoreLocation(_ item: Delivery, in space: MailSpace) throws {
-        guard let thread = item.settledThread,
-            try placements(in: space).first(where: { $0.thread == thread })?.owner == item.id
-        else { return }
-        try file(thread, in: space, destination: .inbox)
+    func save(_ placement: Placement, in space: MailSpace) throws {
+        try put(placement, in: space, category: "location", key: String(placement.thread))
+    }
+
+    public func file(
+        _ thread: Int, in space: MailSpace, destination: Mailbox, owner: UUID? = nil, conversation: MailThread? = nil
+    ) throws {
+        guard space.destinations.contains(destination), conversation == nil || conversation?.id == thread
+        else { throw MailStoreError.invalidChange }
+        let previous = try placement(thread, in: space) ?? Placement(thread: thread, destination: .inbox, owner: nil)
+        try save(previous.moved(to: destination, owner: owner, conversation: conversation), in: space)
     }
 
     public func rules(in space: MailSpace) throws -> [SenderRule] {

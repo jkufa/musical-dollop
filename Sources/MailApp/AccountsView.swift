@@ -33,9 +33,12 @@ struct AccountsView: View {
     @State private var password = ""
     @State private var choosingClient = false
     @State private var editingAlias = false
+    @State private var editingJev: MailProvider?
     @State private var task: Task<Void, Never>?
     @State private var removal: Workspace?
     @State private var forgotten: MailProvider?
+
+    private var editing: Bool { editingAlias || editingJev != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -54,7 +57,7 @@ struct AccountsView: View {
                                 .disabled(task != nil)
                         } else if provider == .gmail {
                             Button("Choose Google Desktop client JSON…") { choosingClient = true }
-                                .disabled(task != nil || editingAlias)
+                                .disabled(task != nil || editing)
                         } else {
                             appleLogin
                         }
@@ -83,10 +86,10 @@ struct AccountsView: View {
                 }
                 Spacer()
                 Button("Done") { accounts.presented = false }.keyboardShortcut(.cancelAction)
-            }.disabled(task != nil || editingAlias)
+            }.disabled(task != nil || editing)
         }
         .padding(24).frame(width: 530).fixedSize(horizontal: false, vertical: true)
-        .interactiveDismissDisabled(task != nil || editingAlias)
+        .interactiveDismissDisabled(task != nil || editing)
         .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }
             perform(.gmail) {
@@ -103,7 +106,7 @@ struct AccountsView: View {
             }
             Button("Cancel", role: .cancel) { forgotten = nil }
         } message: {
-            Text("This removes the Keychain login. Local drafts, queued messages and cached mail remain.")
+            Text("This removes the login and any Jev key from Keychain. Drafts, queued mail and cached mail remain.")
         }
         .alert("Disconnect account?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }))
         {
@@ -114,7 +117,11 @@ struct AccountsView: View {
             }
             Button("Cancel", role: .cancel) { removal = nil }
         } message: {
-            Text("This removes the Keychain login. Cached mail and drafts stay on this Mac.")
+            Text(
+                removal?.jevSettings?.mayHoldKey == true
+                    ? "This turns off suggestions and removes the login and Jev key from Keychain."
+                        + " Cached mail and drafts stay on this Mac."
+                    : "This removes the Keychain login. Cached mail and drafts stay on this Mac.")
         }
     }
 
@@ -150,18 +157,29 @@ struct AccountsView: View {
                 }
                 Button("Disconnect…") { removal = workspace }
                     .disabled(queued > 0 || mailbox.sending != nil)
-            }.disabled(editingAlias)
+            }.disabled(editing)
             if mailbox.identity.provider == .iCloud {
                 AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
-                    .disabled(queued > 0 || mailbox.sending != nil)
+                    .disabled(queued > 0 || mailbox.sending != nil || editingJev != nil)
             }
             Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
-                .disabled(mailbox.sending != nil || editingAlias)
+                .disabled(mailbox.sending != nil || editing)
             if queued > 0 {
                 Text(
                     "\(queued) queued. Undo queued sends to change aliases or disconnect."
                         + " Enabling sending resumes delivery."
                 ).font(.caption)
+            }
+            if let settings = workspace.jevSettings {
+                let provider = mailbox.identity.provider
+                Divider()
+                JevConsent(
+                    settings: settings, problem: workspace.jevProblem,
+                    editing: Binding(
+                        get: { editingJev == provider },
+                        set: { editingJev = $0 ? provider : nil })
+                )
+                .disabled(editingAlias || (editingJev != nil && editingJev != provider))
             }
         }.disabled(task != nil)
     }
@@ -220,6 +238,107 @@ private struct AliasField: View {
             editing = false
         } catch {
             invalid = true
+        }
+    }
+}
+
+private struct JevConsent: View {
+    let settings: JevSettings
+    let problem: String?
+    @Binding var editing: Bool
+    @State private var key = ""
+    @State private var failure: String?
+    @State private var saving = false
+
+    private var enabled: Bool { settings.enabledSince != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Delight suggestions").foregroundStyle(.secondary)
+                Text(enabled ? "On" : "Off")
+                Spacer()
+                if saving { ProgressView().controlSize(.small) }
+                if !editing { controls }
+            }
+            if editing { form }
+            if let failure {
+                Text(failure).font(.caption).foregroundStyle(.red)
+            } else if !enabled && settings.mayHoldKey && !saving {
+                Text("Suggestions are off. The Jev key may still be in Keychain.").font(.caption).foregroundStyle(.red)
+            } else if enabled, let problem {
+                Text(problem).font(.caption).foregroundStyle(.red)
+            }
+        }.disabled(saving)
+    }
+
+    @ViewBuilder private var controls: some View {
+        if !enabled && settings.mayHoldKey {
+            Button("Remove Key") { turnOff() }
+        }
+        Button(enabled ? "Replace Key…" : "Set Up…") {
+            failure = nil
+            editing = true
+        }
+        if enabled {
+            Button("Turn Off") { turnOff() }
+        }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(
+                "Until you turn this off, even after a restart, Delight sends Jev (typesafe.ai)"
+                    + " the subject and text of new incoming email for this account,"
+                    + " including any quoted replies, along with your category names. It sends an older email"
+                    + " only when you choose Ask Delight. Attachments are never sent."
+                    + " You approve each category and Focus change separately."
+            )
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                SecureField("Jev API key", text: $key).onSubmit(save)
+                Button(enabled ? "Replace" : "Turn On", action: save).disabled(key.isEmpty)
+                Button("Cancel") {
+                    key = ""
+                    failure = nil
+                    editing = false
+                }
+            }
+            Text("The key stays in Keychain on this Mac.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func save() {
+        guard !key.isEmpty else { return }
+        let entered = key
+        key = ""
+        perform("Couldn’t save the key in Keychain. Enter it again to retry.") {
+            try await settings.enable(key: entered)
+            editing = false
+        }
+    }
+
+    private func turnOff() {
+        perform("Suggestions are off. Couldn’t remove the Jev key from Keychain. Try again.") {
+            try await settings.disable()
+        }
+    }
+
+    private func perform(_ message: String, operation: @escaping () async throws -> Void) {
+        guard !saving else { return }
+        failure = nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await operation()
+            } catch is CancellationError {
+                editing = false
+            } catch JevSettingsError.invalidKey {
+                failure = "That key contains spaces or characters Jev doesn’t accept."
+            } catch {
+                failure = message
+            }
         }
     }
 }

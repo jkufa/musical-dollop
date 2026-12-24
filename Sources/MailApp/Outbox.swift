@@ -4,18 +4,17 @@ import MailCore
 extension Workspace {
     func reloadMail(_ session: SpaceSession) throws {
         guard let database else { throw MailStoreError.database }
-        let space = session.mail.space
-        session.mail.apply(try database.placements(in: space), rules: try database.rules(in: space))
+        try session.mail.restoreFiling(from: database, for: connection?.identity)
     }
 
     func persistFiling(_ updated: AccountMail, thread: Int) {
         do {
             guard let database else { throw MailStoreError.database }
-            try database.file(thread, in: space, destination: updated.location(thread))
+            try updated.saveLocation(thread: thread, to: database, replacing: session.mail)
             session.mail = updated
         } catch {
             clearNotice()
-            session.notice = MailNotice("Couldn’t change folders. Try again.", isError: true)
+            session.notice = MailNotice("Couldn’t save this change. Try again.", isError: true)
         }
     }
 
@@ -36,12 +35,14 @@ extension Workspace {
         if connection?.identity.provider == .iCloud { draft.from = draft.from ?? defaultSender }
         do {
             guard let database else { throw MailStoreError.database }
-            let item = try database.enqueue(draft, due: due, settle: settle, immediate: immediate)
+            let item = try database.enqueue(
+                draft, due: due, settle: settle, immediate: immediate,
+                conversation: draft.threadID.flatMap { session.mail.thread($0) })
             session.outbox.append(item)
             session.outbox.sort { $0.due < $1.due }
             finishDraft(MailNotice(message, undoFiling: settle, delivery: item.id))
             if settle {
-                session.mail.file(in: .settled)
+                session.mail.file(in: .settled, owner: item.id)
                 if inbox.selected == nil { session.zen = false }
             }
         } catch {

@@ -88,13 +88,20 @@ struct SyncTests {
         }
     }
 
-    @Test func readerKeepsTextWithoutInteractiveControls() {
+    @Test func readerKeepsTextAndLinksWithoutFormControls() throws {
         let sample = """
             <form><input autofocus><p contenteditable>Hi</p><button>Send</button></form>
             <a href="https://example.com">Link</a><iframe src="https://example.com"></iframe>
             """
-        let result = MessageContent.readingHTML(sample)
-        #expect(result == "<p>Hi</p>Send\nLink")
-        #expect(MessageContent.readingHTML(SampleMail.newsletter) == SampleMail.newsletter)
+        let result = try #require(ReaderHTML.prepare(sample))
+        #expect(result.text.contains("Hi"))
+        #expect(result.text.contains("Link"))
+        #expect(result.markup.contains("href=\"https://example.com\""))
+        for unsafe in ["<form", "<input", "<button", "<iframe", "contenteditable", "autofocus"] {
+            #expect(!result.markup.contains(unsafe))
+        }
+        let newsletter = try #require(ReaderHTML.prepare(SampleMail.newsletter))
+        #expect(newsletter.markup.contains("<table"))
+        #expect(newsletter.text.contains("The first batch"))
     }
 }

@@ -48,6 +48,7 @@ nonisolated struct PreparedSpace {
     var mail: AccountMail
     var outbox: [Delivery] = []
     var reminders: [Reminder] = []
+    var categoryStyles: [MailCategoryStyle] = []
 
     mutating func restore(in database: MailDatabase) throws {
         let space = mail.space
@@ -57,6 +58,12 @@ nonisolated struct PreparedSpace {
         let placements = try database.placements(in: space)
         let rules = try database.rules(in: space)
         if !placements.isEmpty || !rules.isEmpty { mail.apply(placements, rules: rules) }
+    }
+
+    mutating func restoreFocus(in database: MailDatabase) throws {
+        let result = Result { try mail.restoreFocus(from: database) }
+        categoryStyles = try database.categoryStyles(in: mail.space)
+        try result.get()
     }
 }
 
@@ -82,6 +89,13 @@ nonisolated struct PreparedWorkspace {
             ]
             if try drafts.reconcile(in: database, queued: queued) {
                 warning = "Two versions of a draft were recovered. Both are in Drafts."
+            }
+            do {
+                let workResult = Result { try self.work.restoreFocus(in: database) }
+                try self.personal.restoreFocus(in: database)
+                try workResult.get()
+            } catch {
+                warning = warning ?? "Couldn’t load saved Focus and category choices."
             }
         } catch {
             warning = "Couldn’t load local filing and delivery settings."

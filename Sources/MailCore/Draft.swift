@@ -2,11 +2,13 @@ import Foundation
 
 public struct Draft: Codable, Equatable, Sendable, Identifiable {
     struct ReplyContext: Codable, Equatable, Sendable {
+        let messageID: Int?
         let internetMessageID: String?
         let referenceIDs: [String]
         let providerThreadID: String?
 
         init(_ message: MailMessage) {
+            messageID = message.id
             internetMessageID = message.internetMessageID
             providerThreadID = message.providerThreadID
             let prior = message.referenceIDs ?? []
@@ -34,13 +36,29 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
     }
 
     public init(space: MailSpace, replyingTo thread: MailThread? = nil, all: Bool = false) {
+        self.init(space: space, thread: thread, parent: thread?.latest, all: all)
+    }
+
+    public init?(space: MailSpace, replyingTo thread: MailThread, messageID: Int, all: Bool = false) {
+        guard let parent = thread.messages.first(where: { $0.id == messageID }) else { return nil }
+        self.init(space: space, thread: thread, parent: parent, all: all)
+    }
+
+    private init(space: MailSpace, thread: MailThread?, parent: MailMessage?, all: Bool) {
         id = UUID()
         self.space = space
         threadID = thread?.id
-        replyContext = thread.map { ReplyContext($0.latest) }
-        recipient = thread?.latest.replyAddress ?? thread?.latest.address ?? ""
-        copies = all ? thread?.latest.copies.joined(separator: ", ") ?? "" : ""
+        replyContext = parent.map(ReplyContext.init)
+        recipient = parent?.replyAddress ?? parent?.address ?? ""
+        copies = all ? parent?.copies.joined(separator: ", ") ?? "" : ""
         subject = thread.map { $0.subject.lowercased().hasPrefix("re:") ? $0.subject : "Re: " + $0.subject } ?? ""
+    }
+
+    public func replies(to message: MailMessage, in thread: MailThread) -> Bool {
+        guard threadID == thread.id else { return false }
+        if let id = replyContext?.messageID { return id == message.id }
+        if let id = replyContext?.internetMessageID { return id == message.internetMessageID }
+        return false
     }
 
     public func duplicate() -> Draft {

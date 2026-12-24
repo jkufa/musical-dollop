@@ -74,14 +74,29 @@ Delight won’t retry an uncertain send. Delight makes no separate upload to iCl
 
 - Gmail loads up to 50 recent inbox conversations with up to six messages each. iCloud loads
   up to 50 recent inbox messages. Search covers cached mail. Large messages may show only
-  headers. Use webmail for older history, incoming attachments, links and original HTML.
-  Outgoing attachments can total up to 5 MB.
-- Settle, folder moves, sender rules, snoozes, reminders and drafts are local. Blocking or
+  headers. Use webmail for older history, separate incoming attachments and the original message.
+  All Mail includes locally retained conversations. A category or a manual Focus correction keeps
+  a cached conversation available when it leaves the recent page. Outgoing attachments can total up to 5 MB.
+- **Load Remote Images** fetches supported HTTPS images for one message directly from their
+  hosts. Those hosts can learn your IP address and when you read the message. Embedded images
+  work offline. If an older cached message has lost formatting or images, refresh with ⌥⌘R.
+  Only messages fetched again can recover content discarded by earlier versions.
+- Focus corrections, Settle, sender rules, snoozes, reminders and drafts are local. Blocking or
   unsubscribing hides a sender in Delight without contacting the list or changing provider rules.
+- **Delight suggestions** are off by default for each account. Enabling them allows automatic requests for
+  eligible new incoming messages, including during background refresh and after a restart.
+  **Ask Delight** sends one eligible message you choose. Delight sends the subject, readable body
+  and applicable category names directly to TypeSafe’s Jev. Body text may include personal information,
+  signatures and quoted replies. Delight leaves attachments, raw headers, other messages and
+  separate address fields out of the request. Review your provider’s data handling and billing
+  terms before enabling this on a real account. Your approval controls filing after the request.
+- The Jev API key goes into a separate Keychain entry for that account. **Turn Off** cancels work
+  and removes the local key. If removal fails, requests stay off and **Remove Key** retries deletion.
+  Turning off suggestions can’t recall data already sent or revoke a key at TypeSafe.
 - Keychain stores the Google client credentials and refresh token or the iCloud app-specific
   password. Delight stores cached messages, drafts, attachments and delivery records **without
   app-level encryption** in separate account folders under
   `~/Library/Application Support/Delight Mail/Accounts/`.
 - To disconnect, undo any queued sends in Outbox and wait for active sends to finish. Choose
-  **Disconnect…** in Accounts. This removes the Keychain login and leaves local mail and drafts
+  **Disconnect…** in Accounts. This turns off suggestions, removes the saved keys and leaves local mail and drafts
   on disk. Revoke access separately in your Google or Apple account if you’re finished testing.

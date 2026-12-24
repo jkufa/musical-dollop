@@ -237,6 +237,39 @@ struct ConnectionTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func unseenMailSurvivesSettleDuringADeferredRefresh(send: Bool) async throws {
+        try await withWorkspace { _, workspace, mailbox in
+            let old = try #require(workspace.inbox.selected)
+            if send {
+                mailbox.sendingEnabled = true
+                workspace.run(.reply)
+                workspace.editor?.draft.body = "Thanks"
+            } else {
+                workspace.showPalette()
+                workspace.query = "Settle"
+            }
+            await client.advance()
+            workspace.refreshMail()
+            await mailbox.refreshTask?.value
+            #expect(workspace.inbox.selected == old)
+            try #require(mailbox.pendingMail != nil)
+            if send {
+                workspace.send()
+                #expect(workspace.session.outbox.count == 1)
+            } else {
+                workspace.confirm()
+                #expect(!workspace.palette)
+            }
+            workspace.checkConnection(now: .distantPast)
+            let current = try #require(workspace.inbox.selected)
+            #expect(current.latest.remoteID == "2")
+            #expect(!workspace.session.mail.isInFocus(thread: old.id, message: old.latest.id))
+            #expect(workspace.session.mail.isInFocus(thread: old.id, message: current.latest.id))
+            #expect(await client.attempts.isEmpty)
+        }
+    }
+
     @Test func refreshReopensSettledMailOnlyForNewMessagesAndSurvivesOffline() async throws {
         try await withWorkspace { center, workspace, mailbox in
             workspace.run(.settle)

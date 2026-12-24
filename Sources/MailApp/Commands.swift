@@ -1,9 +1,20 @@
+import Foundation
 import MailCore
 
 extension Mailbox {
+    var displayName: String {
+        switch self {
+        case .inbox: "Focus"
+        case .receipts: "Shopping"
+        default: rawValue
+        }
+    }
+
     var symbol: String {
         switch self {
         case .inbox: "tray"
+        case .allMail: "tray.full"
+        case .category: "tag"
         case .unread: "envelope.badge"
         case .conversations: "bubble.left.and.bubble.right"
         case .newsletters: "newspaper"
@@ -22,9 +33,13 @@ extension MailSpace {
 
 enum MailCommand: Identifiable, Hashable {
     case zen, next, previous, density, sidebar, samples
-    case compose, reply, replyAll, settle, undo, undoSend, move, fold, schedule
+    case compose, reply, replyAll, settle, undo, undoSend, move, toggleFocus, fold, schedule
     case search, jump, guide, nextSection, previousSection
+    case suggestions
+    case suggestion(SuggestionAction, session: UUID)
     case section(Mailbox)
+    case category(String)
+    case categorize(String?)
     case space(MailSpace)
     case file(Mailbox)
     case resume(DraftEditor.ID)
@@ -41,15 +56,19 @@ enum MailCommand: Identifiable, Hashable {
         case .search: "Search mail"
         case .jump: "Jump to section…"
         case .guide: "Command guide"
-        case .section(let folder): folder.rawValue
+        case .section(let folder), .file(let folder): folder.displayName
+        case .category(let name): name
+        case .categorize(let name): name ?? "Uncategorized"
         case .nextSection: "Next section"
         case .previousSection: "Previous section"
         case .replyAll: "Reply all"
         case .settle: "Settle"
         case .undo: "Undo filing"
         case .undoSend: "Undo Send"
-        case .move: "Move to folder…"
-        case .file(let folder): folder.rawValue
+        case .move: "Change category…"
+        case .toggleFocus: "Toggle Focus"
+        case .suggestions: "Delight suggestions…"
+        case .suggestion(let action, _): action.label
         case .fold: "Fold draft"
         case .schedule: "Send later…"
         case .snooze: "Snooze…"
@@ -80,6 +99,8 @@ enum MailCommand: Identifiable, Hashable {
         case .undo: "⌘Z"
         case .undoSend: "⌥⌘U"
         case .move: "V"
+        case .toggleFocus: "⌘⇧F"
+        case .suggestions: "⌘⇧A"
         case .space(let space): space == .work ? "⌘1" : "⌘2"
         case .fold: "Esc"
         case .schedule: "⌘⇧S"
@@ -120,7 +141,10 @@ enum MailCommand: Identifiable, Hashable {
         case .settle: "checkmark.circle"
         case .undo: "arrow.uturn.backward"
         case .undoSend, .recall: "arrow.uturn.backward.circle"
-        case .move: "folder"
+        case .move, .category, .categorize: "tag"
+        case .toggleFocus: "scope"
+        case .suggestions: "sparkles"
+        case .suggestion(let action, _): action.symbol
         case .space(let space): space.symbol
         case .file(let folder): folder.symbol
         case .fold: "chevron.down"

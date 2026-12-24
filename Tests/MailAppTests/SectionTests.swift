@@ -188,7 +188,7 @@ struct SectionTests {
         #expect(try workspace.database?.received(in: .work).count == 1)
     }
 
-    @Test func hiddenConversationKeepsFollowUpUntilItCanOpen() throws {
+    @Test func openingFollowUpInAllMailKeepsTheSeparateSnooze() throws {
         let workspace = Workspace()
         workspace.run(.followUp)
         workspace.run(.later)
@@ -202,12 +202,14 @@ struct SectionTests {
         let nextReminder = workspace.session.reminders.first(where: \.ready)
         let ready = try #require(nextReminder)
         workspace.openReminder(ready)
-        #expect(workspace.mailbox == .reminders)
-        #expect(workspace.session.reminders.contains(ready))
-        workspace.process(now: .distantFuture)
-        workspace.openReminder(ready)
+        #expect(workspace.mailbox == .allMail)
         #expect(workspace.inbox.selected?.id == ready.thread)
         #expect(!workspace.session.reminders.contains(ready))
+        #expect(workspace.session.reminders.contains { $0.id == snooze.id })
+        workspace.choose(.inbox)
+        #expect(!workspace.inbox.threads.contains { $0.id == ready.thread })
+        workspace.process(now: .distantFuture)
+        #expect(workspace.inbox.threads.contains { $0.id == ready.thread })
     }
 
     @Test func staleDraftDoesNotReturnAfterDelivery() throws {

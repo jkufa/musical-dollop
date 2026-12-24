@@ -2,77 +2,94 @@ import MailCore
 import SwiftUI
 import WebKit
 
-struct HTMLMessage: NSViewRepresentable {
+struct HTMLMessage: View {
+    let message: MailMessage
     let markup: String
+    @State private var document = ReaderDocument()
     @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let input = ReaderInput(message: message, markup: markup, fontSize: theme.messagePointSize)
+        VStack(alignment: .leading, spacing: 12) {
+            if let failure = document.failure, failure.input == input {
+                PlainMessage(text: failure.text)
+            } else {
+                imageControls
+                ReaderCanvas(input: input, document: document)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: document.height)
+            }
+        }
+    }
+
+    @ViewBuilder private var imageControls: some View {
+        switch document.remote {
+        case .unavailable:
+            EmptyView()
+        case .loading:
+            ProgressView("Loading images…").controlSize(.small)
+        case .failed, .blocked:
+            let failed = document.remote == .failed
+            HStack(spacing: 12) {
+                Text(
+                    failed
+                        ? "Remote images couldn’t load."
+                        : "Loading images can reveal your IP address and when you opened this message."
+                )
+                .font(theme.metadataFont)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(failed ? "Try Again" : "Load Remote Images", action: document.loadRemoteImages)
+                    .controlSize(.small)
+                    .fixedSize()
+            }
+        }
+    }
+}
+
+private struct ReaderCanvas: NSViewRepresentable {
+    let input: ReaderInput
+    let document: ReaderDocument
+    @Environment(\.readerServices) private var services
     @Environment(\.colorScheme) private var colorScheme
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
+    func makeCoordinator() -> ReaderDocument { document }
+
+    func makeNSView(context _: Context) -> WKWebView {
+        document.makeView()
     }
 
-    func makeNSView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        let reader = WKWebView(frame: .zero, configuration: configuration)
-        reader.navigationDelegate = context.coordinator
-        reader.setAccessibilityLabel("Message body")
-        return reader
+    func updateNSView(_ view: WKWebView, context _: Context) {
+        view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
+        document.show(input, services: services)
     }
 
-    func updateNSView(_ reader: WKWebView, context: Context) {
-        reader.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        let input = DocumentInput(
-            markup: markup, width: theme.readerWidth, inset: theme.readerInset, fontSize: theme.messagePointSize)
-        guard context.coordinator.loadedInput != input else { return }
-        context.coordinator.loadedInput = input
-        let document = """
-            <!doctype html>
-            <html>
-            <head>
-              <meta charset="utf-8">
-              <meta http-equiv="Content-Security-Policy"
-                content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;
-                  base-uri 'none'; form-action 'none'">
-              <meta name="color-scheme" content="light dark">
-              <style>
-                body {
-                  margin: 0 auto;
-                  padding: 0 \(input.inset)px \(input.inset)px;
-                  max-width: \(input.width)px;
-                  font: \(input.fontSize)px/1.55 -apple-system, sans-serif;
-                  overflow-wrap: anywhere;
-                }
-                img, table { max-width: 100%; }
-              </style>
-            </head>
-            <body>\(MessageContent.readingHTML(markup))</body>
-            </html>
-            """
-        reader.loadHTMLString(document, baseURL: nil)
+    static func dismantleNSView(_ view: WKWebView, coordinator: ReaderDocument) {
+        coordinator.detach(view)
     }
+}
 
-    struct DocumentInput: Equatable {
-        let markup: String
-        let width: CGFloat
-        let inset: CGFloat
-        let fontSize: CGFloat
-    }
+final class MessageWebView: WKWebView {
+    private var scrollsConversation: Bool?
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        var loadedInput: DocumentInput?
-
-        func webView(
-            _: WKWebView,
-            decidePolicyFor action: WKNavigationAction,
-            decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
-        ) {
-            let isLocalDocument =
-                action.targetFrame?.isMainFrame == true
-                && action.navigationType == .other
-                && action.request.url?.absoluteString == "about:blank"
-            decisionHandler(isLocalDocument ? .allow : .cancel)
+    override func scrollWheel(with event: NSEvent) {
+        let hasPhase = !event.phase.isEmpty || !event.momentumPhase.isEmpty
+        if !hasPhase || event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            scrollsConversation = nil
         }
+        let vertical = scrollsConversation ?? (abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX))
+        if hasPhase && (event.scrollingDeltaY != 0 || event.scrollingDeltaX != 0) { scrollsConversation = vertical }
+        if vertical, let enclosingScrollView {
+            enclosingScrollView.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        let allowed = ["WKMenuItemIdentifierCopy", "WKMenuItemIdentifierCopyLink"]
+        menu.items = menu.items.filter { allowed.contains($0.identifier?.rawValue ?? "") }
     }
 }

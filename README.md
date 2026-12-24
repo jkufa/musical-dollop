@@ -8,11 +8,102 @@ mail once you enable sending for that account. For a custom iCloud domain, conne
 primary address first, then use **Add alias…** to set the default From address. Live sign-in
 and delivery still need a trial.
 
+## Focus and All Mail in Delight
+
+**Focus** is the only list to clear. **All Mail** shows everything cached in this Space, including
+settled, snoozed and uncategorized conversations. For connected accounts, [sync limits](docs/accounts.md)
+still apply. Delight keeps these choices on this Mac. This build starts with incoming mail in
+Focus and leaves it uncategorized until you act. Delight suggestions are off by default.
+Existing Projects and Receipts conversations appear under Projects and Shopping respectively.
+A new incoming reply can bring a conversation back to Focus without changing its category.
+
+Try this in the main window with **Use Sample Mail** in Accounts.
+
+1. Select Ari’s conversation in Work. Press **V**, type “Projects” and press Return. The whole
+   conversation gets one category and stays in Focus. Go to All Mail to see the category beside the time.
+2. Return to Focus and press **⌘⇧F** to remove the email in the preview. An earlier message can
+   keep the conversation in Focus. Look for the newer reply count. The reader shows the earlier match
+   and the latest email. **⌘R** and **⌘⇧R** target the latest email. To reply to a specific message
+   or change its Focus status, right-click its header.
+3. Press **E** in Focus to settle the conversation. Find it in Projects or All Mail and press **⌘Z**
+   to undo. Settle never teaches a preference. Focus and category corrections share one undo step.
+4. Click **+** beside Categories to create one. Right-click a category to edit its emoji and color.
+   Creating one from the reader’s category menu also assigns the current conversation.
+   Work starts with Projects and Personal with Family. Both include Jobs, Travel, Shopping and Reading.
+
+The [Focus Lab](#try-focus-with-sample-mail) is a separate experiment with scripted sorting,
+learning, rules and outage recovery. Its sample decisions do not transfer to Delight.
+
+### Review Delight suggestions
+
+1. Open **Accounts** with **⌘,**. Under a connected account, choose **Delight suggestions → Set Up…**.
+   Read [what gets shared](docs/accounts.md#what-stays-on-this-mac), enter your Jev API key and choose
+   **Turn On**. This account will send eligible new mail to TypeSafe for suggestions, including
+   after a restart. There’s no bulk scan of your existing inbox.
+2. To try one eligible cached message, open it and click the sparkles button in the toolbar. The reader
+   scrolls to the email Delight is reviewing. The button dims when there’s nothing to ask. Older caches
+   may need a refresh with **⌥⌘R** first. Look for the sparkles symbol on conversations with suggestions.
+3. Under **Delight suggests**, the category uses this account’s emoji and color.
+   Choose **Approve** or **Dismiss** for each suggestion. For a shipping update,
+   you might approve 🛍️ Shopping for the conversation and dismiss the suggestion to remove this email
+   from Focus. Nothing moves while you decide. **⌘Z** undoes the last approved filing change.
+4. **Turn Off** in Accounts stops requests, clears pending suggestions and removes the saved key.
+   Approved choices stay on this Mac. Unreviewed suggestions last for the current session.
+
+Press **⌘⇧A** to open suggestions for the email in the row preview. If **Ask Delight** is highlighted,
+press **Return** to send the request. The menu stays open while Delight checks and shows the result
+as soon as it’s ready. Opening the menu during a request shows its progress without sending another.
+
+Suggestions start with nothing selected. Use **↑** or **↓** to choose an action and **Return** to
+apply it. You can review both suggestions in either order, even if the list moves. For example,
+press **↓ Return** to approve Shopping, then **↑ Return** to dismiss the suggestion to remove the
+email from Focus.
+
+**Esc** closes the menu and keeps any choice you’ve made. If you’re still waiting, the request
+continues in the background. Look for the result on the email or press **⌘⇧A** to return to it.
+For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
+suggestions under that header.
+
+See [how Delight suggests changes](docs/focus.md#how-delight-suggests-changes) for eligibility, failures
+and the limits of this trial.
+
+## Try Focus with sample mail
+
+Run `scripts/run.sh --focus-lab` to build and open `.local/Focus Lab.app`. Add `--build-only`
+to build it for later, then double-click the app to open it. For a debug build, run
+`swift run Delight --focus-lab` from the repository root. Both builds use `.local/focus-lab.sqlite`
+for sample mail and leave your accounts and drafts alone. Run one copy of Focus Lab at a time.
+
+Focus Lab uses a local sample sorter with scripted messages. It never calls Jev. Each Space
+remembers its corrections, categories and rules independently. **Reset…** restores the selected
+Space’s original samples. **Undo** (⌘Z) reverses one edit. Focus is the only list to clear.
+All Mail includes settled conversations and messages without a category.
+
+1. Open **Jobs** in Work. The interview and weekly digest come from the same address. Only the
+   interview starts in Focus. Add the digest to Focus, then choose **Add Mail → Job digest** to
+   see the correction affect the next example. **Settle** finishes a conversation without teaching
+   the sorter. The conversation stays in All Mail.
+2. Compare **Receipts** and **Travel**. Each opens a different message in the same flight
+   conversation. Change a category in the reader or choose **Always…** to make a rule for future
+   mail. **Decision details** shows how the selected message reached its current state.
+3. Choose **Simulate Outage**, then **Resume Sorting**. The affected mail stays in Focus. Choose
+   **Review**, then **Add Mail → Urgent Reply to This Conversation**. That conversation drops out
+   of the cleanup list and stays in Focus. Remove the remaining suggestions, then try Undo.
+
+Run `DELIGHT_BENCHMARK=1 swift test -c release --filter FocusPerformanceTests` to exercise
+individual arrivals, a burst, an outage, recovery and a timeout. The report in
+`.local/focus-performance.json` measures the local queue and database with synthetic responses.
+See [Focus decisions and testing](docs/focus.md) for the timing targets and limits of this trial.
+
 ## Try the inbox
 
 With Xcode 26.3 selected, run `scripts/run.sh`. It builds and opens an optimized, locally signed
 `.local/Delight.app`. Use `scripts/run.sh --build-only` to update the app without opening a
 window. Run `swift run Delight` for a debug build.
+
+The script signs with your Apple Development certificate, so choosing **Always Allow** in a Keychain
+prompt lasts across rebuilds. Without a certificate, or with `swift run`, Keychain can ask again after
+each build. To create one, open Xcode Settings, then Accounts, then Manage Certificates.
 
 Quit an older build first and run one copy at a time. Check the running revision in the Delight
 menu. For this walkthrough, choose **Use Sample Mail** in Accounts and use sample text and files
@@ -31,14 +122,14 @@ sender to read one message, or choose Expand All. The latest message stays open.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⌘⇧R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
-2. Press ⌘2 to switch to Personal, then E to settle the only thread. Check the inbox name and
+2. Press ⌘2 to switch to Personal, then E to settle the only thread. Check the Focus heading and
    press ⌘Z to bring the conversation back.
 3. Press ⌘1 and ⌘R. Check the From address and type another word at the restored caret.
 4. Press ⌘⇧S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
    and choose a time. Find the message in Outbox and try a different time or Undo Send.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
-6. In the Work inbox try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
+6. In Work’s Focus list try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
    wait for the count to update, scroll down, switch Spaces and come back. Press ⌘⇧L again to restore the smaller sample.
 
 | Key | Action |
@@ -54,8 +145,10 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | ⌥⌘R | Refresh the current connected inbox |
 | ⌘N | Start a new message from this Space |
 | ⌘R / ⌘⇧R | Reply or resume a reply / Reply All when there are other recipients |
-| E / V | Settle / Move to Folder in the list or reader |
-| ⌘Z | Undo text edits while writing or undo the last filing in this Space |
+| E / V | Settle in Focus / Change the conversation’s category |
+| ⌘⇧F | Add or remove the email shown in the row preview from Focus |
+| ⌘⇧A | Ask Delight or review suggestions for the email in the row preview |
+| ⌘Z | Undo text edits while writing or undo a Focus, category or filing change in this Space |
 | ⌘Return | Queue Send in the composer. Sample accounts simulate delivery |
 | ⌥⌘U | Undo Send during the countdown in the current Space |
 | ⌘⇧S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
@@ -74,18 +167,37 @@ Selection displays a thread immediately. Return confirms a palette choice or ins
 writing. Click the section name above the list to jump with the pointer.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
-first, then press Return to run it. For example, V followed by Return opens the folder picker.
+first, then press Return to run it. For example, V followed by Return opens the category picker.
 E followed by Return settles the conversation. Searching for “archive” also finds Settle.
 Keep typing for a longer search. In the composer these letters always enter text. ⌘V pastes
 and ⌘Z undoes edits in a text field.
 
-Send & Settle moves the replied-to inbox thread to Settled and selects its neighbor. Undo settle
+Send & Settle moves the replied-to Focus thread to Settled and selects its neighbor. Undo settle
 restores the conversation and leaves the send alone. New messages, scheduled drafts and
-replies in other folders leave the inbox unchanged. Settled is local to each Space.
+replies outside Focus leave the list unchanged. Settled is local to each Space.
 
-Unread, Conversations and Newsletters filter the current inbox. Reading leaves the fixtures unchanged.
+Unread, Conversations and Newsletters filter Focus. Find them and Settled under Filters or ⌘J.
+Reading leaves the fixtures unchanged.
 Closing the palette returns focus to the previous view when it’s still available.
-The HTML sample runs with JavaScript disabled, remote content blocked and links inactive.
+
+## Reading HTML mail
+
+Open **Field Notes** in Work to try a newsletter. Resize the reader or enter Zen Mode.
+The body fits the reading column and scrolls with the rest of the conversation. In connected
+mail, Delight keeps supported formatting, tables, links and inline images from the sender’s
+HTML. Web links open in your default browser. Email links open your default mail app.
+
+Images included with the message can display offline. To fetch images from the web, choose
+**Load Remote Images** on that message. This contacts image hosts directly and can tell the
+sender your IP address and when you opened the message. It gives no permission to other
+messages, even in the same conversation. Sender scripts, interactive forms and external style
+sheets stay disabled. Delight accepts direct HTTPS image URLs and skips redirects. It shows
+the first frame of supported animations. If none of the remote images load, choose **Try Again**.
+
+After upgrading, refresh the connected inbox with ⌥⌘R. Older cached copies may have already
+lost their formatting. The new cache stores the latest message only once. Earlier builds
+can’t read the updated inbox snapshot. See [Reading HTML mail in Delight](docs/html-reader.md)
+for the design, privacy decisions and test cases.
 
 ## Motion
 
@@ -121,15 +233,15 @@ Outbox keeps pending messages across restarts. Keep the window open for the loca
 A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the
 isolated recipient’s receipt before any retry. Tests inject both failures.
 
-Settle moves a thread out of Inbox into Settled in the sample mailbox. All messages stay
+Settle moves a thread out of Focus into Settled in the sample mailbox. All messages stay
 in the cache. Use the reader’s ellipsis menu to simulate blocking a sender or unsubscribing
-from a newsletter. Both hide that sender in this Space’s inbox. Reverse the rule under Hidden senders in the sidebar.
+from a newsletter. Both hide that sender’s messages from Focus in this Space. Reverse the rule under Hidden senders in the sidebar.
 These actions never contact a mailing list or a live account.
 
 ## Try timing
 
 - In ⌘K or the reader’s ellipsis menu, choose Snooze or Remind me to follow up. Pick one
-  hour or 9 AM tomorrow in the local time zone. Snooze hides a thread from the inbox until
+  hour or 9 AM tomorrow in the local time zone. Snooze hides a thread from Focus until
   it’s due. A follow-up leaves it where it is, even if you move it to Settled.
 - Use Reminders in the sidebar to change the time or cancel. When a reminder is due,
   the sidebar shows a count. Open the conversation from Reminders or dismiss it.
@@ -162,8 +274,7 @@ swift run delight-mail search work to:proofs@example.com daylight
 ```
 
 Sync uses a bounded synthetic source with provider thread and message IDs. The MIME tests cover
-UTF-8 text, HTML, quoted-printable, base64 and bounded multipart alternatives. The reader keeps the
-bundled newsletter’s styles and reduces other HTML to simple formatting without form controls.
+text encodings, HTML alternatives, nested messages and embedded images.
 The CLI only accesses sample mail. [Connected mail](docs/accounts.md) uses separate storage in the Mac app.
 
 ## Product direction
@@ -171,6 +282,9 @@ The CLI only accesses sample mail. [Connected mail](docs/accounts.md) uses separ
 Start with the [interaction and design brief](docs/product-direction.md) for UI decisions.
 Use Linear as the starting point for layout and hierarchy. Keep the visual design native to macOS
 while we test how the app feels to use.
+
+The [SwiftUI design system guide](docs/design-system.md) shows how to divide presentation work
+between the theme, reusable components and screens. It follows a density change into AppKit.
 
 The [delivery plan](docs/delivery-plan.md) defines what to build first, what to demonstrate
 and where to pause for product decisions.
@@ -187,6 +301,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | --- | --- |
 | `scripts/check.sh` | Check scripts, formatting and lint, then run SwiftPM tests or build if there are no tests yet. |
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
+| `DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `swift test --filter MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Claude Code commit hook uses the equivalent `--lint-only` option. |

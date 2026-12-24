@@ -1,3 +1,5 @@
+import Foundation
+
 public enum MailSpace: String, Codable, CaseIterable, Sendable {
     case work = "Work"
     case personal = "Personal"
@@ -17,6 +19,8 @@ public enum MailSpace: String, Codable, CaseIterable, Sendable {
 
 public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
     case inbox = "Inbox"
+    case allMail = "All Mail"
+    case category = "Category"
     case unread = "Unread"
     case conversations = "Conversations"
     case newsletters = "Newsletters"
@@ -38,12 +42,12 @@ public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    func includes(_ thread: MailThread) -> Bool {
+    func includes(_ thread: MailThread, matching message: MailMessage) -> Bool {
         switch self {
         case .unread: thread.unread
         case .conversations: thread.messages.count > 1
         case .newsletters:
-            if case .html = thread.latest.body { true } else { false }
+            if case .html = message.body { true } else { false }
         default: true
         }
     }
@@ -52,7 +56,8 @@ public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
 public struct AccountMail: Sendable {
     public let space: MailSpace
     public private(set) var inbox: Inbox
-    public private(set) var mailbox = Mailbox.inbox
+    public var mailbox: Mailbox { section.mailbox }
+    public var selectedCategory: String? { section.category }
     public private(set) var largeSample = false
     public var search: String { results?.query ?? "" }
     public var threadCount: Int { catalog.threads.count }
@@ -90,31 +95,68 @@ public struct AccountMail: Sendable {
 
     public private(set) var rules: [SenderRule] = []
 
-    public func location(_ id: Int) -> Mailbox { locations[id] ?? .inbox }
+    public func location(_ id: Int) -> Mailbox { placements[id]?.destination ?? .inbox }
 
     public mutating func apply(_ placements: [Placement], rules: [SenderRule]) {
         let selected = inbox.selected?.id
-        locations = Dictionary(uniqueKeysWithValues: placements.map { ($0.thread, $0.destination) })
+        self.placements = Dictionary(uniqueKeysWithValues: placements.map { ($0.thread, $0) })
         self.rules = rules
-        history.removeAll { locations[$0.id] != $0.destination }
+        history.removeAll { self.placements[$0.id] != $0.applied }
         reload()
         if let selected { select(selected) }
     }
 
-    private var snoozed: Set<Int> = []
+    public mutating func restoreFiling(
+        from database: MailDatabase, for identity: MailIdentity? = nil
+    ) throws {
+        let placements =
+            if let identity, identity.space == space {
+                try database.reconcileFiling(with: catalog.threads, in: space).placements
+            } else {
+                try database.placements(in: space)
+            }
+        apply(placements, rules: try database.rules(in: space))
+        guard history.contains(where: { $0.applied.owner != nil }) else { return }
+        let pending = try database.pending(in: space)
+        for index in history.indices {
+            let action = history[index]
+            guard let owner = action.applied.owner,
+                let delivery = pending.first(where: { $0.id == owner && $0.settledThread == action.id }),
+                let saved = delivery.previousLocation, saved.thread == action.id
+            else { continue }
+            history[index].previous = saved
+        }
+    }
+
+    public func saveLocation(thread id: Int, to database: MailDatabase, replacing prior: AccountMail? = nil) throws {
+        try database.transaction {
+            if let prior {
+                guard prior.space == space, try database.placement(id, in: space) == prior.placements[id] else {
+                    throw MailStoreError.conflict
+                }
+            }
+            if let placement = placements[id] {
+                try database.save(placement, in: space)
+            } else {
+                try database.remove(in: space, category: "location", key: String(id))
+            }
+        }
+    }
+
+    private(set) var snoozed: Set<Int> = []
+    private(set) var reminded: Set<Int> = []
 
     public mutating func applyReminders(_ reminders: [Reminder]) {
+        reminded = Set(reminders.map(\.thread))
         let updated = Set(reminders.filter { $0.kind == .snooze && !$0.ready }.map(\.thread))
         guard updated != snoozed else { return }
-        let selected = inbox.selected?.id
-        let index = inbox.selectedIndex ?? 0
         snoozed = updated
-        reload()
-        inbox.move(by: index)
-        if let selected { select(selected) }
+        reloadAfterEdit()
     }
 
     private let samplesAllowed: Bool
+
+    var cachedThreads: [MailThread] { catalog.threads }
 
     public func thread(_ identifier: Int) -> MailThread? {
         catalog.threads.first { $0.id == identifier }
@@ -126,33 +168,64 @@ public struct AccountMail: Sendable {
         filter(search)
     }
 
+    struct Section: Hashable, Sendable {
+        let mailbox: Mailbox
+        var category: String?
+    }
+
+    struct Selection: Sendable {
+        let section: Section
+        let query: String
+        let thread: Int?
+    }
+
+    var selection: Selection { Selection(section: section, query: search, thread: inbox.selected?.id) }
+
     private var catalog: MailCatalog
-    private var selections: [Mailbox: Int] = [:]
-    private var locations: [Int: Mailbox] = [:]
+    private var section = Section(mailbox: .inbox)
+    private var selections: [Section: Int] = [:]
+    var placements: [Int: Placement] = [:]
+    var focus: [Int: MailFocus] = [:]
+    var focusUndo: MailFocusUndo?
+    var previousPlacement: Placement?
+
     private struct Filing: Sendable {
         let id: Int
-        let search: String
-        let source: Mailbox
-        let destination: Mailbox
+        let selection: Selection
+        var previous: Placement?
+        let applied: Placement
     }
     private var history: [Filing] = []
 
     public init(space: MailSpace, threads: [MailThread], samplesAllowed: Bool = true) {
         self.samplesAllowed = samplesAllowed
         self.space = space
-        catalog = MailCatalog(threads)
-        inbox = Inbox(threads: threads)
+        let ordered = threads.newestFirst { $0.latest.order }
+        catalog = MailCatalog(ordered)
+        inbox = Inbox(threads: ordered)
+        if ordered.contains(where: { $0.latest.outgoing == true }) { reload() }
     }
 
     public var lastFiled: Int? { history.last?.id }
-    public var lastDestination: Mailbox? { history.last?.destination }
+    public var lastDestination: Mailbox? { history.last?.applied.destination }
 
     public mutating func choose(_ folder: Mailbox) {
-        guard mailbox != folder, space.destinations.contains(folder.folder) else { return }
-        selections[mailbox] = inbox.selected?.id
-        mailbox = folder
+        guard folder == .allMail || space.destinations.contains(folder.folder) else { return }
+        choose(Section(mailbox: folder))
+    }
+
+    public mutating func chooseCategory(_ name: String) {
+        guard let category = MailFocus.categoryName(name) else { return }
+        choose(Section(mailbox: .category, category: category))
+    }
+
+    private mutating func choose(_ target: Section) {
+        guard section != target else { return }
+        let current = inbox.selected?.id
+        selections[section] = current
+        section = target
         reload()
-        if let selected = selections[mailbox] { select(selected) }
+        if let selected = selections[section] ?? current { select(selected) }
     }
 
     public mutating func select(_ identifier: Int) { inbox.select(id: identifier) }
@@ -188,37 +261,65 @@ public struct AccountMail: Sendable {
     public mutating func reveal(_ identifier: Int) {
         if !catalog.threads.contains(where: { $0.id == identifier }), !largeSample, space == .work { toggleSample() }
         if !search.isEmpty { filter("") }
-        choose(locations[identifier] ?? .inbox)
+        let folder = location(identifier)
+        if folder == .inbox, let thread = thread(identifier), focusIndex(in: thread) == nil {
+            choose(.allMail)
+        } else {
+            choose(folder)
+        }
         select(identifier)
     }
 
-    public mutating func file(in destination: Mailbox) {
-        guard let index = inbox.selectedIndex, let thread = inbox.selected,
-            destination != mailbox.folder, space.destinations.contains(destination)
+    public mutating func file(in destination: Mailbox, owner: UUID? = nil) {
+        guard let id = inbox.selected?.id, destination != location(id), space.destinations.contains(destination)
         else { return }
-        history.append(Filing(id: thread.id, search: search, source: mailbox, destination: destination))
-        locations[thread.id] = destination
-        reload()
-        inbox.move(by: index)
+        discardFocusUndo()
+        let previous = placements[id] ?? Placement(thread: id, destination: .inbox, owner: nil)
+        let updated = previous.moved(to: destination, owner: owner, conversation: thread(id))
+        history.append(Filing(id: id, selection: selection, previous: placements[id], applied: updated))
+        placements[id] = updated
+        reloadAfterEdit()
     }
 
     public mutating func undo() {
         guard let action = history.popLast() else { return }
-        locations[action.id] = action.source.folder
-        if action.id > 12 && !largeSample && space == .work { toggleSample() }
-        mailbox = action.source
-        filter(action.search)
-        select(action.id)
+        placements[action.id] = action.previous
+        restore(action.selection)
+    }
+
+    mutating func restore(_ saved: Selection) {
+        if let id = saved.thread, id > 12, !largeSample, space == .work, thread(id) == nil { toggleSample() }
+        section = saved.section
+        filter(saved.query)
+        if let id = saved.thread { select(id) }
+    }
+
+    mutating func reloadAfterEdit() {
+        let selected = inbox.selected?.id
+        let index = inbox.selectedIndex ?? 0
+        reload()
+        inbox.move(by: index)
+        if let selected { select(selected) }
     }
 
     private mutating func reload() {
-        let hidden = Set(rules.map(\.address))
-        inbox = Inbox(
-            threads: (results?.threads ?? catalog.threads).filter { thread in
-                (locations[thread.id] ?? .inbox) == mailbox.folder && mailbox.includes(thread)
-                    && (mailbox.folder != .inbox
-                        || (!snoozed.contains(thread.id)
-                            && (hidden.isEmpty || !hidden.contains(thread.latest.address.lowercased()))))
-            })
+        let threads = results?.threads ?? catalog.threads
+        let visible = threads.filter { thread in
+            switch mailbox.folder {
+            case .allMail: true
+            case .category: category(for: thread.id) == selectedCategory
+            case .inbox:
+                focusIndex(in: thread).map { mailbox.includes(thread, matching: thread.messages[$0]) } ?? false
+            default: location(thread.id) == mailbox.folder
+            }
+        }
+        if mailbox.folder == .inbox {
+            inbox = Inbox(
+                threads: visible.newestFirst { thread in
+                    focusIndex(in: thread).flatMap { thread.messages[$0].order }
+                })
+        } else {
+            inbox = Inbox(threads: visible)
+        }
     }
 }

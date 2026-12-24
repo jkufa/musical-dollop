@@ -2,11 +2,11 @@ import CryptoKit
 import Foundation
 
 public enum WireMail {
-    public static func threads(_ messages: [RemoteMessage], account: String) -> [MailThread] {
+    public static func threads(_ messages: [RemoteMessage], account: String, alias: String? = nil) -> [MailThread] {
         var seen: Set<String> = []
         let entries = messages.enumerated().compactMap { index, remote -> Entry? in
             guard !remote.id.isEmpty, seen.insert(remote.id).inserted else { return nil }
-            return Entry(remote, account: account, order: index)
+            return Entry(remote, account: account, alias: alias, order: index)
         }
         let roots = Dictionary(
             entries.compactMap { entry in
@@ -27,7 +27,7 @@ public enum WireMail {
             guard let latest = sorted.last else { return nil }
             let thread = MailThread(
                 id: identifier(key, account: account), subject: latest.subject,
-                preview: latest.preview, unread: entries.contains(where: \.unread),
+                preview: latest.message.preview, unread: entries.contains(where: \.unread),
                 earlier: sorted.dropLast().map(\.message), latest: latest.message)
             return (latest, thread)
         }.sorted { Entry.older($1.0, $0.0) }.map(\.1)
@@ -39,8 +39,7 @@ public enum WireMail {
     }
 
     private struct Entry {
-        let order: Int
-        let date: Date?
+        let order: MailOrder
         let subject: String
         let unread: Bool
         let message: MailMessage
@@ -49,20 +48,8 @@ public enum WireMail {
             message.referenceIDs?.first ?? message.internetMessageID ?? "uid:\(message.id)"
         }
 
-        var preview: String {
-            let snippet: String
-            switch message.body {
-            case .plain(let text): snippet = String(text.prefix(240))
-            case .html(let markup):
-                snippet = String(markup.prefix(4096)).replacing(/<[^>]+>/, with: " ")
-                    .replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&")
-            }
-            return String(snippet.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(240))
-        }
-
         static func older(_ lhs: Entry, _ rhs: Entry) -> Bool {
-            if lhs.date != rhs.date { return (lhs.date ?? .distantPast) < (rhs.date ?? .distantPast) }
-            return lhs.order > rhs.order
+            lhs.order < rhs.order
         }
 
         private static func replyTarget(
@@ -78,16 +65,17 @@ public enum WireMail {
             return primary.first { $0.lowercased() != own } ?? ""
         }
 
-        init(_ remote: RemoteMessage, account: String, order: Int) {
-            self.order = order
+        init(_ remote: RemoteMessage, account: String, alias: String?, order: Int) {
             unread = remote.unread
-            let headers = try? WireHeaders(MessageContent.rawMessage(remote.raw))
+            let headers = try? WireHeaders(remote.raw)
             let value = headers?.values ?? [:]
             let rawSubject = WireHeaders.decoded(value["subject"] ?? "")
             subject = rawSubject.isEmpty ? "No subject" : rawSubject
             let author = WireAddress(value["from"] ?? "")
-            let primary = WireAddress.split(value["to"] ?? "").compactMap(WireAddress.init).map(\.address)
-            let copied = WireAddress.split(value["cc"] ?? "").compactMap(WireAddress.init).map(\.address)
+            let recipients = value["to"].map(WireAddress.split) ?? []
+            let carbonCopies = value["cc"].map(WireAddress.split) ?? []
+            let primary = recipients.compactMap(WireAddress.init).map(\.address)
+            let copied = carbonCopies.compactMap(WireAddress.init).map(\.address)
             let own = account.lowercased()
             let recipient = Self.replyTarget(author: author, replyTo: value["reply-to"], primary: primary, own: own)
             var excluded = Set([own, recipient.lowercased()])
@@ -95,21 +83,29 @@ public enum WireMail {
                 recipient.isEmpty ? [] : (primary + copied).filter { excluded.insert($0.lowercased()).inserted }
             var references = WireHeaders.messageIDs(value["references"] ?? "")
             if references.isEmpty { references = WireHeaders.messageIDs(value["in-reply-to"] ?? "") }
-            date = remote.date ?? WireDate.parse(value["date"] ?? "")
-            let body =
-                headers.flatMap { return try? MessageContent.decode($0, depth: 0) }
-                ?? MessageBody.plain("This message couldn’t be displayed.")
+            let date = remote.date ?? WireDate.parse(value["date"] ?? "")
+            self.order = MailOrder(date: date, position: order)
+            let content = headers.flatMap(MessageContent.decode)
             let address = author?.address ?? ""
+            let identities = Set([own, alias?.lowercased()].compactMap(\.self))
+            let fromSelf = identities.contains(address.lowercased())
+            let outgoing =
+                fromSelf && !primary.isEmpty
+                && primary.count == recipients.count && copied.count == carbonCopies.count
+                && value["delivered-to"] == nil && value["bcc"] == nil
+                && (primary + copied).allSatisfy { !identities.contains($0.lowercased()) }
             message = MailMessage(
                 id: identifier("uid:" + remote.id, account: account),
                 sender: author.map { $0.name.isEmpty ? $0.address : $0.name } ?? "Unknown sender",
                 address: address,
                 timestamp: date.map(WireDate.display) ?? "",
-                body: body, copies: copies,
+                body: content?.body ?? .plain("This message couldn’t be displayed."), copies: copies,
                 deliveredTo: WireAddress(value["delivered-to"] ?? "")?.address ?? account,
                 replyAddress: recipient, remoteID: remote.id, providerThreadID: remote.threadID,
                 internetMessageID: WireHeaders.messageIDs(value["message-id"] ?? "").first,
-                referenceIDs: references)
+                referenceIDs: references, inlineImages: content?.inlineImages, bodyText: content?.bodyText,
+                order: self.order, outgoing: outgoing, authored: fromSelf ? true : remote.sent,
+                inProviderInbox: remote.inInbox, subject: rawSubject)
         }
     }
 }

@@ -17,4 +17,9 @@ MailSMTPResult MailClassifySubmission(long response, bool complete, bool loginDe
 MailSMTPResult MailSubmitICloud(const char *username, const char *password, const char *sender,
     const char *recipients, const void *message, size_t size);
 
+bool MailImageAllowsHost(const char *host);
+
+typedef bool (^MailImageReceiver)(const unsigned char *bytes, size_t size);
+long MailFetchImage(const char *url, size_t limit, long timeoutMS, MailImageReceiver receive);
+
 #endif

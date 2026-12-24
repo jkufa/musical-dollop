@@ -6,14 +6,37 @@ struct WireHeaders {
         .union(CharacterSet(charactersIn: "\u{7F}"..."\u{9F}")).union(.newlines)
 
     let values: [String: String]
-    let body: Substring
+    let body: Data
 
     init(_ raw: String) throws {
-        guard let separator = raw.range(of: "\n\n"), raw[..<separator.lowerBound].utf8.count <= 65_536
+        try self.init(Data(raw.utf8))
+    }
+
+    init(_ raw: Data) throws {
+        guard raw.count <= 12_000_000 else { throw MailStoreError.malformed }
+        let prefix = raw.prefix(65_540)
+        let end: Int
+        if prefix.starts(with: [13, 10]) || prefix.first == 10 {
+            end = prefix.startIndex
+            body = raw.dropFirst(prefix.first == 13 ? 2 : 1)
+        } else {
+            let breaks = [prefix.range(of: Data([10, 13, 10])), prefix.range(of: Data([10, 10]))]
+            guard let separator = breaks.compactMap(\.self).min(by: { $0.lowerBound < $1.lowerBound })
+            else { throw MailStoreError.malformed }
+            end = separator.lowerBound - (prefix[separator.lowerBound - 1] == 13 ? 1 : 0)
+            body = raw[separator.upperBound...]
+        }
+        let bytes = raw[..<end]
+        guard bytes.count <= 65_536,
+            let text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .isoLatin1)
         else { throw MailStoreError.malformed }
-        body = raw[separator.upperBound...]
-        let lines = raw[..<separator.lowerBound].replacingOccurrences(of: "\n ", with: " ")
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n ", with: " ")
             .replacingOccurrences(of: "\n\t", with: " ")
+        guard !lines.utf8.contains(13) else { throw MailStoreError.malformed }
+        values = try Self.fields(lines)
+    }
+
+    private static func fields(_ lines: String) throws -> [String: String] {
         var fields: [String: String] = [:]
         let unfolded = lines.split(separator: "\n", maxSplits: 1024)
         guard unfolded.count <= 1024 else { throw MailStoreError.malformed }
@@ -29,31 +52,42 @@ struct WireHeaders {
                 throw MailStoreError.malformed
             }
         }
-        values = fields
+        return fields
     }
 
     subscript(_ name: String) -> String { values[name] ?? "" }
 
     static func parameter(_ name: String, in header: String) -> String? {
-        for part in header.split(separator: ";").dropFirst() {
-            let field = part.split(separator: "=", maxSplits: 1)
-            if field.count == 2, field[0].trimmingCharacters(in: .whitespaces).lowercased() == name {
-                return field[1].trimmingCharacters(in: CharacterSet(charactersIn: "\" \t"))
+        var quoted = false
+        var escaped = false
+        let parts = header.split { character in
+            if !escaped && character == "\"" { quoted.toggle() }
+            escaped = quoted && !escaped && character == "\\"
+            return !quoted && character == ";"
+        }
+        for part in parts.dropFirst() {
+            let field = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard field.first?.trimmingCharacters(in: .whitespaces).lowercased() == name else { continue }
+            guard field.count == 2 else { return "" }
+            let value = field[1].trimmingCharacters(in: .whitespaces)
+            if value.hasPrefix("\""), value.hasSuffix("\"") {
+                return String(value.dropFirst().dropLast())
             }
+            return value
         }
         return nil
     }
 
-    static func text(_ data: Data, charset: String) throws -> String {
+    static func encoding(_ charset: String) -> String.Encoding? {
         let encoding = CFStringConvertIANACharSetNameToEncoding(charset as CFString)
-        if encoding != kCFStringEncodingInvalidId,
-            let value = String(
-                data: data, encoding: String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding)))
-        {
-            return value
-        }
-        guard let text = String(data: data, encoding: .utf8) else { throw MailStoreError.malformed }
-        return text
+        guard encoding != kCFStringEncodingInvalidId else { return nil }
+        return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+    }
+
+    static func text(_ data: Data, charset: String) throws -> String {
+        guard let encoding = encoding(charset), let value = String(data: data, encoding: encoding)
+        else { throw MailStoreError.malformed }
+        return value
     }
 
     static func decoded(_ field: String) -> String {
@@ -65,7 +99,8 @@ struct WireHeaders {
             if index == field.startIndex || !gap.allSatisfy(\.isWhitespace) { result += gap }
             let encoding = match.2.lowercased() == "b" ? "base64" : "quoted-printable"
             let content = encoding == "base64" ? String(match.3) : match.3.replacingOccurrences(of: "_", with: " ")
-            let decoded = try? MessageContent.transfer(content, encoding: encoding, charset: String(match.1))
+            let decoded = try? text(
+                MessageContent.transfer(Data(content.utf8), encoding: encoding), charset: String(match.1))
             result += decoded ?? String(match.0)
             index = match.range.upperBound
         }

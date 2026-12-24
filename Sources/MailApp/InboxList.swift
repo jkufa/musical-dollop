@@ -7,6 +7,9 @@ struct InboxList: NSViewRepresentable {
     let selectedIndex: Int?
     let onSelect: (Int) -> Void
     var space: MailSpace = .work
+    var mail: AccountMail?
+    var onCorrect: ((Int, Int) -> Void)?
+    var workspace: Workspace?
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
 
@@ -34,12 +37,27 @@ struct InboxList: NSViewRepresentable {
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
         table.onReselect = { [weak coordinator = context.coordinator] in coordinator?.reselectThread() }
+        table.rowMenu = { [weak coordinator = context.coordinator] row in coordinator?.menu(for: row) }
         scroll.documentView = table
         return scroll
     }
 
     func updateNSView(_: NSScrollView, context: Context) {
         context.coordinator.apply(self, theme: theme)
+    }
+
+    private func content(at row: Int, theme: MailTheme) -> InboxRow {
+        let thread = threads[row]
+        return InboxRow(
+            thread: thread, theme: theme, selected: row == selectedIndex,
+            focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace)
+    }
+
+    private struct Target {
+        let space: MailSpace
+        let thread: Int
+        let message: Int
+        let included: Bool
     }
 
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -73,7 +91,7 @@ struct InboxList: NSViewRepresentable {
             }
             if switched || abs(next.threads.count - oldCount) > 1 {
                 table.reloadData()
-            } else if changedStyle || changedInbox {
+            } else if changedStyle || changedInbox || next.mail != nil {
                 if oldCount != next.threads.count {
                     NSAnimationContext.runAnimationGroup { context in
                         context.duration = 0
@@ -127,12 +145,9 @@ struct InboxList: NSViewRepresentable {
             guard let row, let list, list.threads.indices.contains(row), let theme,
                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSHostingView<InboxRow>
             else { return }
-            let selected = row == list.selectedIndex
-            let current = cell.rootView
-            guard current.thread != list.threads[row] || current.selected != selected || current.theme != theme else {
-                return
-            }
-            cell.rootView = InboxRow(thread: list.threads[row], theme: theme, selected: selected)
+            let content = list.content(at: row, theme: theme)
+            guard cell.rootView != content else { return }
+            cell.rootView = content
         }
 
         func numberOfRows(in _: NSTableView) -> Int {
@@ -141,7 +156,7 @@ struct InboxList: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let list, let theme, let identifier = tableColumn?.identifier else { return nil }
-            let content = InboxRow(thread: list.threads[row], theme: theme, selected: row == list.selectedIndex)
+            let content = list.content(at: row, theme: theme)
             if let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSHostingView<InboxRow> {
                 cell.rootView = content
                 return cell
@@ -158,6 +173,32 @@ struct InboxList: NSViewRepresentable {
             list.onSelect(list.threads[row].id)
         }
 
+        func menu(for row: Int) -> NSMenu? {
+            guard let list, let mail = list.mail, list.onCorrect != nil, list.threads.indices.contains(row) else {
+                return nil
+            }
+            let thread = list.threads[row]
+            let match = mail.focusRow(for: thread)
+            guard mail.canChangeFocus(thread: thread.id, message: match.message) else { return nil }
+            let menu = NSMenu()
+            let item = menu.addItem(
+                withTitle: match.inFocus ? "Remove from Focus" : "Add to Focus",
+                action: #selector(correct(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = Target(
+                space: list.space, thread: thread.id, message: match.message.id, included: match.inFocus)
+            return menu
+        }
+
+        @objc private func correct(_ item: NSMenuItem) {
+            guard let target = item.representedObject as? Target, let list, let mail = list.mail,
+                target.space == list.space, let thread = mail.thread(target.thread)
+            else { return }
+            let current = mail.focusRow(for: thread)
+            guard current.message.id == target.message, current.inFocus == target.included else { return }
+            list.onCorrect?(target.thread, target.message)
+        }
+
         func reselectThread() {
             let row = table.selectedRow
             guard let list, row == list.selectedIndex, list.threads.indices.contains(row) else { return }
@@ -169,6 +210,12 @@ struct InboxList: NSViewRepresentable {
 
 final class ConversationTable: NSTableView {
     var onReselect: (() -> Void)?
+    var rowMenu: ((Int) -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let index = row(at: convert(event.locationInWindow, from: nil))
+        return isEnabled && index >= 0 ? rowMenu?(index) : nil
+    }
 
     override func mouseDown(with event: NSEvent) {
         let clicked = row(at: convert(event.locationInWindow, from: nil))
@@ -187,15 +234,23 @@ private final class InboxScrollView: NSScrollView {
     }
 }
 
-struct InboxRow: View {
+struct InboxRow: View, Equatable {
     let thread: MailThread
     let theme: MailTheme
     let selected: Bool
+    var focus: FocusRow?
+    var showsCategory = false
+    var workspace: Workspace?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.thread == rhs.thread && lhs.theme == rhs.theme && lhs.selected == rhs.selected
+            && lhs.focus == rhs.focus && lhs.showsCategory == rhs.showsCategory && lhs.workspace === rhs.workspace
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(thread.latest.sender)
+                Text(verbatim: (focus?.message ?? thread.latest).sender)
                     .font(theme.senderFont)
                     .lineLimit(1)
                     .overlay(alignment: .leading) {
@@ -206,16 +261,37 @@ struct InboxRow: View {
                                 .offset(x: -13)
                         }
                     }
+                if thread.messages.count > 1 {
+                    Text(thread.messages.count, format: .number)
+                        .accessibilityLabel("\(thread.messages.count) messages")
+                        .font(theme.metadataFont).foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 0)
-                Text(thread.latest.timestamp)
+                if let focus {
+                    if showsCategory, let name = focus.category {
+                        Text(verbatim: name + "  ·").font(theme.metadataFont).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.tail).frame(maxWidth: 105, alignment: .trailing)
+                    } else if focus.newerCount > 0 {
+                        let count = focus.newerCount
+                        Text(count == 1 ? "1 newer reply  ·" : "\(count) newer replies  ·")
+                            .font(theme.metadataFont.weight(.medium)).foregroundStyle(.secondary)
+                            .lineLimit(1).fixedSize()
+                    }
+                }
+                Text(verbatim: (focus?.message ?? thread.latest).timestamp)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }
-            Text(thread.subject)
-                .font(theme.listSubjectFont)
-                .lineLimit(1)
-            Text(thread.preview)
+            HStack(spacing: 6) {
+                Text(thread.subject)
+                    .font(theme.listSubjectFont)
+                    .lineLimit(1)
+                if workspace?.hasJevSuggestion(in: thread) == true {
+                    JevIndicator()
+                }
+            }
+            Text(verbatim: focus?.preview ?? thread.preview)
                 .font(theme.previewFont)
                 .foregroundStyle(.secondary)
                 .lineLimit(theme.previewLines, reservesSpace: true)

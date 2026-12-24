@@ -69,6 +69,15 @@ public final class MailDatabase {
             "DELETE FROM records WHERE account=? AND category=? AND identity=?", [space.rawValue, category, key])
     }
 
+    func recordKeys(in space: MailSpace, category: String) throws -> [String] {
+        var keys: [String] = []
+        try execute("SELECT identity FROM records WHERE account=? AND category=?", [space.rawValue, category]) { row in
+            guard let key = sqlite3_column_text(row, 0) else { throw MailStoreError.database }
+            keys.append(String(cString: key))
+        }
+        return keys
+    }
+
     func records<Value: Decodable>(_ type: Value.Type, in space: MailSpace, category: String, key: String? = nil)
         throws -> [Value]
     {

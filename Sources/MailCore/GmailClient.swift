@@ -170,7 +170,8 @@ extension GmailAPI {
             messages.append(
                 RemoteMessage(
                     id: entry.id, threadID: thread.id, raw: raw,
-                    unread: entry.labels.contains("UNREAD"), date: entry.date))
+                    unread: entry.labels.contains("UNREAD"), date: entry.date,
+                    sent: entry.labelIds?.contains("SENT"), inInbox: entry.labels.contains("INBOX")))
         }
         guard !messages.isEmpty else { return nil }
         return GmailConversation(id: thread.id, revision: thread.historyId, messages: messages.reversed())

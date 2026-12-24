@@ -30,6 +30,7 @@ public actor ConnectedStore {
     private let client: any MailProviderClient
     private let folder: URL
     private var lastPage: [RemoteMessage]?
+    private var lastAlias: String?
     private var cacheURL: URL { folder.appending(path: "inbox.json") }
     private var databaseURL: URL { folder.appending(path: "mail.sqlite") }
 
@@ -56,42 +57,32 @@ public actor ConnectedStore {
     public func refresh(keeping references: Set<Int>, alias: String? = nil) async throws -> AccountMail? {
         let messages = try await client.inbox(limit: 50)
         try Task.checkCancellation()
-        guard messages != lastPage else { return nil }
-        let fresh = WireMail.threads(messages, account: identity.address)
-        guard messages.isEmpty || !fresh.isEmpty else { throw ProviderError.malformed }
         let previous = try cached()
         let database = try MailDatabase(url: databaseURL)
-        let placements = try reconcile(fresh, previous: previous, alias: alias, in: database)
+        let filing = try database.reconcileFiling(with: previous, in: identity.space)
+        if messages == lastPage, alias == lastAlias, !previous.isEmpty {
+            guard filing.changed else { return nil }
+            return AccountMail(space: identity.space, threads: previous, samplesAllowed: false)
+        }
+        let fresh = WireMail.threads(messages, account: identity.address, alias: alias)
+        guard messages.isEmpty || !fresh.isEmpty else { throw ProviderError.malformed }
         let pending = try database.pending(in: identity.space)
-        var keep = references.union(placements.filter { $0.destination != .inbox }.map(\.thread))
+        let tracked = filing.placements.filter { $0.destination != .inbox || $0.snapshot != nil }
+        let choices = try database.focusThreadIDs(in: identity.space).union(tracked.map(\.thread))
+        var keep = references.union(choices)
         keep.formUnion(try database.reminders(in: identity.space).map(\.thread))
         keep.formUnion(pending.compactMap(\.sourceThread))
         let freshIDs = Set(fresh.map(\.id))
         let retained = previous.filter { keep.contains($0.id) && !freshIDs.contains($0.id) }
-        let threads = fresh + retained
+        let threads = fresh.keepingEarlierMessages(from: previous, for: choices) + retained
         guard freshIDs.count == fresh.count else { throw ProviderError.malformed }
         let snapshot = Snapshot(identity: identity, threads: threads)
         try Task.checkCancellation()
         try JSONEncoder().encode(snapshot).write(to: cacheURL, options: .atomic)
+        _ = try database.reconcileFiling(with: threads, in: identity.space)
         lastPage = messages
+        lastAlias = alias
         return AccountMail(space: identity.space, threads: threads, samplesAllowed: false)
-    }
-
-    private func reconcile(_ fresh: [MailThread], previous: [MailThread], alias: String?, in database: MailDatabase)
-        throws
-        -> [Placement]
-    {
-        let prior = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let arrivals = Set(
-            fresh.compactMap { thread -> Int? in
-                guard let earlier = prior[thread.id] else { return nil }
-                let known = Set(earlier.messages.compactMap(\.remoteID))
-                return thread.messages.contains { message in
-                    guard let remote = message.remoteID else { return false }
-                    return !known.contains(remote) && !identity.permits(message.address, alias: alias)
-                } ? thread.id : nil
-            })
-        return try database.reopenSettled(arrivals, in: identity.space)
     }
 
     public func submit(_ item: Delivery, replyingTo thread: MailThread?, alias: String? = nil) async throws {
@@ -124,18 +115,6 @@ public actor ConnectedStore {
             try database.finishSubmission(item, in: identity.space, accepted: true)
         } catch {
             throw ProviderError.uncertain
-        }
-    }
-}
-
-extension MailDatabase {
-    fileprivate func reopenSettled(_ arrivals: Set<Int>, in space: MailSpace) throws -> [Placement] {
-        try transaction {
-            let existing = try placements(in: space)
-            for item in existing where item.destination == .settled && arrivals.contains(item.thread) {
-                try file(item.thread, in: space, destination: .inbox)
-            }
-            return existing
         }
     }
 }

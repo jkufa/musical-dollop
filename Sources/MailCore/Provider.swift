@@ -17,13 +17,20 @@ public struct RemoteMessage: Sendable, Equatable {
     public let raw: Data
     public let unread: Bool
     public let date: Date?
+    public let sent: Bool?
+    public let inInbox: Bool
 
-    public init(id: String, threadID: String? = nil, raw: Data, unread: Bool, date: Date? = nil) {
+    public init(
+        id: String, threadID: String? = nil, raw: Data, unread: Bool, date: Date? = nil,
+        sent: Bool? = false, inInbox: Bool = true
+    ) {
         self.id = id
         self.threadID = threadID
         self.raw = raw
         self.unread = unread
         self.date = date
+        self.sent = sent
+        self.inInbox = inInbox
     }
 }
 

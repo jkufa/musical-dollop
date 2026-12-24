@@ -63,12 +63,29 @@ struct TimingTests {
         workspace.run(.later)
         workspace.run(.resume(editor.id))
         #expect(workspace.editor === editor)
-        #expect(!workspace.showsConversation)
+        #expect(workspace.showsConversation)
+        #expect(workspace.mailbox == .allMail)
+        #expect(workspace.inbox.selected?.id == editor.draft.threadID)
         #expect(!workspace.settlesOnSend)
         let neighbor = workspace.inbox.selected
         workspace.send()
         #expect(workspace.inbox.selected == neighbor)
         #expect(!workspace.enabled(.undo))
+    }
+
+    @Test func snoozedMailRemainsAccessibleWithoutContradictoryFocusActions() throws {
+        let workspace = Workspace()
+        let thread = try #require(workspace.inbox.selected)
+        workspace.run(.snooze)
+        workspace.run(.later)
+        let reminder = try #require(workspace.session.reminders.first)
+        workspace.choose(.allMail)
+        workspace.select(thread.id)
+        #expect(!workspace.enabled(.toggleFocus))
+        workspace.openReminder(reminder)
+        #expect(workspace.inbox.selected == thread)
+        #expect(workspace.enabled(.toggleFocus))
+        #expect(workspace.session.reminders.isEmpty)
     }
 
     @Test func cancelSnoozeAndScheduledReplyRestoresEverything() throws {

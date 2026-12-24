@@ -1,6 +1,22 @@
+import Foundation
+
 public enum MessageBody: Equatable, Codable, Sendable {
     case plain(String)
     case html(String)
+}
+
+struct MailOrder: Codable, Comparable, Sendable {
+    let date: Date?
+    let position: Int
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        switch (lhs.date, rhs.date) {
+        case (nil, .some): true
+        case (.some, nil): false
+        case (let left?, let right?) where left != right: left < right
+        default: lhs.position > rhs.position
+        }
+    }
 }
 
 public struct MailMessage: Identifiable, Equatable, Codable, Sendable {
@@ -9,6 +25,8 @@ public struct MailMessage: Identifiable, Equatable, Codable, Sendable {
     public let address: String
     public let timestamp: String
     public let body: MessageBody
+    public let inlineImages: [String: Data]?
+    public let bodyText: String?
     public let deliveredTo: String?
     public let copies: [String]
     public let replyAddress: String?
@@ -16,17 +34,41 @@ public struct MailMessage: Identifiable, Equatable, Codable, Sendable {
     public let providerThreadID: String?
     public let internetMessageID: String?
     public let referenceIDs: [String]?
+    let order: MailOrder?
+    let outgoing: Bool?
+    let authored: Bool?
+    let inProviderInbox: Bool?
+    public let subject: String?
+
+    var needsHTMLText: Bool {
+        if case .html = body { bodyText == nil } else { false }
+    }
+
+    var readableText: String {
+        switch body {
+        case .plain(let text): text
+        case .html(let markup): bodyText ?? ReaderHTML.prepare(markup)?.text ?? ""
+        }
+    }
+
+    var preview: String {
+        String(readableText.prefix(4096).split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(240))
+    }
 
     init(
         id: Int, sender: String, address: String, timestamp: String, body: MessageBody, copies: [String] = [],
         deliveredTo: String? = nil, replyAddress: String? = nil, remoteID: String? = nil,
-        providerThreadID: String? = nil, internetMessageID: String? = nil, referenceIDs: [String]? = nil
+        providerThreadID: String? = nil, internetMessageID: String? = nil, referenceIDs: [String]? = nil,
+        inlineImages: [String: Data]? = nil, bodyText: String? = nil, order: MailOrder? = nil, outgoing: Bool? = nil,
+        authored: Bool? = nil, inProviderInbox: Bool? = nil, subject: String? = nil
     ) {
         self.id = id
         self.sender = sender
         self.address = address
         self.timestamp = timestamp
         self.body = body
+        self.inlineImages = inlineImages
+        self.bodyText = bodyText
         self.deliveredTo = deliveredTo
         self.copies = copies
         self.replyAddress = replyAddress
@@ -34,6 +76,11 @@ public struct MailMessage: Identifiable, Equatable, Codable, Sendable {
         self.providerThreadID = providerThreadID
         self.internetMessageID = internetMessageID
         self.referenceIDs = referenceIDs
+        self.order = order
+        self.outgoing = outgoing
+        self.authored = authored
+        self.inProviderInbox = inProviderInbox
+        self.subject = subject
     }
 }
 
@@ -44,6 +91,27 @@ public struct MailThread: Identifiable, Equatable, Codable, Sendable {
     public let unread: Bool
     public let messages: [MailMessage]
     public let latest: MailMessage
+
+    private enum CodingKeys: CodingKey {
+        case id, subject, preview, unread, messages
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(Int.self, forKey: .id)
+        subject = try values.decode(String.self, forKey: .subject)
+        unread = try values.decode(Bool.self, forKey: .unread)
+        messages = try values.decode([MailMessage].self, forKey: .messages)
+        guard let last = messages.last else {
+            throw DecodingError.dataCorruptedError(forKey: .messages, in: values, debugDescription: "Empty thread")
+        }
+        latest = last
+        if last.needsHTMLText, last.remoteID != nil {
+            preview = last.preview
+        } else {
+            preview = try values.decode(String.self, forKey: .preview)
+        }
+    }
 
     init(id: Int, subject: String, preview: String, unread: Bool, earlier: [MailMessage] = [], latest: MailMessage) {
         self.id = id

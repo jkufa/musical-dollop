@@ -33,6 +33,7 @@ struct OutboxTests {
     @Test func senderRulesAreReversibleAndScoped() throws {
         let database = try MailDatabase()
         let workspace = Workspace(database: database)
+        workspace.select(2)
         let source = try #require(workspace.inbox.selected)
         let rule = SenderRule(address: source.latest.address, kind: .block)
         workspace.updateRule(rule, enabled: true)

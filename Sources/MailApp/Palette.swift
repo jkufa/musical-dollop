@@ -12,6 +12,7 @@ struct Palette: View {
     var body: some View {
         ZStack(alignment: .top) {
             Button {
+                if workspace.step == .suggestions, JevMessageActions.isRepeatedClick() { return }
                 workspace.togglePalette()
             } label: {
                 Rectangle().fill(.black.opacity(0.16))
@@ -37,6 +38,9 @@ struct Palette: View {
                 }
                 .padding(16)
                 Divider()
+                if let preview = workspace.suggestionPreview {
+                    suggestionHeader(preview)
+                }
                 ScrollViewReader { reader in
                     let options = workspace.paletteOptions
                     let index = workspace.highlight
@@ -46,8 +50,10 @@ struct Palette: View {
                             ForEach(options) { option in
                                 commandButton(option, selected: selected == option.id)
                             }
-                            if options.isEmpty {
-                                Text("No matching commands")
+                            if workspace.awaitingSuggestion {
+                                askingRow
+                            } else if options.isEmpty {
+                                Text(emptyMessage)
                                     .foregroundStyle(.secondary)
                                     .padding(18)
                             }
@@ -63,6 +69,7 @@ struct Palette: View {
                         reader.scrollTo(VerticalEdge.top, anchor: .top)
                     }
                     .onChange(of: workspace.step) { _, _ in
+                        guard workspace.palette else { return }
                         reader.scrollTo(VerticalEdge.top, anchor: .top)
                         searching = true
                     }
@@ -76,20 +83,87 @@ struct Palette: View {
             .padding(.top, 100)
         }
         .onAppear { searching = true }
+        .onChange(of: workspace.suggestionSession, initial: true) { announceSuggestions() }
+        .onChange(of: workspace.suggestionPreview == nil) { _, unavailable in
+            if unavailable { announceSuggestions() }
+        }
+    }
+
+    private func announceSuggestions() {
+        guard workspace.step == .suggestions else { return }
+        let message = workspace.suggestionPreview.map { $0.announcement ?? "" } ?? emptyMessage
+        guard !message.isEmpty else { return }
+        AccessibilityNotification.Announcement(message).post()
+    }
+
+    private var askingRow: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("Asking Delight…")
+            Spacer()
+            Text("Esc closes this menu. The request continues.").font(.callout)
+        }
+        .lineLimit(1)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var emptyMessage: String {
+        if workspace.step == .suggestions && workspace.suggestionPreview == nil {
+            return "Suggestions for this email are no longer available."
+        }
+        return "No matching commands"
+    }
+
+    private func suggestionHeader(_ preview: SuggestionPreview) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(verbatim: preview.sender).fontWeight(.medium)
+                Text(verbatim: preview.subject).foregroundStyle(.secondary).layoutPriority(-1)
+                Spacer(minLength: 0)
+                Text(verbatim: preview.timestamp).foregroundStyle(.secondary).fixedSize()
+            }
+            .lineLimit(1)
+            if let notice = preview.notice {
+                Text(verbatim: notice).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if preview.requiresSelection {
+                Text("Select an action with ↑ or ↓, then press Return.").foregroundStyle(.secondary)
+            }
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
     }
 
     private func commandButton(_ option: PaletteOption, selected: Bool) -> some View {
         let command = option.id
+        let showReturn = selected && (!workspace.query.isEmpty || workspace.step == .suggestions)
         return Button {
+            if case .suggestion = command, JevMessageActions.isRepeatedClick() { return }
             workspace.run(command)
         } label: {
             HStack {
-                Image(systemName: command.symbol)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-                Text(option.title).lineLimit(1)
+                switch command {
+                case .category(let name), .categorize(.some(let name)):
+                    CategoryLabel(name: name, appearance: workspace.appearance(for: name)).lineLimit(1)
+                default:
+                    Image(systemName: command.symbol)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    if case .suggestion(.categorize(let name), _) = command {
+                        let label = CategoryLabel(name: name, appearance: workspace.appearance(for: name))
+                        Text("Categorize as \(label.text)").lineLimit(1)
+                    } else {
+                        Text(option.title).lineLimit(1)
+                    }
+                }
                 Spacer()
-                Text(selected && !workspace.query.isEmpty ? "↩" : command.paletteHint)
+                Text(showReturn ? "↩" : command.paletteHint)
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 12)

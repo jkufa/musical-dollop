@@ -28,17 +28,18 @@ struct MailQuery {
         }
     }
 
-    func matches(_ thread: MailThread, indexedText: Data? = nil) -> Bool {
-        terms.allSatisfy { term in
+    func matches(_ thread: MailThread, indexedText: Data? = nil, cachedFields: [String]? = nil) -> Bool {
+        lazy var fields = cachedFields ?? thread.searchFields
+        return terms.allSatisfy { term in
             switch term {
             case .recipient(let alias):
                 return thread.messages.contains { ($0.deliveredTo?.lowercased() ?? address) == alias }
             case .text(let word, let bytes):
                 if let bytes, let indexedText { return indexedText.range(of: bytes) != nil }
-                return thread.searchFields.contains { $0.localizedStandardContains(word) }
+                return fields.contains { $0.localizedStandardContains(word) }
             case .localized(let word, let candidate):
                 if let indexedText, indexedText.range(of: candidate) == nil { return false }
-                return thread.searchFields.contains { $0.localizedStandardContains(word) }
+                return fields.contains { $0.localizedStandardContains(word) }
             }
         }
     }
@@ -48,7 +49,7 @@ final class MailCatalog: Sendable {
     let threads: [MailThread]
     let aliases: [String]
     private let locale: Locale
-    private let index: [Data?]
+    private let index: [(text: Data?, fields: [String]?)]
 
     init(_ threads: [MailThread]) {
         self.threads = threads
@@ -56,10 +57,12 @@ final class MailCatalog: Sendable {
         let locale = Locale.current
         self.locale = locale
         index = threads.map { thread in
-            let text = thread.searchFields.joined(separator: "\n")
+            let fields = thread.searchFields
+            if thread.messages.contains(where: \.needsHTMLText) { return (nil, fields) }
+            let text = fields.joined(separator: "\n")
             guard text.unicodeScalars.allSatisfy({ $0.isASCII || CharacterSet.punctuationCharacters.contains($0) })
-            else { return nil }
-            return Data(text.lowercased(with: locale).utf8)
+            else { return (nil, nil) }
+            return (Data(text.lowercased(with: locale).utf8), nil)
         }
     }
 
@@ -70,7 +73,8 @@ final class MailCatalog: Sendable {
         for offset in threads.indices {
             if offset.isMultiple(of: 64), cancelled() { return [] }
             let thread = threads[offset]
-            if query.matches(thread, indexedText: index[offset]) { matches.append(thread) }
+            let entry = index[offset]
+            if query.matches(thread, indexedText: entry.text, cachedFields: entry.fields) { matches.append(thread) }
         }
         return matches
     }
@@ -78,11 +82,7 @@ final class MailCatalog: Sendable {
 
 extension MailThread {
     fileprivate var searchFields: [String] {
-        [subject, preview]
-            + messages.flatMap { message in
-                switch message.body {
-                case .plain(let text), .html(let text): [message.sender, message.address, text]
-                }
-            }
+        let headings = if case .html = latest.body { [subject] } else { [subject, preview] }
+        return headings + messages.flatMap { [$0.sender, $0.address, $0.readableText] }
     }
 }

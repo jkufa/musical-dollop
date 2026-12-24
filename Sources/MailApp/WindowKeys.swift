@@ -79,9 +79,11 @@ struct WindowKeys: NSViewRepresentable {
 }
 
 extension Workspace {
+    var editingText: Bool { (NSApp?.keyWindow?.firstResponder as? NSTextView)?.isEditable == true }
+
     private func dismiss() -> Bool {
         if palette {
-            if step == nil { togglePalette() } else { showPalette() }
+            if step == nil || step == .suggestions { togglePalette() } else { showPalette() }
         } else if editor != nil {
             run(.fold)
         } else if zen {
@@ -93,10 +95,16 @@ extension Workspace {
     }
 
     func handleKey(_ event: NSEvent, editing: Bool, composing: Bool = false) -> Bool {
-        guard accounts?.presented != true else { return false }
-        guard !guidePresented else { return false }
+        guard !sheetPresented else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if handleWindowAction(event, modifiers: modifiers) { return true }
+        if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "a" {
+            if !editing && !palette && !event.isARepeat { run(.suggestions) }
+            return true
+        }
+        if step == .suggestions, highlight < 0, event.isARepeat, modifiers.isEmpty { return true }
+        if handleWindowAction(event, modifiers: modifiers) || (editing && ignoresTyping(event, modifiers: modifiers)) {
+            return true
+        }
         if modifiers == .command && event.keyCode == 36 && editing && composing && !palette && editor != nil {
             if !event.isARepeat { send() }
             return true
@@ -109,6 +117,11 @@ extension Workspace {
         }
         guard modifiers.isEmpty, palette || !editing || (event.keyCode == 53 && editor != nil) else { return false }
         return navigate(event)
+    }
+
+    private func ignoresTyping(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let leavesField = [48, 53].contains(event.keyCode)
+        return awaitingSuggestion && !leavesField && modifiers.isDisjoint(with: [.command, .control])
     }
 
     private func handleWindowAction(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
@@ -167,6 +180,7 @@ extension Workspace {
             return ["1": .space(.work), "2": .space(.personal), "n": .compose, "r": .reply, "j": .jump, "f": .search][
                 key]
         case [.command, .shift]:
+            if key == "f" && !editing { return .toggleFocus }
             return ["r": .replyAll, "s": .schedule, "d": .density, "l": .samples][key]
         case [.command, .option]:
             return ["s": .sidebar, "z": .zen, "u": .undoSend][key]

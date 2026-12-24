@@ -54,8 +54,10 @@ struct CommandGuide: View {
                 row(.next)
                 row(.previous)
                 row(.settle)
+                row(.toggleFocus, "Add to or remove from Focus")
+                row(.suggestions, "Delight suggestions")
                 row(.move)
-                row(.undo)
+                row(.undo, "Undo change")
                 row("Block or unsubscribe", "•••")
             }
             group("View", symbol: "sidebar.left") {

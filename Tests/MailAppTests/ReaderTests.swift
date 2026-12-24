@@ -1,0 +1,372 @@
+import SwiftUI
+import Testing
+import WebKit
+
+@testable import MailApp
+@testable import MailCore
+
+@MainActor
+@Suite(.serialized)
+struct ReaderTests {
+    private let logo =
+        "iVBORw0KGgoAAAANSUhEUgAAAA4AAABQCAIAAACmrtMBAAAAJklEQVR4nO3KMQ0AAAwDoM6/6NVCBZBw"
+        + "kvytVFVVVVVVVVVV1b0WwgpgPevjHWoAAAAASUVORK5CYII="
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func localDocumentGrowsAndShrinksAroundSenderLayout(_ scheme: ColorScheme) async throws {
+        let raw = """
+            From: Reports <reports@example.org>
+            Subject: Activity
+            Content-Type: multipart/alternative; boundary=choices
+
+            --choices
+            Content-Type: text/plain
+
+            Summary\(String(repeating: "\n", count: 18))See report
+            --choices
+            Content-Type: multipart/related; boundary=notice
+
+            --notice
+            Content-Type: text/html; charset=utf-8
+
+            <style>@media (max-width: 400px) { table[class="columns"] td { display:block } }</style>
+            <script>document.body.remove()</script><base href="https://unwanted.invalid">
+            <table class="columns" cellpadding="12" cellspacing="0" width="100%"><tr>
+            <td><img src="cid:logo" alt="Reports"></td>
+            <td dir="rtl" lang="he">\(String(repeating: "א ב ג ד ה ו ז ח ט ", count: 120))</td>
+            </tr></table>
+            <img src="https://images.example.org/photo.png" srcset="https://unwanted.invalid/photo" alt="Map">
+            <a href="https://example.org/report" onclick="alert(1)">Read report</a>
+            --notice
+            Content-Type: image/png
+            Content-ID: <logo>
+            Content-Transfer-Encoding: base64
+
+            \(logo)
+            --notice--
+            --choices--
+            """
+        let message = RemoteMessage(id: "report", raw: Data(raw.utf8), unread: false)
+        let threads = WireMail.threads([message], account: "reader@example.org")
+        let cached = try JSONDecoder().decode([MailThread].self, from: JSONEncoder().encode(threads))
+        let thread = try #require(cached.first)
+        let app = ReaderWindow()
+        defer { app.close() }
+        let image = try #require(Data(base64Encoded: logo))
+        var loads: [Bool] = []
+        let services = ReaderServices(load: { sources, inline, remote in
+            loads.append(remote)
+            var images = await ReaderImages.load(sources, inline: inline, allowRemote: false)
+            if remote { images[1] = ReaderImage(data: image, mimeType: "image/png") }
+            return images
+        })
+        let view = try app.show(thread, services: services, scheme: scheme)
+        let document = try #require(view.navigationDelegate as? ReaderDocument)
+        let ready = """
+            document.images[0]?.naturalWidth === 14 &&
+            document.images[0].getBoundingClientRect().width === 14 &&
+            document.images[0].src.startsWith('delight-image://asset/') &&
+            getComputedStyle(document.querySelector('td')).paddingLeft === '12px' &&
+            getComputedStyle(document.querySelector('td[lang]')).direction === 'rtl' &&
+            document.links[0].getBoundingClientRect().bottom <= innerHeight
+            """
+        try await app.wait(for: view, condition: ready)
+        #expect(!view.configuration.websiteDataStore.isPersistent)
+        #expect(!view.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        #expect(!view.allowsLinkPreview)
+        #expect(view.enclosingScrollView != nil)
+        #expect(loads == [false])
+        #expect(document.remote == .blocked)
+        let initial = view.bounds.height
+        #expect(initial > 360)
+        let policy = """
+            !document.querySelector('script, base, [onclick], [srcset]') &&
+            getComputedStyle(document.documentElement).colorScheme === "light dark" &&
+            !document.images[1].hasAttribute('src') && document.images[1].alt === 'Map' &&
+            document.links[0].title === 'https://example.org/report' &&
+            document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.includes("default-src 'none'")
+            """
+        try await app.wait(for: view, condition: policy)
+        app.resize(to: 320)
+        try await app.wait(
+            for: view, condition: ready + " && getComputedStyle(document.querySelector('td')).display === 'block'")
+        let narrow = view.bounds.height
+        #expect(narrow > initial)
+        app.resize(to: 480)
+        try await app.wait(for: view, condition: ready)
+        #expect(view.bounds.height < narrow && view.bounds.height > initial)
+        app.resize(to: 680)
+        try await app.wait(for: view, condition: ready)
+        #expect(view.bounds.height == initial)
+        document.loadRemoteImages()
+        try await app.wait(for: view, condition: ready + " && document.images[1].naturalHeight === 80")
+        #expect(view.bounds.height > initial)
+        #expect(loads == [false, true])
+        #expect(document.remote == .unavailable)
+    }
+
+    @Test func expandedBodiesShareOneScrollerAndKeepConsentIndependent() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        func body(_ id: Int) -> HTMLMessage {
+            let markup = "<p>Message \(id)</p><img src=\"https://images.example.org/\(id)\" alt=\"Map\">"
+            let message = MailMessage(
+                id: id, sender: "Reports", address: "reports@example.org", timestamp: "", body: .html(markup))
+            return HTMLMessage(message: message, markup: markup)
+        }
+        var loads: [String] = []
+        let services = ReaderServices(load: { sources, _, remote in
+            if remote { loads += sources }
+            return [:]
+        })
+        app.host.rootView = AnyView(
+            ScrollView {
+                VStack {
+                    body(1)
+                    body(2)
+                }
+                .frame(width: app.width)
+            }
+            .environment(\.readerServices, services))
+        app.host.needsLayout = true
+        app.host.layoutSubtreeIfNeeded()
+        let views = app.bodies.sorted { lhs, rhs in
+            lhs.convert(lhs.bounds, to: app.host).minY < rhs.convert(rhs.bounds, to: app.host).minY
+        }
+        try #require(views.count == 2)
+        let first = views[0]
+        let latest = views[1]
+        let earlier = try #require(first.navigationDelegate as? ReaderDocument)
+        let document = try #require(latest.navigationDelegate as? ReaderDocument)
+        try await waitUntil { earlier.remote == .blocked && document.remote == .blocked }
+        earlier.loadRemoteImages()
+        try await waitUntil { earlier.remote == .failed }
+        #expect(loads == ["https://images.example.org/1"])
+        earlier.loadRemoteImages()
+        try await waitUntil { earlier.remote == .failed }
+        #expect(loads == Array(repeating: "https://images.example.org/1", count: 2))
+        #expect(document.remote == .blocked)
+        #expect(first.enclosingScrollView === latest.enclosingScrollView)
+        let above = first.convert(first.bounds, to: app.host)
+        let below = latest.convert(latest.bounds, to: app.host)
+        #expect(!above.intersects(below))
+    }
+
+    @Test(arguments: [false, true])
+    func imageOnlyMessagesRetainTheirHeightAndImageAction(remote: Bool) async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let source = remote ? "https://images.example.org/drawing" : "cid:drawing"
+        let data = try #require(Data(base64Encoded: logo))
+        let message = MailMessage(
+            id: 1, sender: "Workshop", address: "studio@example.org", timestamp: "Monday",
+            body: .html(#"<img height="40" alt="" src="\#(source)">"#),
+            inlineImages: remote ? nil : [source: data])
+        let thread = MailThread(id: 1, subject: "Drawing", preview: "", unread: false, latest: message)
+        let services = ReaderServices(load: { sources, inline, allowed in
+            if allowed { return [0: ReaderImage(data: data, mimeType: "image/png")] }
+            return await ReaderImages.load(sources, inline: inline, allowRemote: false)
+        })
+        let view = try app.show(thread, services: services)
+        let document = try #require(view.navigationDelegate as? ReaderDocument)
+        if remote {
+            try await waitUntil { document.remote == .blocked }
+            try await app.wait(for: view, condition: "!document.images[0].src")
+            document.loadRemoteImages()
+        }
+        try await app.wait(
+            for: view,
+            condition: """
+                document.images[0].naturalHeight === 80 &&
+                document.images[0].getBoundingClientRect().height === 40 &&
+                document.images[0].getBoundingClientRect().width === 7
+                """)
+        #expect(document.failure == nil)
+    }
+
+    @Test func replacingContentCancelsRemoteWorkAndRequiresFreshConsent() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let image = try #require(Data(base64Encoded: logo))
+        var loads: [Bool] = []
+        var cancelled = false
+        let services = ReaderServices(load: { _, _, remote in
+            loads.append(remote)
+            guard remote else { return [:] }
+            do { try await Task.sleep(for: .seconds(10)) } catch { cancelled = Task.isCancelled }
+            return [0: ReaderImage(data: image, mimeType: "image/png")]
+        })
+        func thread(_ name: String) -> MailThread {
+            let message = MailMessage(
+                id: 1, sender: "Reports", address: "reports@example.org", timestamp: "",
+                body: .html("<img src=\"https://images.example.org/\(name)\" alt=\"\(name)\">"),
+                bodyText: "Fallback for \(name)")
+            return MailThread(id: 1, subject: "Report", preview: name, unread: false, latest: message)
+        }
+        let first = try app.show(thread("First"), services: services)
+        let document = try #require(first.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.remote == .blocked }
+        document.loadRemoteImages()
+        try await waitUntil { loads == [false, true] }
+        let second = try app.show(thread("Second"), services: services)
+        try await waitUntil { cancelled && loads == [false, true, false] }
+        try await app.wait(for: second, condition: "document.images[0]?.alt === 'Second' && !document.images[0].src")
+        let current = try #require(second.navigationDelegate as? ReaderDocument)
+        #expect(current.remote == .blocked)
+        current.webViewWebContentProcessDidTerminate(second)
+        #expect(current.failure?.text == "Fallback for Second")
+    }
+
+    @Test func excessiveHeightFallsBackToReadingText() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let tall = String(repeating: "<div style=\"height:2000px\">Row</div>", count: 55)
+        let message = MailMessage(
+            id: 1, sender: "Reports", address: "reports@example.org", timestamp: "", body: .html(tall),
+            bodyText: "Report summary")
+        let thread = MailThread(id: 1, subject: "Report", preview: "Summary", unread: false, latest: message)
+        let view = try app.show(thread, services: ReaderServices())
+        let document = try #require(view.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.failure?.text == "Report summary" }
+    }
+
+    @Test func keyboardAndPointerOpenOnlyTheSelectedLink() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        var openings: [URL] = []
+        let services = ReaderServices(open: { openings.append($0) })
+        let destination = "https://example.org/path"
+        let message = MailMessage(
+            id: 1, sender: "Reports", address: "reports@example.org", timestamp: "",
+            body: .html("<a href=\"\(destination)\">View report</a>"))
+        let thread = MailThread(id: 1, subject: "Report", preview: "View report", unread: false, latest: message)
+        let view = try app.show(thread, services: services)
+        try await app.wait(for: view, condition: "document.links[0]?.title === '\(destination)'")
+        #expect(openings.isEmpty)
+        try #require(app.window.makeFirstResponder(view))
+        _ = try await view.callAsyncJavaScript("document.links[0].focus()", contentWorld: .defaultClient)
+        let key = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: app.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false, keyCode: 36))
+        view.keyDown(with: key)
+        try await waitUntil { !openings.isEmpty }
+        #expect(openings.map(\.absoluteString) == [destination])
+        _ = try await view.callAsyncJavaScript("document.links[0].target = '_blank'", contentWorld: .defaultClient)
+        let point = view.convert(NSPoint(x: 8, y: view.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: app.window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            if type == .leftMouseDown { view.mouseDown(with: event) } else { view.mouseUp(with: event) }
+        }
+        try await waitUntil { openings.count >= 2 }
+        #expect(openings.map(\.absoluteString) == [destination, destination])
+        #expect(view.url?.absoluteString == "about:blank")
+    }
+
+    private func waitUntil(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(ready())
+    }
+
+    @Test func plainLinksKeepOriginalWhitespaceAndOnlyValidatedURLs() async throws {
+        let text = "🗓\n\n  https://example.org/path?key=value  \n\nfile:///tmp/test\nhttps://user@example.org"
+        let result = await PlainMessage.detectLinks(in: text)
+        let linked = try #require(result)
+        #expect(String(linked.characters) == text)
+        #expect(linked.runs.compactMap { $0.link?.absoluteString } == ["https://example.org/path?key=value"])
+    }
+
+    @Test func plainAddressesAndBareDomainsUseDetectedDestinations() async throws {
+        let text = "Contact team@example.org or visit www.example.org."
+        let value = await PlainMessage.detectLinks(in: text)
+        let linked = try #require(value)
+        #expect(String(linked.characters) == text)
+        let links = linked.runs.compactMap(\.link)
+        try #require(links.count == 2)
+        #expect(links.first?.absoluteString == "mailto:team@example.org")
+        #expect(links.last?.host == "www.example.org")
+    }
+}
+
+@MainActor
+private final class ReaderWindow {
+    let window: NSWindow
+    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    let theme = MailTheme(density: .comfortable)
+    var width: CGFloat = 680
+
+    init() {
+        _ = NSApplication.shared
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width + 2 * theme.readerInset, height: 640),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        host.sizingOptions = []
+        window.contentView = host
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    func show(_ thread: MailThread, services: ReaderServices, scheme: ColorScheme = .light) throws -> WKWebView {
+        host.rootView = AnyView(
+            ThreadReader(thread: thread, reading: false, replying: false)
+                .environment(\.readerServices, services)
+                .environment(\.colorScheme, scheme))
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        return try #require(bodies.first)
+    }
+
+    var bodies: [WKWebView] {
+        func find(in view: NSView) -> [WKWebView] {
+            if let web = view as? WKWebView { return [web] }
+            return view.subviews.flatMap { find(in: $0) }
+        }
+        return find(in: host)
+    }
+
+    func resize(to width: CGFloat) {
+        self.width = width
+        window.setContentSize(NSSize(width: width + 2 * theme.readerInset, height: 640))
+    }
+
+    private struct Timeout: Error {
+        let bounds: CGRect
+        let state: String
+    }
+
+    func wait(for view: WKWebView, condition: String) async throws {
+        let deadline = ContinuousClock.now + .seconds(6)
+        var state = "Awaiting layout"
+        while ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            if view.alphaValue > 0, !view.isLoading, view.bounds.width == width {
+                let script = """
+                    const body = document.querySelector('delight-body');
+                    if (!body || !(\(condition))) return "Awaiting content";
+                    const measured = Math.ceil(body.getBoundingClientRect().height);
+                    if (innerWidth !== width || innerHeight !== height || measured !== height)
+                      return [innerWidth, innerHeight, measured].join(',');
+                    return "ready";
+                    """
+                let result = try await view.callAsyncJavaScript(
+                    script, arguments: ["width": width, "height": view.bounds.height], contentWorld: .defaultClient)
+                state = try #require(result as? String)
+                if state == "ready" { return }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw Timeout(bounds: view.bounds, state: state)
+    }
+}

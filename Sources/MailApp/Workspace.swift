@@ -4,6 +4,7 @@ import MailCore
 @Observable
 final class SpaceSession {
     var mail: AccountMail
+    var categorySettings = CategorySettings()
     var searching = false
     var searchRequest = 0
     @ObservationIgnored var sampleTask: Task<Void, Never>?
@@ -42,6 +43,7 @@ final class SpaceSession {
 
     init(_ prepared: PreparedSpace) {
         mail = prepared.mail
+        self.categorySettings = CategorySettings(styles: prepared.categoryStyles)
         outbox = prepared.outbox
         reminders = prepared.reminders
     }
@@ -53,6 +55,7 @@ final class Workspace {
     let personal: SpaceSession
     let database: MailDatabase?
     let connection: ConnectedMailbox?
+    let jev: JevReview?
     weak var accounts: AccountCenter?
     let previewReader = PreviewReader()
     var storageWarning: String?
@@ -69,10 +72,11 @@ final class Workspace {
     var drafts: [DraftEditor] { library.drafts(in: space) }
     var reply: DraftEditor? {
         guard let selected = inbox.selected else { return nil }
-        return library.firstDraft(in: space, thread: selected.id)
+        return replyDraft(for: selected.latest, in: selected)
     }
     var folded: DraftEditor? {
-        reply ?? library.firstDraft(in: space, thread: nil)
+        inbox.selected.flatMap { library.firstDraft(in: space, thread: $0.id) }
+            ?? library.firstDraft(in: space, thread: nil)
     }
     var showsConversation: Bool {
         guard let editor else { return true }
@@ -85,15 +89,28 @@ final class Workspace {
     private(set) var palette = false {
         didSet {
             if palette { session.cancelSearch() }
+            suggestionMenu = palette ? SuggestionPreview(self).map { (UUID(), $0) } : nil
         }
     }
     var step: MailCommand?
+    private var categoryTarget: (space: MailSpace, thread: Int)?
+    private var suggestionMenu: (id: UUID, preview: SuggestionPreview)?
     var query = "" {
         didSet {
-            if query != oldValue { highlight = 0 }
+            if query != oldValue { highlight = initialHighlight }
         }
     }
-    var highlight = 0
+    @ObservationIgnored private var highlightedMainCommand: MailCommand?
+    var highlight = 0 {
+        didSet {
+            guard step == nil, suggestionMenu != nil else {
+                highlightedMainCommand = nil
+                return
+            }
+            let options = paletteOptions
+            highlightedMainCommand = options.indices.contains(highlight) ? options[highlight].id : nil
+        }
+    }
 
     convenience init(
         threads: [MailThread] = SampleMail.work(), file: DraftFile? = nil, database: MailDatabase? = nil,
@@ -106,8 +123,9 @@ final class Workspace {
                 file: file, database: database ?? (file == nil ? try? MailDatabase() : nil)))
     }
 
-    init(_ prepared: PreparedWorkspace, connection: ConnectedMailbox? = nil) {
+    init(_ prepared: PreparedWorkspace, connection: ConnectedMailbox? = nil, jev: JevReview? = nil) {
         self.connection = connection
+        self.jev = jev
         space = connection?.identity.space ?? .work
         database = prepared.database
         database?.useInteractiveTimeout()
@@ -143,11 +161,22 @@ final class Workspace {
     }
 
     func choose(_ folder: Mailbox) {
+        prepareForSection()
+        session.collection = folder.isCollection ? folder : nil
+        if !folder.isCollection { session.mail.choose(folder) }
+    }
+
+    func chooseCategory(_ name: String) {
+        guard categoryNames.contains(name) else { return }
+        prepareForSection()
+        session.collection = nil
+        session.mail.chooseCategory(name)
+    }
+
+    private func prepareForSection() {
         session.editor = nil
         session.zen = false
         session.collectionSearch = nil
-        session.collection = folder.isCollection ? folder : nil
-        if !folder.isCollection { session.mail.choose(folder) }
         clearNotice()
     }
 
@@ -159,7 +188,9 @@ final class Workspace {
 
     private func prepareForSelection() {
         session.editor = nil
-        if let notice = session.notice, !notice.undoFiling || session.mail.lastDestination != .settled {
+        if let notice = session.notice,
+            !notice.undoFiling || !session.mail.canUndoFocus && session.mail.lastDestination != .settled
+        {
             clearNotice()
         }
     }
@@ -175,7 +206,15 @@ final class Workspace {
         case .sidebar: sidebar && !zen ? "Hide sidebar" : "Show sidebar"
         case .samples: largeSample ? "Restore sample inbox" : "Load 10,000 threads"
         case .space(let target): "Switch to " + target.rawValue
+        default: messageTitle(for: command)
+        }
+    }
+
+    private func messageTitle(for command: MailCommand) -> String {
+        switch command {
         case .reply: reply == nil ? "Reply" : "Resume reply"
+        case .toggleFocus: focusActionTitle
+        case .undo where session.mail.canUndoFocus: "Undo change"
         case .recall(let id): session.undoableSends.first { $0.id == id }?.recallLabel ?? ""
         case .resume(let identifier): "Draft · " + (drafts.first { $0.id == identifier }?.draft.preview ?? "")
         case .tomorrow: "Tomorrow at " + deliveryTime(.tomorrow).formatted(date: .omitted, time: .shortened)
@@ -189,20 +228,63 @@ final class Workspace {
         case .previous: !composingNew && (selectedIndex ?? 0) > 0
         case .next: !composingNew && (selectedIndex ?? 0) < rowCount - 1
         case .density: !zen
-        case .section(let folder): space.sections.contains(folder)
+        case .section(let folder): mailSections.contains(folder) || mailFilters.contains(folder)
+        case .toggleFocus: enabled(.move) && (palette || !editingText) && targetAllowsFocus
+        case .suggestions, .suggestion: suggestionEnabled(command)
         case .samples: connection == nil && !zen && !mailbox.isCollection && space == .work && editor == nil
         case .space(let target): target != space
         default: messageEnabled(command)
         }
     }
 
+    private func suggestionEnabled(_ command: MailCommand) -> Bool {
+        guard command == .suggestions else { return suggestionCommands.contains(command) }
+        guard step == nil, palette || !editingText, let preview = SuggestionPreview(self) else { return false }
+        return !palette || suggestionMenu?.preview == preview
+    }
+
+    var suggestionPreview: SuggestionPreview? {
+        guard step == .suggestions, let preview = suggestionMenu?.preview,
+            preview == SuggestionPreview(self, target: preview.target)
+        else { return nil }
+        return preview
+    }
+
+    var awaitingSuggestion: Bool { suggestionPreview?.state == .requesting }
+
+    var suggestionSession: UUID? { step == .suggestions ? suggestionMenu?.id : nil }
+
+    private func showSuggestions(_ preview: SuggestionPreview) {
+        suggestionMenu = (UUID(), preview)
+        query = ""
+        highlight = initialHighlight
+    }
+
+    func suggestionResolved(_ request: UUID, for target: MailTarget) {
+        guard let next = suggestionMenu?.preview.updated(after: request, for: target, in: self) else { return }
+        if step == .suggestions {
+            if !next.asksOnReturn { showSuggestions(next) }
+        } else if step == nil {
+            suggestionMenu = (UUID(), next)
+        }
+    }
+
+    private var suggestionCommands: [MailCommand] {
+        guard let suggestionPreview, let id = suggestionMenu?.id else { return [] }
+        return suggestionPreview.actions.map { .suggestion($0, session: id) }
+    }
+
     private func messageEnabled(_ command: MailCommand) -> Bool {
         switch command {
         case .reply: inbox.selected != nil && !composingNew && editor == nil
-        case .replyAll: enabled(.reply) && reply == nil && inbox.selected?.latest.copies.isEmpty == false
+        case .replyAll: enabled(.reply) && reply == nil && inbox.selected.map { canReplyAll(to: $0.latest) } == true
         case .settle: enabled(.move) && mailbox.folder == .inbox
-        case .undo: !mailbox.isCollection && session.mail.lastDestination != nil && editor == nil
-        case .move: inbox.selected != nil && editor == nil
+        case .undo:
+            !mailbox.isCollection && (session.mail.canUndoFocus || session.mail.lastDestination != nil) && editor == nil
+        case .move: inbox.selected != nil && editor == nil && !sheetPresented
+        case .categorize:
+            step == .move && categoryTarget?.space == space && categoryTarget?.thread == inbox.selected?.id
+                && enabled(.move)
         case .file(let folder): enabled(.move) && space.destinations.contains(folder) && folder != mailbox.folder
         case .fold: editor != nil
         case .resume(let identifier): drafts.contains { $0.id == identifier }
@@ -233,8 +315,21 @@ final class Workspace {
 
     func run(_ command: MailCommand) {
         guard enabled(command) else { return }
-        if [.move, .schedule, .jump, .snooze, .followUp].contains(command) {
+        if [.move, .suggestions, .schedule, .jump, .snooze, .followUp].contains(command) {
             showPalette(step: command)
+            return
+        }
+        if case .suggestion(let action, _) = command {
+            if let next = reviewSuggestion(action) {
+                showSuggestions(next)
+            } else {
+                togglePalette()
+            }
+            return
+        }
+        if case .categorize(let name) = command, let target = categoryTarget {
+            togglePalette()
+            categorize(thread: target.thread, as: name)
             return
         }
         if command == .undoSend {
@@ -296,20 +391,12 @@ final class Workspace {
         case .guide: guidePresented = true
         case .search: startSearch()
         case .section(let folder): choose(folder)
-        case .nextSection, .previousSection:
-            let sections = space.sections
-            guard let index = sections.firstIndex(of: mailbox) else { return }
-            let offset = command == .nextSection ? 1 : -1
-            choose(sections[(index + offset + sections.count) % sections.count])
+        case .category(let name): chooseCategory(name)
+        case .nextSection, .previousSection: cycleSection(by: command == .nextSection ? 1 : -1)
         case .settle: file(.settled)
         case .file(let folder): file(folder)
-        case .undo:
-            guard let thread = session.mail.lastFiled else { return }
-            session.cancelSearch()
-            var updated = session.mail
-            updated.undo()
-            clearNotice()
-            persistFiling(updated, thread: thread)
+        case .toggleFocus: toggleFocus()
+        case .undo: undoMailChange()
         default: compose(command)
         }
     }
@@ -322,7 +409,7 @@ final class Workspace {
         persistFiling(updated, thread: thread)
         guard session.mail.location(thread) == folder else { return }
         if inbox.selected == nil { session.zen = false }
-        session.notice = MailNotice(folder == .settled ? "Settled" : "Moved to " + folder.rawValue, undoFiling: true)
+        session.notice = MailNotice(folder == .settled ? "Settled" : "Moved to " + folder.displayName, undoFiling: true)
     }
 
     private func compose(_ command: MailCommand) {
@@ -364,6 +451,7 @@ final class Workspace {
 
     func finishDraft(_ notice: MailNotice?) {
         guard let editor else { return }
+        if notice?.delivery != nil { session.mail.discardFocusUndo() }
         session.editor = nil
         library.remove(editor)
         session.notice = notice
@@ -398,6 +486,8 @@ final class Workspace {
         let matches = available.filter { option in
             option.title.localizedCaseInsensitiveContains(term)
                 || (option.id == .settle && "archive".localizedCaseInsensitiveContains(term))
+                || (option.id == .move && "move".localizedCaseInsensitiveContains(term))
+                || (option.id == .suggestions && "Ask Delight".localizedCaseInsensitiveContains(term))
         }
         guard let alias = MailCommand.letterCommand(for: term),
             let first = available.first(where: { $0.id == alias })
@@ -408,47 +498,62 @@ final class Workspace {
     private var availableOptions: [PaletteOption] {
         let commands: [MailCommand]
         switch step {
-        case .jump: commands = space.sections.map(MailCommand.section)
+        case .jump: commands = sectionCommands + mailFilters.map(MailCommand.section)
         case .undoSend: return session.undoableSends.map { PaletteOption(id: .recall($0.id), title: $0.recallLabel) }
-        case .move: commands = space.destinations.map(MailCommand.file)
+        case .move: commands = categoryNames.map { .categorize($0) } + [.categorize(nil)]
+        case .suggestions: return suggestionCommands.map { PaletteOption(id: $0, title: $0.label) }
         case .snooze, .followUp: commands = [.later, .tomorrow]
         case .schedule: commands = [.later, .tomorrow, .failure]
         default:
             commands =
                 [
                     .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .undoSend, .settle, .undo, .move,
-                    .next, .previous, .space(.work), .space(.personal), .zen, .density, .sidebar, .samples,
-                    .nextSection, .previousSection, .snooze, .followUp, .guide,
+                    .toggleFocus, .suggestions, .next, .previous, .space(.work), .space(.personal), .zen, .density,
+                    .sidebar, .samples, .nextSection, .previousSection, .snooze, .followUp, .guide,
                 ]
-                + space.sections.filter(\.isCollection).map(MailCommand.section)
+                + mailSections.filter(\.isCollection).map(MailCommand.section)
         }
         let options = commands.filter { enabled($0) }.map { PaletteOption(id: $0, title: title(for: $0)) }
         guard step == nil else { return options }
         return options + drafts.map { PaletteOption(id: .resume($0.id), title: "Draft · " + $0.draft.preview) }
     }
 
+    private var initialHighlight: Int {
+        guard step == .suggestions, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return 0 }
+        return suggestionMenu?.preview.asksOnReturn == true ? 0 : -1
+    }
+
     func showPalette(step: MailCommand? = nil) {
         palette = true
         self.step = step
+        if step == .suggestions, let preview = suggestionMenu?.preview, preview.state == .requesting {
+            jev?.join(preview.target)
+        }
+        categoryTarget = step == .move ? inbox.selected.map { (space, $0.id) } : nil
         query = ""
-        highlight = 0
+        highlight = initialHighlight
     }
 
     func togglePalette() {
         palette.toggle()
         step = nil
+        categoryTarget = nil
         query = ""
         highlight = 0
     }
 
     func moveHighlight(by delta: Int) {
-        highlight = max(0, min(highlight + delta, paletteOptions.count - 1))
+        let last = paletteOptions.count - 1
+        guard last >= 0 else { return }
+        highlight = highlight < 0 && delta < 0 ? last : max(0, min(highlight + delta, last))
     }
 
     func confirm() {
         guard palette else { return }
         let options = paletteOptions
         guard options.indices.contains(highlight) else { return }
-        run(options[highlight].id)
+        let command = options[highlight].id
+        if let highlightedMainCommand, command != highlightedMainCommand { return }
+        run(command)
     }
 }

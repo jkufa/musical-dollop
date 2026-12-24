@@ -7,7 +7,7 @@ their attention.
 Start with Linear’s alignment, density and visual hierarchy. Use stock macOS appearance while
 we work out the interactions.
 
-## The inbox
+## Focus and All Mail
 
 Keep each account in its own Space. Switching between work and personal mail should feel like
 walking into a different room and finding everything where you left it.
@@ -16,7 +16,15 @@ walking into a different room and finding everything where you left it.
   the distinction. Leave message colors alone.
 - Switch directly by keyboard or pointer. Restore the selected thread, scroll position, filters
   and any open draft independently for each Space. Keep the From address visible in every composer.
-- Keep alias categories and saved filters within one account for now. Leave a unified inbox out.
+- Focus is the only queue to clear. Start inclusively. When filtering is uncertain, keep mail visible.
+- All Mail includes every cached conversation. Categories help people browse by theme and carry no
+  unread counts or expectation to clear them. A conversation has at most one category across its replies.
+- Decide Focus separately for each incoming email. Preview the latest qualifying message, order by
+  that message, and show how many replies came after it. Open the match in the full conversation.
+- Offer Jev separately for each connected account. Explain what leaves the Mac before enabling it.
+  Show suggestions beside the relevant email. Let the reader approve the conversation’s category
+  and the email’s removal from Focus independently. Ignoring a suggestion keeps mail in place.
+- Keep categories, sender rules and corrections within one account. Leave a unified inbox out.
 - Align the list, reader and toolbar. Let the sidebar recede. Keep the selected conversation in
   place when the user changes density.
 
@@ -39,7 +47,7 @@ with ⌘J or cycle through mailboxes with Control-Tab. The command palette shows
 with their shortcuts alongside them. Inside the palette, a single-letter shortcut acts as a
 search alias. Rank its command first and wait for Return. Always let people continue typing.
 Show the full shortcut guide with ⌘/. Drafts, Outbox and Reminders use the same section
-navigation as mail folders. Keep them out of the Move menu.
+navigation as Focus, All Mail and categories.
 
 In longer conversations, show the count of earlier messages near the subject. Offer a
 choice between scanning previews and expanding every reply. Keep the latest message open.
@@ -47,22 +55,24 @@ choice between scanning previews and expanding every reply. Keep the latest mess
 | Action | Behavior |
 | --- | --- |
 | New Message | Start a draft from the active account. |
-| Reply or Reply All | Open the draft under the relevant message and show who will receive it. |
-| Settle | Clear the thread from the inbox and advance. Undo restores the thread and selection. |
-| Move to Folder | Choose the destination inside the palette, scoped to the current account. |
+| Reply or Reply All | Default to the latest message. Let people reply to an earlier email from its header. |
+| Settle | Clear the current messages from Focus and advance. Undo restores the thread and selection. |
+| Change category | V opens the category picker. Update the entire conversation without changing Focus. |
+| Add to Focus or Remove from Focus | ⌘⇧F acts on the previewed email. Other emails in the conversation keep their own status. |
+| Delight suggestions | ⌘⇧A opens one menu to ask, wait and review. Results start unselected. Review category and Focus in either order. Esc closes the menu and lets any request finish in the background. |
 | Remind Me | Pick a time inside the palette. Escape returns to the preceding step. |
 
-Try “Settle” for finishing an inbox conversation. An immediate reply settles its
+Use Settle to finish a conversation in Focus. An immediate reply settles its
 source thread while the undo countdown runs. Undo Send restores its draft and filing unless
-the thread has since moved. Keep scheduled replies in the inbox until sent. Undo restores the inbox position
+the thread has since moved. Keep scheduled replies in Focus until sent. Undo restores the list position
 and leaves delivery alone. The mapping from Settled to provider folders is still open.
 
 Keep every toast in the same place at the bottom center of the window, clear of the
 composer actions. Moving to another thread preserves the Undo settle action without
 restarting its timer. Filing undo and Undo Send remain independent.
 
-When the last thread leaves a Space’s inbox, let the list give way to a small illustration and
-a scoped message such as “Work inbox is clear.” Keep Undo available. Use a system symbol
+When the last thread leaves Focus, let the list give way to a small illustration and
+a scoped message such as “Focus is clear in Work.” Keep Undo available. Use a system symbol
 as the placeholder while the illustration style is undecided.
 
 ## Writing

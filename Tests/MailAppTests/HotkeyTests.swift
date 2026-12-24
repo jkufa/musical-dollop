@@ -86,6 +86,68 @@ struct HotkeyTests {
         try app.focus(ConversationTable.self)
         try app.press("v", 9)
         #expect(workspace.step == .move)
+        #expect(workspace.paletteOptions.map(\.title) == workspace.categoryNames + ["Uncategorized"])
+        workspace.query = "Projects"
+        try app.press("\r", 36)
+        let thread = try #require(workspace.inbox.selected)
+        #expect(thread.id == 1)
+        #expect(workspace.session.mail.focusRow(for: thread).category == "Projects")
+        #expect(workspace.session.mail.focusRow(for: thread).inFocus)
+        #expect(workspace.session.visibleNotice?.undoFiling == true)
+        try app.focus(ConversationTable.self)
+        try app.press("z", 6, .command)
+        #expect(workspace.session.mail.focusRow(for: thread).category == nil)
+        #expect(workspace.session.visibleNotice == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func earlierFocusPreviewKeepsKeyboardRepliesOnLatest(replyAll: Bool) throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        let thread = try #require(workspace.inbox.selected)
+        try app.focus(ConversationTable.self)
+        try app.press("F", 3, [.command, .shift])
+        #expect(workspace.inbox.selected?.id == thread.id)
+        let row = workspace.session.mail.focusRow(for: thread)
+        #expect(row.message.id != thread.latest.id)
+        #expect(row.newerCount == 2)
+        #expect(row.message.address != workspace.sender)
+        #expect(workspace.session.visibleNotice?.text.contains("earlier message") == true)
+        try app.press("r", 15, replyAll ? [.command, .shift] : .command)
+        try app.focus(DraftText.BodyView.self)
+        let draft = try #require(workspace.editor?.draft)
+        #expect(draft.recipient == thread.latest.address)
+        #expect(draft.copies == (replyAll ? thread.latest.copies.joined(separator: ", ") : ""))
+        try app.press("v", 9)
+        try app.press("e", 14)
+        try app.press("F", 3, [.command, .shift])
+        #expect(!workspace.palette)
+        #expect(workspace.session.mail.focusRow(for: thread) == row)
+        #expect(workspace.session.mail.lastDestination == nil)
+    }
+
+    @Test func focusShortcutFollowsThePreviewAndPaletteOffersTheInverseInAllMail() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        try app.focus(ConversationTable.self)
+        let thread = try #require(workspace.inbox.selected)
+        try app.press("F", 3, [.command, .shift])
+        let earlier = workspace.session.mail.focusRow(for: thread).message
+        try app.press("F", 3, [.command, .shift])
+        #expect(!workspace.session.mail.isInFocus(thread: thread.id, message: earlier.id))
+        try app.press("z", 6, .command)
+        #expect(workspace.session.mail.focusRow(for: thread).message == earlier)
+        try app.press("\t", 48, .control)
+        workspace.select(thread.id)
+        #expect(workspace.mailbox == .allMail)
+        try app.press("k", 40, .command)
+        workspace.query = "add to focus"
+        #expect(workspace.results == [.toggleFocus])
+        try app.press("\r", 36)
+        #expect(workspace.session.mail.isInFocus(thread: thread.id, message: thread.latest.id))
+        #expect(workspace.title(for: .toggleFocus) == "Remove from Focus")
     }
 
     @Test func paletteAllowsModifiedCommandsAndPreservesTextUndo() throws {
@@ -162,18 +224,28 @@ struct HotkeyTests {
         try app.press("s", 1, [.command, .option])
         try app.press("j", 38, .command)
         #expect(workspace.step == .jump)
-        #expect(workspace.results.contains(.section(.projects)))
-        #expect(!workspace.results.contains(.section(.receipts)))
+        #expect(workspace.results.contains(.category("Projects")))
+        #expect(workspace.results.contains(.category("Shopping")))
+        #expect(!workspace.paletteOptions.map(\.title).contains("Receipts"))
+        for filter in [Mailbox.unread, .conversations, .newsletters, .settled] {
+            #expect(workspace.results.contains(.section(filter)))
+        }
         try app.press("\u{f701}", 125, .function)
         try app.press("\r", 36)
-        #expect(workspace.mailbox == .unread)
+        #expect(workspace.mailbox == .allMail)
         #expect(!workspace.palette)
         try app.press("\t", 48, [.control, .shift])
         #expect(workspace.mailbox == .inbox)
         try app.press("\t", 48, [.control, .shift])
-        #expect(workspace.mailbox == .settled)
+        #expect(workspace.mailbox == .category)
+        #expect(workspace.sectionTitle == workspace.categoryNames.last)
         try app.press("\t", 48, .control)
         #expect(workspace.mailbox == .inbox)
+        try app.press("j", 38, .command)
+        workspace.query = "Shopping"
+        try app.press("\r", 36)
+        #expect(workspace.mailbox == .category)
+        #expect(workspace.sectionTitle == "Shopping")
         #expect(!workspace.sidebar)
     }
 
@@ -353,14 +425,23 @@ struct HotkeyTests {
         let app = TestWindow()
         defer { app.close() }
         let table = try #require(app.table)
-        for section in app.workspace.space.sections.dropFirst() {
+        #expect(app.workspace.mailSections == [.inbox, .allMail, .drafts, .outbox, .reminders])
+        for section in app.workspace.mailSections.dropFirst() {
             try app.press("\t", 48, .control)
             #expect(app.workspace.mailbox == section)
             #expect(app.table === table)
             #expect(table.isEnabled != section.isCollection)
         }
+        for name in app.workspace.categoryNames {
+            try app.press("\t", 48, .control)
+            #expect(app.workspace.mailbox == .category)
+            #expect(app.workspace.sectionTitle == name)
+            #expect(app.table === table)
+            #expect(table.isEnabled)
+        }
         try app.press("\t", 48, .control)
         #expect(app.workspace.mailbox == .inbox)
+        #expect(app.workspace.sectionTitle == "Focus")
     }
 
     @Test func paletteNavigatesPastVisibleRowsWithDuplicateDraftTitles() async throws {
@@ -435,6 +516,41 @@ struct HotkeyTests {
         #expect(app.workspace.session.mail.lastDestination == nil)
     }
 
+    @Test func htmlSelectionAndDraftUpdatesKeepTheCurrentDocument() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.focus(ConversationTable.self)
+        try app.press("j", 38)
+        try app.focus(WKWebView.self)
+        try app.press("k", 40)
+        try app.press("j", 38)
+        try app.focus(WKWebView.self)
+        let view = try #require(app.window.firstResponder as? WKWebView)
+        let deadline = ContinuousClock.now + .seconds(6)
+        while view.isLoading || view.bounds.height <= 360 || view.alphaValue == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            app.host.layoutSubtreeIfNeeded()
+        }
+        try #require(view.bounds.height > 360)
+        let generation = "return document.body.dataset.generation"
+        let initial = try await view.callAsyncJavaScript(generation, contentWorld: .defaultClient)
+        let identifier = try #require(initial as? String)
+        try app.press("z", 6, [.option, .command])
+        #expect(app.workspace.zen)
+        try app.press("k", 40, .command)
+        #expect(app.workspace.palette)
+        try app.press("\u{1b}", 53)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("See you then.")
+        let editor = try #require(app.workspace.editor)
+        let after = try await view.callAsyncJavaScript(generation, contentWorld: .defaultClient)
+        #expect(after as? String == identifier)
+        #expect(view.window === app.window)
+        #expect(app.window.firstResponder === editor.bodyView)
+        #expect(editor.draft.body == "See you then.")
+    }
+
     @Test func toastsKeepTheReaderAndEditorInPlace() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -483,11 +599,12 @@ struct HotkeyTests {
 
 @MainActor
 final class TestWindow {
-    let workspace = Workspace()
+    let workspace: Workspace
     let window: NSWindow
     let host: NSHostingView<MailWindow>
 
-    init() {
+    init(workspace: Workspace = Workspace()) {
+        self.workspace = workspace
         _ = NSApplication.shared
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
@@ -534,12 +651,12 @@ final class TestWindow {
         host.layoutSubtreeIfNeeded()
     }
 
-    func press(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+    func press(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
         let event = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
-                isARepeat: false, keyCode: code))
+                isARepeat: repeating, keyCode: code))
         try #require(event.window === window)
         NSApplication.shared.sendEvent(event)
         host.needsLayout = true

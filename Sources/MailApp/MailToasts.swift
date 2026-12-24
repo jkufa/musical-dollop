@@ -66,7 +66,8 @@ struct MailToasts: View {
                     .foregroundStyle(.tint)
             }
             if notice.undoFiling {
-                Button(workspace.session.mail.lastDestination == .settled ? "Undo settle" : "Undo") {
+                let mail = workspace.session.mail
+                Button(!mail.canUndoFocus && mail.lastDestination == .settled ? "Undo settle" : "Undo") {
                     workspace.run(.undo)
                 }
                 .foregroundStyle(.tint)

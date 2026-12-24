@@ -114,7 +114,15 @@ struct WireMailTests {
             --inner--
             --outer--
             """
-        #expect(try MessageContent.decode(Data(raw.utf8)) == .html("<div>Hi</div>"))
+        guard case .html(let markup) = try MessageContent.decode(Data(raw.utf8)) else {
+            Issue.record("Expected the non-attached related HTML root")
+            return
+        }
+        #expect(markup.contains("Hi"))
+        #expect(markup.contains("src=\"https://example.com\""))
+        for unsafe in ["onclick", "<form", "<script", "<input", "Unrelated"] {
+            #expect(!markup.contains(unsafe))
+        }
         let encoded =
             "Content-Type: text/plain; charset=iso-8859-1\nContent-Transfer-Encoding: quoted-printable\n\nCaf=E9=\n!"
         #expect(try MessageContent.decode(Data(encoded.utf8)) == .plain("Café!"))

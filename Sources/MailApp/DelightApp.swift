@@ -28,7 +28,33 @@ private final class DraftTermination: NSObject, NSApplicationDelegate {
     }
 }
 
-@main
+enum Launch {
+    static func isFocusLab(arguments: [String], identifier: String?, bundleName: String, marked: Bool) -> Bool {
+        marked || arguments.contains("--focus-lab") || identifier == "com.jkufa.FocusLab.development"
+            || bundleName == "Focus Lab.app"
+    }
+
+    static var localDirectory: URL {
+        let bundle = Bundle.main.bundleURL
+        return bundle.pathExtension == "app"
+            ? bundle.deletingLastPathComponent() : URL.currentDirectory().appending(path: ".local")
+    }
+}
+
+struct FocusLabApp: App {
+    var body: some Scene {
+        Window("Focus Lab", id: "focus-lab") {
+            FocusLab(url: Launch.localDirectory.appending(path: "focus-lab.sqlite"))
+                .frame(minWidth: 1000, minHeight: 640)
+                .onAppear {
+                    NSApp.setActivationPolicy(.regular)
+                    NSApp.activate()
+                }
+        }
+        .defaultSize(width: 1220, height: 780)
+    }
+}
+
 struct DelightApp: App {
     @NSApplicationDelegateAdaptor(DraftTermination.self) private var termination
     @AppStorage("undoSendSeconds") private var undoDelay = 10
@@ -36,11 +62,7 @@ struct DelightApp: App {
     private var workspace: Workspace? { accounts.current }
 
     private static var draftURL: URL {
-        let bundle = Bundle.main.bundleURL
-        let local =
-            bundle.pathExtension == "app"
-            ? bundle.deletingLastPathComponent() : URL.currentDirectory().appending(path: ".local")
-        return local.appending(path: "sample-drafts.json")
+        Launch.localDirectory.appending(path: "sample-drafts.json")
     }
 
     var body: some Scene {
@@ -82,11 +104,13 @@ struct DelightApp: App {
                 Button("Accounts…") { accounts.presented = true }.keyboardShortcut(",")
                     .disabled(
                         workspace == nil || accounts.presented || workspace?.guidePresented == true
-                            || workspace?.palette == true)
+                            || workspace?.palette == true || workspace?.focusSheetOpen == true)
                 Button("Refresh Mail") { workspace?.refreshMail() }.keyboardShortcut(
                     "r", modifiers: [.command, .option]
                 )
-                .disabled(workspace?.connection?.refreshing != false || accounts.presented)
+                .disabled(
+                    workspace?.connection?.refreshing != false || accounts.presented
+                        || workspace?.focusSheetOpen == true)
             }
             CommandGroup(replacing: .newItem) {
                 menuItem(.compose, key: "n", modifiers: .command)
@@ -94,6 +118,8 @@ struct DelightApp: App {
             CommandMenu("Message") {
                 menuItem(.reply, key: "r", modifiers: .command)
                 menuItem(.replyAll, key: "r", modifiers: [.command, .shift])
+                menuItem(.suggestions, key: "a", modifiers: [.command, .shift])
+                menuItem(.toggleFocus, key: "f", modifiers: [.command, .shift])
                 menuItem(.schedule, key: "s", modifiers: [.command, .shift])
                 menuItem(.undoSend, key: "u", modifiers: [.command, .option])
                 Picker("Undo Send Delay", selection: $undoDelay) {
@@ -110,7 +136,7 @@ struct DelightApp: App {
             }
             CommandGroup(after: .toolbar) {
                 Button("Commands…") { workspace?.togglePalette() }.disabled(
-                    accounts.presented || workspace?.guidePresented != false
+                    accounts.presented || workspace?.guidePresented != false || workspace?.focusSheetOpen == true
                 )
                 .keyboardShortcut("k")
                 menuItem(.search, key: "f", modifiers: .command)
@@ -131,7 +157,7 @@ struct DelightApp: App {
         Button(workspace?.title(for: command) ?? command.label) { workspace?.run(command) }
             .keyboardShortcut(key, modifiers: modifiers)
             .disabled(
-                accounts.presented
+                accounts.presented || workspace?.focusSheetOpen == true
                     || (workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true))
     }
 }
@@ -174,6 +200,7 @@ struct MailWindow: View {
             MailToasts(workspace: workspace)
         }
         .sheet(isPresented: $workspace.guidePresented) { CommandGuide() }
+        .sheet(isPresented: $workspace.focusSheetOpen) { CategorySettingsSheet(workspace: workspace) }
         .background(WindowKeys(workspace: workspace))
         .accessibilityHidden(workspace.palette)
         .overlay {
@@ -220,39 +247,45 @@ private struct Sidebar: View {
                     .buttonStyle(.plain).foregroundStyle(.secondary)
                     .padding(.horizontal, 18).padding(.bottom, 10)
             }
-            ForEach(workspace.space.sections) { folder in
-                let selected = workspace.mailbox == folder
-                Button {
-                    workspace.choose(folder)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: folder.symbol)
-                            .accessibilityHidden(true)
-                            .frame(width: 17)
-                            .foregroundStyle(selected ? .primary : .secondary)
-                        Text(folder.rawValue)
-                        Spacer()
-                        if let count = workspace.collectionCount(folder), count > 0 {
-                            let due = folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
-                            Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
-                                .foregroundStyle(due > 0 ? .primary : .secondary)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(workspace.mailSections) { folder in
+                        let selected = workspace.mailbox == folder
+                        Button {
+                            workspace.choose(folder)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: folder.symbol)
+                                    .accessibilityHidden(true)
+                                    .frame(width: 17)
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                                Text(folder.displayName)
+                                Spacer()
+                                if let count = workspace.collectionCount(folder), count > 0 {
+                                    let due =
+                                        folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
+                                    Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
+                                        .foregroundStyle(due > 0 ? .primary : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: 31)
+                            .background {
+                                if selected {
+                                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
+                                }
+                            }
+                            .contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .padding(.horizontal, 8)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: 31)
-                    .background {
-                        if selected {
-                            RoundedRectangle(cornerRadius: 6).fill(.quaternary)
-                        }
-                    }
-                    .contentShape(.rect)
+                    MailFilters(workspace: workspace)
+                    CategorySidebar(workspace: workspace)
+                    SenderRules(workspace: workspace)
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .padding(.horizontal, 8)
             }
-            SenderRules(workspace: workspace)
-            Spacer()
             Button {
                 workspace.run(.guide)
             } label: {
@@ -289,6 +322,19 @@ private struct ConversationList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
 
+    private var correction: ((Int, Int) -> Void)? {
+        guard workspace.editor == nil else { return nil }
+        let source = workspace.space
+        let snapshot = workspace.session.mail
+        return { thread, message in
+            guard workspace.space == source, let current = workspace.session.mail.thread(thread),
+                let prior = snapshot.thread(thread),
+                workspace.session.mail.focusRow(for: current) == snapshot.focusRow(for: prior)
+            else { return }
+            workspace.correctFocus(thread: thread, message: message)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
@@ -299,16 +345,18 @@ private struct ConversationList: View {
                     workspace.run(.jump)
                 } label: {
                     HStack(spacing: 4) {
-                        Text(workspace.mailbox.rawValue).font(.headline).lineLimit(1)
+                        Text(verbatim: workspace.sectionTitle).font(.headline).lineLimit(1)
                         Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(.plain)
                 .help("Jump to section (⌘J)")
-                Text(workspace.rowCount, format: .number)
-                    .font(theme.metadataFont)
-                    .foregroundStyle(.secondary)
+                if workspace.mailbox == .inbox || workspace.mailbox.isCollection {
+                    Text(workspace.rowCount, format: .number)
+                        .font(theme.metadataFont)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 0)
                 ToolButton(.search, workspace: workspace)
                 ToolButton(.compose, workspace: workspace)
@@ -328,7 +376,8 @@ private struct ConversationList: View {
                     threads: workspace.session.mail.inbox.threads,
                     selectedIndex: workspace.session.mail.inbox.selectedIndex,
                     onSelect: workspace.select,
-                    space: workspace.space
+                    space: workspace.space, mail: workspace.session.mail,
+                    onCorrect: correction, workspace: workspace
                 )
                 .opacity(workspace.mailbox.isCollection ? 0 : 1)
                 .disabled(workspace.mailbox.isCollection)
@@ -346,6 +395,7 @@ private struct ConversationList: View {
 
 private struct ReaderPane: View {
     let workspace: Workspace
+    @State private var asks = 0
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -369,6 +419,7 @@ private struct ReaderPane: View {
                         Divider().frame(height: 15).padding(.horizontal, 4)
                         ToolButton(.settle, workspace: workspace)
                         ToolButton(.move, workspace: workspace)
+                        AskDelightButton(workspace: workspace) { asks += 1 }
                         SenderMenu(workspace: workspace)
                         Divider().frame(height: 15).padding(.horizontal, 4)
                     }
@@ -403,14 +454,14 @@ private struct ReaderPane: View {
             if let thread = workspace.inbox.selected {
                 ThreadReader(
                     thread: thread, reading: workspace.zen && workspace.editor == nil,
-                    replying: workspace.editor != nil
+                    replying: workspace.editor != nil, workspace: workspace, asks: asks
                 )
                 .id(thread.id)
             } else if !workspace.session.mail.search.isEmpty {
                 ContentUnavailableView("No matches", systemImage: "magnifyingglass")
             } else if workspace.mailbox == .inbox {
                 ContentUnavailableView(
-                    "\(workspace.space.rawValue) inbox is clear", systemImage: "checkmark.circle")
+                    "Focus is clear in \(workspace.space.rawValue)", systemImage: "checkmark.circle")
             } else {
                 ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
             }

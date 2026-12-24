@@ -60,10 +60,14 @@ struct LiveSearchTests {
             workspace.run(action)
             await pending.value
             #expect(workspace.inbox.selected?.id == 1)
+            if action == .move { workspace.query = "Projects" }
             workspace.confirm()
             if action == .move {
-                #expect(workspace.work.mail.location(1) == .projects)
-                #expect(workspace.work.mail.location(8) == .inbox)
+                let target = try #require(workspace.work.mail.thread(1))
+                let other = try #require(workspace.work.mail.thread(8))
+                #expect(workspace.work.mail.focusRow(for: target).category == "Projects")
+                #expect(workspace.work.mail.focusRow(for: other).category == nil)
+                #expect(workspace.work.mail.location(1) == .inbox)
             } else {
                 #expect(workspace.work.reminders.first?.thread == 1)
             }

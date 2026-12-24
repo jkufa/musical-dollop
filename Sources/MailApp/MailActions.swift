@@ -79,7 +79,8 @@ struct SenderMenu: View {
             Button("Snooze…") { workspace.run(.snooze) }.disabled(!workspace.enabled(.snooze))
             Button("Remind me to follow up…") { workspace.run(.followUp) }
             Divider()
-            if let message = workspace.inbox.selected?.latest {
+            if let thread = workspace.inbox.selected {
+                let message = workspace.session.mail.focusRow(for: thread).message
                 Button("Block sender…") { proposed = SenderRule(address: message.address, kind: .block) }
                 if case .html = message.body {
                     Button("Unsubscribe…") { proposed = SenderRule(address: message.address, kind: .unsubscribe) }
@@ -98,7 +99,7 @@ struct SenderMenu: View {
             }
         } message: { rule in
             Text(
-                "Hide mail from \(rule.address) in the \(workspace.space.rawValue) inbox."
+                "Hide mail from \(rule.address) in Focus for \(workspace.space.rawValue)."
                     + " Only hidden in Delight. Reverse it in Hidden senders."
             )
         }

@@ -66,6 +66,9 @@ The [connected account trial](accounts.md) adds bounded Gmail API and iCloud IMA
 with separate local caches. Tests use synthetic messages and provider responses. Verify live
 consent, threading, unread state and offline reopening on each account.
 
+The [HTML reader brief](html-reader.md) covers multipart selection, image privacy, link handling
+and how to verify the rendered conversation with synthetic mail.
+
 **Review accuracy and trust.** Check thread grouping, search, HTML fidelity and speed.
 Decide which account is ready for live changes. A blocked work account needn’t delay
 the personal inbox.

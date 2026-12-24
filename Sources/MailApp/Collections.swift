@@ -33,7 +33,7 @@ enum CollectionItem: Identifiable {
             }
         case .reminder(let item):
             if item.kind == .snooze {
-                item.ready ? "Back in Inbox" : "Snoozed"
+                item.ready ? "Back in Focus" : "Snoozed"
             } else {
                 item.ready ? "Follow up now" : "Follow up"
             }

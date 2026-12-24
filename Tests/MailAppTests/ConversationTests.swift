@@ -85,7 +85,8 @@ struct ConversationTests {
     @Test func movePaletteAndEscapeStayScoped() throws {
         let workspace = Workspace()
         workspace.run(.move)
-        #expect(workspace.results == [.file(.projects), .file(.settled)])
+        #expect(workspace.results.contains(.categorize("Projects")))
+        #expect(!workspace.results.contains(.categorize("Family")))
         let escape = try key("\u{1B}", code: 53)
         #expect(workspace.handleKey(escape, editing: true))
         #expect(workspace.palette)
@@ -94,11 +95,16 @@ struct ConversationTests {
         #expect(!workspace.palette)
         workspace.run(.space(.personal))
         workspace.run(.move)
-        #expect(workspace.results == [.file(.receipts), .file(.settled)])
+        #expect(workspace.results.contains(.categorize("Family")))
+        #expect(!workspace.results.contains(.categorize("Projects")))
+        workspace.query = "Shopping"
         workspace.confirm()
-        #expect(workspace.inbox.selected == nil)
+        let selected = try #require(workspace.inbox.selected)
+        #expect(workspace.session.mail.focusRow(for: selected).category == "Shopping")
+        #expect(workspace.mailbox == .inbox)
         workspace.run(.undo)
-        #expect(workspace.inbox.selected != nil)
+        #expect(workspace.session.mail.focusRow(for: selected).category == nil)
+        #expect(workspace.inbox.selected?.id == selected.id)
     }
 
     @Test func editorOwnsTypingAndUndoAndSendRequiresEditorFocus() throws {
