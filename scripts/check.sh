@@ -29,10 +29,10 @@ step() {
 }
 
 if want swift; then
-    for script in scripts/*.sh .claude/hooks/*.sh; do
+    for script in scripts/*.sh .githooks/*; do
         step "$script syntax" /bin/bash -n "$script"
     done
-    step "Claude hook configuration" plutil -extract hooks.PreToolUse json -o - .claude/settings.json
+    step "Git hook is executable" test -x .githooks/pre-commit
     step "swift format" scripts/swift-style.sh format-check
     step "swift lint" scripts/swift-style.sh lint
 elif ((no_build)); then

@@ -1,0 +1,41 @@
+#!/bin/bash
+# Run the fast part of the gate (format checks and linters) before each commit
+# and block the commit if it fails. The README explains how to enable this.
+set -euo pipefail
+
+block() {
+    printf 'Commit blocked: %s\n' "$@" >&2
+    exit 1
+}
+
+root="$(git rev-parse --show-toplevel)" && cd "$root" || block "couldn’t find the working tree."
+
+# The checks read the working tree. A file that is staged and then edited again
+# would be committed in a state nothing checked. Git points GIT_INDEX_FILE at the
+# index being committed, so `git commit -a` and `git commit <path>` compare clean.
+export GIT_OPTIONAL_LOCKS=0
+staged="$(git diff --cached --name-only | LC_ALL=C sort)" || block "couldn’t list the staged files."
+edited="$(git diff --name-only | LC_ALL=C sort)" || block "couldn’t list the unstaged edits."
+stale="$(LC_ALL=C comm -12 <(printf '%s\n' "$edited") <(printf '%s\n' "$staged"))"
+if [[ -n "$stale" ]]; then
+    block "these files are staged but have later unstaged edits, so the commit would not contain what gets checked.
+
+$stale
+
+Stage them again with git add, or restore them, then commit."
+fi
+
+# Git exports GIT_DIR, GIT_INDEX_FILE and others to hooks. Clear them so any git
+# command the checks run finds the repository on its own.
+local_env="$(git rev-parse --local-env-vars)" || block "couldn’t read Git’s environment."
+# shellcheck disable=SC2086
+unset $local_env
+
+[[ -x scripts/check.sh ]] || block "scripts/check.sh is missing or not executable."
+if ! output="$(scripts/check.sh --lint-only 2>&1)"; then
+    block "scripts/check.sh --lint-only failed on the working tree.
+
+$output
+
+Fix formatting with scripts/swift-style.sh format, fix lint findings, then commit again."
+fi
