@@ -7,7 +7,6 @@ struct ThreadReader: View {
     let replying: Bool
     var workspace: Workspace?
     var asks = 0
-    @State private var position = ScrollPosition(edge: .top)
     @State private var history = ThreadHistory()
     @FocusState private var focused: Bool
     @Environment(\.mailTheme) private var theme
@@ -26,12 +25,13 @@ struct ThreadReader: View {
                         .id(thread.latest.id)
                 }
                 .padding(.bottom, theme.readerInset)
+                .id(Self.conversation)
             }
-            .scrollPosition($position)
             .onChange(of: focusTarget, initial: true) { _, target in
                 guard let target else { return }
                 history.reveal(target)
-                if !replying { position.scrollTo(id: target, anchor: .top) }
+                guard !replying else { return }
+                Task { proxy.scrollTo(target, anchor: .top) }
             }
             .onChange(of: asks) {
                 guard let workspace else { return }
@@ -46,7 +46,7 @@ struct ThreadReader: View {
                 let resized = old.containerSize.height != new.containerSize.height
                 let wasAtEnd = old.visibleRect.maxY >= old.contentSize.height - 1
                 if replying, wasAtEnd, resized || old.contentSize.height != new.contentSize.height {
-                    position.scrollTo(edge: .bottom)
+                    proxy.scrollTo(Self.conversation, anchor: .bottom)
                 }
             }
             .focused($focused)
@@ -57,6 +57,7 @@ struct ThreadReader: View {
     }
 
     private static let latestHeader = "latest-header"
+    private static let conversation = "conversation"
 
     var focusTarget: MailMessage.ID? {
         guard let workspace, workspace.mailbox.folder == .inbox else { return nil }
@@ -186,7 +187,6 @@ private struct EarlierMessages: View {
                     .id(message.id)
                 }
             }
-            .scrollTargetLayout()
         }
     }
 }

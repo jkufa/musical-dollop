@@ -114,9 +114,12 @@ struct FocusReaderTests {
         #expect(workspace.drafts.isEmpty)
     }
 
-    @Test func longThreadScrollsToAnEarlierFocusMessage() async throws {
+    @Test(arguments: [350, 700] as [CGFloat])
+    func longThreadOpensWithTheEarlierFocusMessageAtTheTop(height: CGFloat) async throws {
         let messages = (3...30).map { id in
-            MailMessage(id: id, sender: "Sam", address: "sam@example.com", timestamp: "", body: .plain("Note"))
+            MailMessage(
+                id: id, sender: "Sam", address: "sam@example.com", timestamp: "",
+                body: id == 21 ? .html("<p>Target</p>") : .plain("Note"))
         }
         let long = MailThread(
             id: 42, subject: "Plans", preview: "Second", unread: false, earlier: messages, latest: latest)
@@ -125,39 +128,40 @@ struct FocusReaderTests {
             workspace.session.mail.correctFocus(thread: long.id, message: newer.id, include: false)
         }
         let reader = ThreadReader(thread: long, reading: false, replying: false, workspace: workspace)
-        _ = NSApplication.shared
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 350),
-            styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        defer {
-            window.contentView = nil
-            window.close()
-        }
-        let host = NSHostingView(rootView: reader)
-        host.sizingOptions = []
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        func scrollView(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            return view.subviews.compactMap { scrollView(in: $0) }.first
-        }
-        let scroll = try #require(scrollView(in: host))
-        let deadline = ContinuousClock.now + .seconds(2)
-        while scroll.documentVisibleRect.minY < 1_000 && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-            host.layoutSubtreeIfNeeded()
-        }
-        let offset = scroll.documentVisibleRect.minY
-        #expect(offset > 1_000)
-        #expect(scroll.documentVisibleRect.maxY < scroll.contentView.documentRect.maxY)
+        try #require(reader.focusTarget == 21)
+        let app = try ReaderWindow(reader, height: height)
+        defer { app.close() }
+        try await app.settle { app.showsTargetAtTop }
+        try await Task.sleep(for: .milliseconds(200))
+        app.host.layoutSubtreeIfNeeded()
+        #expect(app.showsTargetAtTop, "Offset \(app.offset), body \(String(describing: app.bodyTop))")
+        #expect(app.scroll.documentVisibleRect.maxY < app.scroll.contentView.documentRect.maxY)
+        let offset = app.offset
         workspace.run(.reply)
         workspace.editor?.draft.body = "Still reading"
-        host.rootView = ThreadReader(thread: long, reading: false, replying: true, workspace: workspace)
-        window.setContentSize(NSSize(width: 640, height: 250))
-        host.layoutSubtreeIfNeeded()
-        #expect(abs(scroll.documentVisibleRect.minY - offset) < 2)
-        #expect(!window.isVisible)
+        app.host.rootView = ThreadReader(thread: long, reading: false, replying: true, workspace: workspace)
+        app.window.setContentSize(NSSize(width: 640, height: height - 100))
+        app.host.layoutSubtreeIfNeeded()
+        #expect(abs(app.offset - offset) < 2)
+        #expect(!app.window.isVisible)
+    }
+
+    @Test func replyingAtTheEndKeepsTheEndInView() async throws {
+        let thread = longThread(earlier: 2)
+        let workspace = Workspace(threads: [thread])
+        func reader(replying: Bool) -> ThreadReader {
+            ThreadReader(thread: thread, reading: false, replying: replying, workspace: workspace)
+        }
+        let app = try ReaderWindow(reader(replying: false))
+        defer { app.close() }
+        try await app.scrollDown()
+        app.scroll.contentView.scroll(to: NSPoint(x: 0, y: app.height - app.scroll.documentVisibleRect.height))
+        app.scroll.reflectScrolledClipView(app.scroll.contentView)
+        try await app.settle { app.distanceFromEnd < 1 }
+        app.host.rootView = reader(replying: true)
+        app.window.setContentSize(NSSize(width: 640, height: 250))
+        try await app.settle { app.scroll.documentVisibleRect.height == 250 && app.distanceFromEnd < 1 }
+        #expect(!app.window.isVisible)
     }
 
     @Test func askingFromTheToolbarReturnsToTheLatestHeader() async throws {
@@ -193,11 +197,7 @@ struct FocusReaderTests {
         try await app.settle { app.webView == nil }
         try await app.scrollDown()
         app.host.rootView = reader(asks: 1)
-        try await app.settle {
-            guard let body = app.webView else { return false }
-            let top = app.host.bounds.height - body.convert(body.bounds, to: nil).maxY
-            return (30..<120).contains(top)
-        }
+        try await app.settle { app.showsTargetAtTop }
         #expect(!app.window.isVisible)
     }
 
@@ -220,10 +220,10 @@ private final class ReaderWindow {
     let host: NSHostingView<ThreadReader>
     let scroll: NSScrollView
 
-    init(_ reader: ThreadReader) throws {
+    init(_ reader: ThreadReader, height: CGFloat = 350) throws {
         _ = NSApplication.shared
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 350),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: height),
             styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         host = NSHostingView(rootView: reader)
@@ -235,7 +235,14 @@ private final class ReaderWindow {
 
     var offset: CGFloat { scroll.documentVisibleRect.minY }
     var webView: WKWebView? { Self.views(in: host).lazy.compactMap { $0 as? WKWebView }.first }
-    private var height: CGFloat { scroll.contentView.documentRect.height }
+    var showsTargetAtTop: Bool {
+        bodyTop.map { (30..<120).contains($0) } ?? false
+    }
+    var bodyTop: CGFloat? {
+        webView.map { host.bounds.height - $0.convert($0.bounds, to: nil).maxY }
+    }
+    var distanceFromEnd: CGFloat { height - scroll.documentVisibleRect.maxY }
+    var height: CGFloat { scroll.contentView.documentRect.height }
 
     func close() {
         window.contentView = nil
@@ -261,7 +268,9 @@ private final class ReaderWindow {
             try await Task.sleep(for: .milliseconds(10))
             host.layoutSubtreeIfNeeded()
         }
-        try #require(done(), "Offset \(offset) of \(height)", sourceLocation: sourceLocation)
+        try #require(
+            done(), "Offset \(offset) of \(height), body \(String(describing: bodyTop))", sourceLocation: sourceLocation
+        )
     }
 
     private static func views(in view: NSView) -> [NSView] {
