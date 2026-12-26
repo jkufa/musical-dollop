@@ -341,6 +341,13 @@ private final class ReaderWindow {
         window.setContentSize(NSSize(width: width + 2 * theme.readerInset, height: 640))
     }
 
+    private func bodyWidthBesideScrollBar(for view: WKWebView) -> CGFloat {
+        guard let scroll = view.enclosingScrollView, scroll.scrollerStyle == .legacy,
+            let scroller = scroll.verticalScroller, !scroller.isHidden
+        else { return width }
+        return width - NSScroller.scrollerWidth(for: scroller.controlSize, scrollerStyle: .legacy)
+    }
+
     private struct Timeout: Error {
         let bounds: CGRect
         let state: String
@@ -351,7 +358,8 @@ private final class ReaderWindow {
         var state = "Awaiting layout"
         while ContinuousClock.now < deadline {
             host.layoutSubtreeIfNeeded()
-            if view.alphaValue > 0, !view.isLoading, view.bounds.width == width {
+            let expected = bodyWidthBesideScrollBar(for: view)
+            if view.alphaValue > 0, !view.isLoading, view.bounds.width == expected {
                 let script = """
                     const body = document.querySelector('delight-body');
                     if (!body || !(\(condition))) return "Awaiting content";
@@ -361,7 +369,7 @@ private final class ReaderWindow {
                     return "ready";
                     """
                 let result = try await view.callAsyncJavaScript(
-                    script, arguments: ["width": width, "height": view.bounds.height], contentWorld: .defaultClient)
+                    script, arguments: ["width": expected, "height": view.bounds.height], contentWorld: .defaultClient)
                 state = try #require(result as? String)
                 if state == "ready" { return }
             }
