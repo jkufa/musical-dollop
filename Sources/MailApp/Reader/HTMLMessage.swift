@@ -62,9 +62,8 @@ private struct ReaderCanvas: NSViewRepresentable {
         document.makeView()
     }
 
-    func updateNSView(_ view: WKWebView, context _: Context) {
-        view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        document.show(input, services: services)
+    func updateNSView(_: WKWebView, context _: Context) {
+        document.show(input, services: services, dark: colorScheme == .dark)
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: ReaderDocument) {

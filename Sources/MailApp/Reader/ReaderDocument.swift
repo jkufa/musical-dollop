@@ -16,7 +16,8 @@ final class ReaderDocument: NSObject {
     private var generation = ""
     private var navigation: WKNavigation?
     private var expectingDocument = false
-    private var prepared: ReaderPage?
+    @ObservationIgnored private var prepared: ReaderPage?
+    @ObservationIgnored private var dark = false
     @ObservationIgnored private var displayed = false
     private var assets: [String: ReaderImage] = [:]
     private var work: Task<Void, Never>?
@@ -67,7 +68,9 @@ final class ReaderDocument: NSObject {
         view?.stopLoading()
     }
 
-    func show(_ input: ReaderInput, services: ReaderServices) {
+    func show(_ input: ReaderInput, services: ReaderServices, dark: Bool) {
+        self.dark = dark
+        updateAppearance()
         let arrived = services.revision != self.services.revision
         self.services = services
         guard self.input != input else {
@@ -87,10 +90,16 @@ final class ReaderDocument: NSObject {
             guard let self, generation == self.generation, let view else { return }
             guard let result else { return fail() }
             prepared = result
+            updateAppearance()
             expectingDocument = true
             navigation = view.loadHTMLString(result.text, baseURL: nil)
             if navigation == nil { fail() }
         }
+    }
+
+    private func updateAppearance() {
+        let follows = prepared?.html.followsAppearance ?? true
+        view?.appearance = NSAppearance(named: dark && follows ? .darkAqua : .aqua)
     }
 
     func loadRemoteImages() {

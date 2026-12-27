@@ -33,7 +33,7 @@ nonisolated struct ReaderInput: Equatable {
               <meta name="referrer" content="no-referrer">
               <style>
                 :root {
-                  color-scheme: \(html.hasAuthorColors ? "light" : "light dark");
+                  color-scheme: light dark;
                   background: Canvas; color: CanvasText;
                 }
                 html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
@@ -43,6 +43,7 @@ nonisolated struct ReaderInput: Equatable {
                   min-height: 1lh;
                   margin: 0 !important; padding: 0 !important; overflow-x: auto !important;
                 }
+                delight-html, delight-message { display: block; }
                 img { max-width: 100% !important; object-fit: contain; }
                 :is(td, th) img { max-width: 100vw !important; }
                 table { max-width: 100%; }

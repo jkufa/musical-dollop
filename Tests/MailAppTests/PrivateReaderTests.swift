@@ -217,16 +217,16 @@ struct PrivateReaderTests {
                 try await Task.sleep(for: .milliseconds(5))
             }
         }
-        document.show(input, services: services)
+        document.show(input, services: services, dark: false)
         try await wait { active == 1 }
         for revision in 1...6 {
             services.revision = revision
-            document.show(input, services: services)
+            document.show(input, services: services, dark: false)
         }
         gates[0].continuation.finish()
         try await wait { total == 2 }
         services.revision = 7
-        document.show(input, services: services)
+        document.show(input, services: services, dark: false)
         document.detach(view)
         gates[1].continuation.finish()
         try await wait { active == 0 }

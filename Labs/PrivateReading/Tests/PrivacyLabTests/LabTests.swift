@@ -70,11 +70,11 @@ struct LabTests {
         let before = seen.current
         #expect(before.counts == [4, 4, 3])
 
-        for _ in 0..<2 {
+        for dark in [false, true] {
             let window = HiddenReader(width: 680)
             defer { window.close() }
             window.show(
-                ReaderInput(message: message, markup: markup, fontSize: 15),
+                ReaderInput(message: message, markup: markup, fontSize: 15), dark: dark,
                 services: ReaderServices(
                     open: { url in Issue.record("Unexpected link \(url)") },
                     load: { sources, inline, _ in
@@ -399,8 +399,8 @@ private final class HiddenReader {
         window.contentView = view
     }
 
-    func show(_ input: ReaderInput, services: ReaderServices) {
-        document.show(input, services: services)
+    func show(_ input: ReaderInput, dark: Bool, services: ReaderServices) {
+        document.show(input, services: services, dark: dark)
     }
 
     func wait(for condition: String) async throws {

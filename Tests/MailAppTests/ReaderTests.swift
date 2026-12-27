@@ -105,6 +105,96 @@ struct ReaderTests {
         #expect(document.remote == .unavailable)
     }
 
+    private func notice(css: String) throws -> MailThread {
+        let raw = """
+            From: Deploys <deploys@example.org>
+            Subject: Failed
+            Content-Type: text/html; charset=utf-8
+
+            <html><head><style>\(css)</style></head><body style="margin:0;background-color:#ffffff">
+            <table width="100%"><tr><td class="text" style="color:#171717">Preview failed</td></tr>
+            <tr><td bgcolor="#000000" style="color:#ffffff">View</td></tr></table></body></html>
+            """
+        let message = RemoteMessage(id: "notice", raw: Data(raw.utf8), unread: false)
+        return try #require(WireMail.threads([message], account: "reader@example.org").first)
+    }
+
+    private func shows(canvas: String, text: String, button: String) -> String {
+        """
+        (() => {
+          const color = (selector, name) => getComputedStyle(document.querySelector(selector))[name];
+          return color('delight-message', 'backgroundColor') === 'rgb(\(canvas))' &&
+            color('.text', 'color') === 'rgb(\(text))' &&
+            color('td[bgcolor]', 'backgroundColor') === 'rgb(\(button))';
+        })()
+        """
+    }
+
+    @Test func senderDarkDesignFollowsAppearanceWithoutReloading() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let thread = try notice(
+            css: """
+                @media (prefers-color-scheme: dark) {
+                  body { background-color:#0a0a0a !important } .text { color:#ededed !important }
+                  td[bgcolor="#000000"] { background-color:#ffffff !important; color:#000000 !important }
+                }
+                """)
+        let dark = shows(canvas: "10, 10, 10", text: "237, 237, 237", button: "255, 255, 255")
+        let light = shows(canvas: "255, 255, 255", text: "23, 23, 23", button: "0, 0, 0")
+        let view = try app.show(thread, services: ReaderServices(), scheme: .dark)
+        try await app.wait(for: view, condition: dark)
+        _ = try await view.callAsyncJavaScript("window.kept = true", contentWorld: .defaultClient)
+        #expect(try app.show(thread, services: ReaderServices(), scheme: .light) === view)
+        try await app.wait(for: view, condition: "window.kept && \(light)")
+        #expect(try app.show(thread, services: ReaderServices(), scheme: .dark) === view)
+        try await app.wait(for: view, condition: "window.kept && \(dark)")
+    }
+
+    @Test func darkRulesReachTheRootAndTopLevelTables() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let raw = """
+            From: Deploys <deploys@example.org>
+            Subject: Failed
+            Content-Type: text/html; charset=utf-8
+
+            <html style="background:#ffffff"><head><style>
+            @media (prefers-color-scheme: dark) {
+              :root { background:#0a0a0a !important } body > .card { background:#111111 !important }
+            }
+            html { background:#ffffff !important }
+            </style></head><body><p>Failed</p><table class="card"><tr><td>Preview</td></tr></table></body></html>
+            """
+        let message = RemoteMessage(id: "root", raw: Data(raw.utf8), unread: false)
+        let thread = try #require(WireMail.threads([message], account: "reader@example.org").first)
+        let view = try app.show(thread, services: ReaderServices(), scheme: .dark)
+        let condition = """
+            getComputedStyle(document.querySelector('delight-html')).backgroundColor === 'rgb(10, 10, 10)' &&
+            getComputedStyle(document.querySelector('table')).backgroundColor === 'rgb(17, 17, 17)' &&
+            getComputedStyle(document.querySelector('p')).color === 'rgb(255, 255, 255)'
+            """
+        try await app.wait(for: view, condition: condition)
+    }
+
+    @Test(arguments: [
+        "", "@media (prefers-color-scheme: dark) { .text { display:none } }",
+        "@media (prefers-color-scheme: dark) { .text { color:#ededed !important } }",
+        "@media (prefers-color-scheme: dark) { .text { color:#ededed !important } body { background:var(--ink) } }",
+    ])
+    func mailWithoutACompleteDarkDesignStaysLight(_ css: String) async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let view = try app.show(try notice(css: css), services: ReaderServices(), scheme: .dark)
+        let condition = """
+            \(shows(canvas: "255, 255, 255", text: "23, 23, 23", button: "0, 0, 0")) &&
+            getComputedStyle(document.querySelector('.text')).display === 'table-cell' &&
+            getComputedStyle(document.documentElement).backgroundColor === 'rgb(255, 255, 255)' &&
+            !matchMedia('(prefers-color-scheme: dark)').matches
+            """
+        try await app.wait(for: view, condition: condition)
+    }
+
     @Test func expandedBodiesShareOneScrollerAndKeepConsentIndependent() async throws {
         let app = ReaderWindow()
         defer { app.close() }

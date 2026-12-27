@@ -272,6 +272,9 @@ The body fits the reading column and scrolls with the rest of the conversation. 
 mail, Delight keeps supported formatting, tables, links and inline images from the sender’s
 HTML. Web links open in your default browser. Email links open your default mail app.
 
+In dark mode, a message goes dark if its sender designed a dark version that Delight can show
+in full, or if it sets no colors. Other messages keep their light background.
+
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the
 sender your IP address and when you opened the message. It gives no permission to other

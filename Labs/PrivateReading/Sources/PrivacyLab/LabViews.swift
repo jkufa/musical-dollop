@@ -183,12 +183,15 @@ private struct PrivateCanvas: NSViewRepresentable {
     let input: ReaderInput
     let document: ReaderDocument
     let services: ReaderServices
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> ReaderDocument { document }
 
     func makeNSView(context _: Context) -> WKWebView { document.makeView() }
 
-    func updateNSView(_: WKWebView, context _: Context) { document.show(input, services: services) }
+    func updateNSView(_: WKWebView, context _: Context) {
+        document.show(input, services: services, dark: colorScheme == .dark)
+    }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: ReaderDocument) { coordinator.detach(view) }
 }
