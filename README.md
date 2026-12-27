@@ -441,7 +441,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `swift test --filter RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
 | `swift test --filter MailCoreTests` | Run only the headless core tests. |
-| `scripts/check.sh --no-build` | Run the fast checks. The Claude Code commit hook uses the equivalent `--lint-only` option. |
+| `scripts/check.sh --no-build` | Run the fast checks. The Git pre-commit hook uses the equivalent `--lint-only` option. |
 | `scripts/swift-style.sh format` | Format the package manifest and Swift files in Sources and Tests. |
 | `scripts/check.sh privacy` | Format-check, lint and test the separate Privacy Lab package. CI runs it as its own job. The default check skips it. |
 | `scripts/privacy-lab.sh app-demo` | Run private images through the app’s own sync and reader in a hidden window. Read the requests in `.local/private-reading/app-report.json`. |
@@ -454,6 +454,17 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/privacy-lab.sh analyze` | Check the Privacy Lab package for unused code, on a clean build. |
 | `scripts/check.sh swift build analyze` | Run the app’s pull request job locally. |
 | `scripts/check.sh privacy && scripts/privacy-lab.sh analyze && scripts/image-gateway.sh rehearse` | Run the Privacy Lab’s pull request job locally. |
+
+To run the fast checks before each commit, enable the hook in `.githooks/` once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The setting covers every worktree of that clone whose branch contains `.githooks/`. The hook blocks
+a commit when the checks fail or when a staged file has later unstaged edits. Git skips it when
+a rebase replays commits or a merge has no conflicts. CI still checks those. Turn it off with
+`git config --unset core.hooksPath`.
 
 The build treats compiler warnings as errors. Both the default check and CI include the shortcut suite.
 It mounts the real SwiftUI window content without showing it, sends AppKit key events through
