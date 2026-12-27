@@ -1,6 +1,6 @@
 import MailCore
-import OSLog
 import SwiftUI
+import os
 
 nonisolated let viewedLog = Logger(subsystem: "com.jkufa.Delight", category: "viewed")
 
