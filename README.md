@@ -241,9 +241,9 @@ sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move throu
 Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
-The selected conversation has an accent tint and a soft ring while the list has focus. Both turn neutral
-when you move to a reply or another window, so you can see whether the list has focus. A solid outline replaces the
-ring when **Increase Contrast** or **Differentiate Without Color** is on in System Settings.
+The selected conversation is filled with your accent color while the list has focus. Its text is white, or black on a
+light accent such as yellow. The fill turns gray when you move to a reply or another window, so you can see whether the
+list has focus. **Increase Contrast** or **Differentiate Without Color** in System Settings adds an outline.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer.

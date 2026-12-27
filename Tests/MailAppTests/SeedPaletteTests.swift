@@ -98,7 +98,8 @@ struct SeedPaletteTests {
         for scheme in [ColorScheme.light, .dark] {
             let increased = Dictionary(
                 uniqueKeysWithValues: report.results(PaletteVariant(scheme, .increased)).map { ($0.pair.id, $0) })
-            for standard in report.results(PaletteVariant(scheme, .standard)) where standard.pair.advisory == nil {
+            for standard in report.results(PaletteVariant(scheme, .standard))
+            where standard.pair.isRequired(in: .increased) {
                 let stronger = try #require(increased[standard.pair.id])
                 let target = standard.isSystem ? standard.ratio : min(standard.ratio, standard.pair.use.enhanced)
                 #expect(stronger.ratio >= target, "\(hex) \(standard.id)")
@@ -153,7 +154,10 @@ struct SeedPaletteTests {
     @Test(arguments: examples, PaletteVariant.all)
     func fillsAreVisibleOnTheirSurface(_ hex: String, _ variant: PaletteVariant) throws {
         let table = try Self.palette(hex, .native).table
-        for (fill, surface) in [(PaletteToken.selectionFill, PaletteToken.list), (.navigationFill, .material)] {
+        let fills: [(PaletteToken, PaletteToken)] = [
+            (.selectedRow, .list), (.selectionFill, .material), (.navigationFill, .material),
+        ]
+        for (fill, surface) in fills {
             let surface = table[surface, variant].base
             #expect(table[fill, variant].composited(over: surface).contrast(with: surface) >= 1.05)
         }

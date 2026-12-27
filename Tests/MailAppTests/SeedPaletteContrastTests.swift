@@ -123,7 +123,7 @@ struct SeedPaletteContrastTests {
         #expect(advisory.contains { $0.level == .fails })
         #expect(
             Set(advisory.map(\.pair.foreground)) == [
-                .separator, .navigationFill, .selectionFill, .inactiveFill,
+                .separator, .navigationFill, .inactiveFill,
             ])
     }
 }

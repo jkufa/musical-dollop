@@ -51,44 +51,43 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
 
     package static let all = inbox + commands + sidebar + feedback + categories
 
-    private static let selectedRow: [PaletteToken] = [.list, .selectionFill]
+    private static let selectedRow: [PaletteToken] = [.list, .selectedRow]
     private static let inactiveRow: [PaletteToken] = [.list, .inactiveFill]
     private static let selectedCommand: [PaletteToken] = [.material, .selectionFill]
 
     private static let quietSelection =
-        "A soft ring marks the row too, and the reader shows the open conversation. "
-        + "Increase Contrast and Differentiate Without Color swap the ring for an outline."
+        "macOS keeps this highlight quiet. The reader shows the open conversation, and Increase Contrast "
+        + "and Differentiate Without Color add an outline."
 
     private static let inbox: [Self] = [
         Self(.inbox, "sender", "Sender and subject", .text, .text, on: [.list], .conversations),
         Self(
-            .inbox, "sender-selected", "Sender and subject on a selected row", .text, .text, on: selectedRow,
-            .conversations),
+            .inbox, "sender-selected", "Sender and subject on a selected row", .text, .selectedRowText,
+            on: selectedRow, .conversations),
         Self(
             .inbox, "sender-inactive", "Sender and subject after focus moves", .text, .text, on: inactiveRow,
             .conversations),
         Self(.inbox, "detail", "Preview and time", .text, .detail, on: [.list], .conversations),
         Self(
-            .inbox, "detail-selected", "Preview and time on a selected row", .text, .detail, on: selectedRow,
-            .conversations),
+            .inbox, "detail-selected", "Preview and time on a selected row", .text, .selectedRowDetail,
+            on: selectedRow, .conversations),
         Self(
             .inbox, "detail-inactive", "Preview and time after focus moves", .text, .detail, on: inactiveRow,
             .conversations),
         Self(.inbox, "secondary", "Secondary text", .text, .secondaryText, on: [.list], .secondaryText),
         Self(.inbox, "unread", "Unread dot", .cue, .cue, on: [.list], .conversations),
-        Self(.inbox, "unread-selected", "Unread dot on a selected row", .cue, .cue, on: selectedRow, .conversations),
+        Self(
+            .inbox, "unread-selected", "Unread dot on a selected row", .cue, .selectedRowText, on: selectedRow,
+            .conversations),
         Self(.inbox, "unread-inactive", "Unread dot after focus moves", .cue, .cue, on: inactiveRow, .conversations),
         Self(
-            .inbox, "selected-fill", "Selected row fill against the list", .cue, .selectionFill, on: [.list],
-            .conversations, advisory: quietSelection, contrasts: [.standard]),
+            .inbox, "selected-fill", "Selected row fill against the list", .cue, .selectedRow, on: [.list],
+            .conversations, contrasts: [.standard]),
         Self(
             .inbox, "inactive-fill", "Row fill against the list after focus moves", .cue, .inactiveFill, on: [.list],
             .conversations, advisory: quietSelection, contrasts: [.standard]),
         Self(
-            .inbox, "outline-inside", "Selected row outline against its fill", .cue, .cue, on: selectedRow,
-            .conversations),
-        Self(
-            .inbox, "outline-outside", "Selected row outline against the list", .cue, .cue, on: [.list],
+            .inbox, "outline-outside", "Selected row outline against the list", .cue, .text, on: [.list],
             paintedOn: selectedRow, .conversations),
         Self(
             .inbox, "inactive-outline-inside", "Outline against its fill after focus moves", .cue, .inactiveOutline,
@@ -174,7 +173,7 @@ extension ContrastPair {
     nonisolated var tokens: [PaletteToken] { [foreground] + background + paintedOn }
 
     package nonisolated var rowSelection: RowSelection {
-        if tokens.contains(.selectionFill) { return .emphasized }
+        if tokens.contains(.selectedRow) { return .emphasized }
         return tokens.contains(.inactiveFill) ? .unemphasized : .ordinary
     }
 

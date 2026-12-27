@@ -291,7 +291,7 @@ struct InboxRow: View, Equatable {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: (focus?.message ?? thread.latest).sender)
                     .font(theme.senderFont)
-                    .replacingStyle(with: theme.colors.text)
+                    .replacingStyle(with: colors.text)
                     .lineLimit(1)
                     .overlay(alignment: .leading) {
                         if unread {
@@ -326,10 +326,10 @@ struct InboxRow: View, Equatable {
             HStack(spacing: 6) {
                 Text(thread.subject)
                     .font(theme.listSubjectFont)
-                    .replacingStyle(with: theme.colors.text)
+                    .replacingStyle(with: colors.text)
                     .lineLimit(1)
                 if workspace?.hasJevSuggestion(in: thread) == true {
-                    JevIndicator().environment(\.mailTheme, theme)
+                    JevIndicator(style: selection == .emphasized ? colors.detail : nil).environment(\.mailTheme, theme)
                 }
             }
             Text(verbatim: focus?.preview ?? thread.preview)
@@ -343,8 +343,7 @@ struct InboxRow: View, Equatable {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             if selected {
-                SelectionHighlight(
-                    selection: selection, colors: colors, background: theme.colors.listBackground)
+                SelectionHighlight(selection: selection, colors: colors)
             }
         }
         .overlay(alignment: .bottom) {

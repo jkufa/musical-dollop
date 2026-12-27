@@ -169,6 +169,7 @@ package struct DesignCatalog {
             name: "inboxRow(.\(selection))", usage: usage,
             colors: [
                 DesignColor("fill", .fill, colors.fill), DesignColor("outline", .outline, colors.outline),
+                DesignColor("text", .text, colors.text, native: .primary),
                 DesignColor("detail", .text, colors.detail), DesignColor("unread", .mark, colors.unread),
             ])
     }

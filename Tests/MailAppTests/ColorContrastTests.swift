@@ -21,7 +21,8 @@ struct ColorContrastTests {
                 layers: [
                     [], [fill], [fill, colors.outline.color(for: setting.contrast)],
                     [fill, colors.detail.color(for: setting.contrast)],
-                    [fill, colors.unread.color(for: setting.contrast)], [fill, Color.primary],
+                    [fill, colors.unread.color(for: setting.contrast)],
+                    [fill, colors.text.replacement?.color(for: setting.contrast) ?? Color.primary],
                 ], background: .controlBackgroundColor)
         }
         for ((accent, selection), sampled) in zip(cases, try samples(rows, in: setting.appearance)) {
@@ -29,12 +30,19 @@ struct ColorContrastTests {
             let detail = contrast(sampled[3], sampled[1])
             #expect(detail >= 4.5, context)
             #expect(contrast(sampled[4], sampled[1]) >= 3, context)
-            if setting.contrast == .standard {
-                #expect(contrast(sampled[5], sampled[1]) >= detail * 1.3, context)
+            let title = contrast(sampled[5], sampled[1])
+            #expect(title >= 4.5 && title >= detail, context)
+            if setting.contrast == .standard && selection != .emphasized {
+                #expect(title >= detail * 1.3, context)
             }
-            if selection == .ordinary {
+            switch selection {
+            case .ordinary:
                 #expect(sampled[1] == sampled[0] && sampled[2] == sampled[0], context)
-            } else {
+            case .emphasized:
+                #expect(contrast(sampled[2], sampled[0]) >= 3, context)
+                #expect(setting.contrast == .increased || contrast(sampled[1], sampled[0]) >= 3, context)
+                #expect(setting.contrast == .standard || min(title, detail) >= 7, context)
+            case .unemphasized:
                 #expect(contrast(sampled[2], sampled[0]) >= 3, context)
                 #expect(contrast(sampled[2], sampled[1]) >= 3, context)
             }
@@ -64,11 +72,11 @@ struct ColorContrastTests {
     func increasedContrastStrengthensCuesBelowSevenToOne(_ appearance: NSAppearance.Name) throws {
         let cues = Self.accents.flatMap { accent in
             let colors = MailColors(accent: accent)
-            let row = colors.inboxRow(.emphasized)
+            let command = colors.commandSelection
             let inactive = colors.inboxRow(.unemphasized)
             return [
-                ("outline", row.outline), ("detail", row.detail), ("inactive outline", inactive.outline),
-                ("inactive unread", inactive.unread), ("command detail", colors.commandSelection.detail),
+                ("outline", command.outline), ("detail", inactive.detail), ("inactive outline", inactive.outline),
+                ("inactive unread", inactive.unread), ("command detail", command.detail),
             ].map { (context: "\(accent), \($0.0)", style: $0.1) }
         }
         let rows = cues.map { SwatchRow(comparing: $0.style, background: .controlBackgroundColor) }
@@ -135,7 +143,7 @@ struct ColorContrastTests {
             seed: SRGB(red: 0.5, green: 0.55, blue: 0.46), neutrals: neutrals, system: .system())
         let colors = MailColors(palette: palette)
         let row = SwatchRow(
-            layers: [[colors.listBackground], [colors.text], [colors.inboxRow(.emphasized).unread]],
+            layers: [[colors.listBackground], [colors.text], [colors.inboxRow(.ordinary).unread]],
             background: .controlBackgroundColor)
         let mounted = try samples([row], switchingThrough: [.aqua, .darkAqua, .aqua]).map { $0[0] }
         let (light, dark) = (mounted[0], mounted[1])

@@ -11,11 +11,14 @@ struct SeedPaletteSystemTests {
         let colors = MailColors()
         let selected = colors.inboxRow(.emphasized)
         let inactive = colors.inboxRow(.unemphasized)
+        let command = colors.commandSelection
         let samples: [(token: PaletteToken, style: AnyShapeStyle)] = [
             (.text, AnyShapeStyle(.primary)), (.secondaryText, AnyShapeStyle(.secondary)),
-            (.detail, AnyShapeStyle(selected.detail)), (.action, AnyShapeStyle(.tint)),
+            (.detail, AnyShapeStyle(command.detail)), (.action, AnyShapeStyle(.tint)),
             (.link, AnyShapeStyle(Color(nsColor: .linkColor))),
-            (.cue, AnyShapeStyle(selected.outline)), (.selectionFill, AnyShapeStyle(selected.fill)),
+            (.cue, AnyShapeStyle(command.outline)), (.selectionFill, AnyShapeStyle(command.fill)),
+            (.selectedRow, AnyShapeStyle(selected.fill)), (.selectedRowText, AnyShapeStyle(selected.text)),
+            (.selectedRowDetail, AnyShapeStyle(selected.detail)),
             (.inactiveFill, AnyShapeStyle(inactive.fill)), (.inactiveOutline, AnyShapeStyle(inactive.outline)),
             (.navigationFill, AnyShapeStyle(.quaternary)), (.separator, AnyShapeStyle(.separator)),
             (.problem, AnyShapeStyle(colors.problemSymbol)),

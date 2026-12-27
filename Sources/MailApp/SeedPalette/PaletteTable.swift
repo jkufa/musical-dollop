@@ -4,6 +4,7 @@ package nonisolated enum PaletteToken: Hashable, Sendable {
     case list, window, material
     case text, secondaryText, detail
     case action, link, cue, selectionFill
+    case selectedRow, selectedRowText, selectedRowDetail
     case inactiveFill, inactiveOutline
     case navigationFill, navigationOutline
     case separator, problem
@@ -12,8 +13,8 @@ package nonisolated enum PaletteToken: Hashable, Sendable {
     static let all: [Self] =
         [
             .list, .window, .material, .text, .secondaryText, .detail, .action, .link, .cue, .selectionFill,
-            .inactiveFill,
-            .inactiveOutline, .navigationFill, .navigationOutline, .separator, .problem,
+            .selectedRow, .selectedRowText, .selectedRowDetail, .inactiveFill, .inactiveOutline, .navigationFill,
+            .navigationOutline, .separator, .problem,
         ] + CategoryColor.allCases.map(Self.category)
 }
 
@@ -72,12 +73,14 @@ private enum SystemColors {
         let colors = MailColors(accent: Color(nsColor: .controlAccentColor))
         let selected = colors.inboxRow(.emphasized)
         let inactive = colors.inboxRow(.unemphasized)
+        let command = colors.commandSelection
         let roles: [PaletteToken: ContrastStyle] = [
             .list: style(Color(nsColor: .controlBackgroundColor)),
             .window: style(Color(nsColor: .windowBackgroundColor)),
-            .text: style(.primary), .secondaryText: style(.secondary), .detail: selected.detail,
+            .text: style(.primary), .secondaryText: style(.secondary), .detail: command.detail,
             .action: style(colors.accent), .link: style(Color(nsColor: .linkColor)),
-            .cue: selected.outline, .selectionFill: selected.fill,
+            .cue: command.outline, .selectionFill: command.fill,
+            .selectedRow: selected.fill, .selectedRowText: selected.unread, .selectedRowDetail: selected.detail,
             .inactiveFill: inactive.fill, .inactiveOutline: inactive.outline,
             .navigationFill: style(Color(nsColor: .quaternaryLabelColor)),
             .navigationOutline: colors.navigationSelection.outline,

@@ -104,7 +104,10 @@ struct DesignCatalogTests {
 
     private func parts(of colors: Any) -> [String: ContrastStyle?] {
         let parts = Mirror(reflecting: colors).children.map { part in
-            (part.label ?? "", part.value as? ContrastStyle)
+            let text = (part.value as? SystemStyle<HierarchicalShapeStyle>).map { style in
+                style.replacement ?? ContrastStyle(.primary)
+            }
+            return (part.label ?? "", part.value as? ContrastStyle ?? text)
         }
         return Dictionary(uniqueKeysWithValues: parts)
     }

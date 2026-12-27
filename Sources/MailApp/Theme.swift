@@ -39,6 +39,7 @@ struct SystemStyle<Native: ShapeStyle>: ShapeStyle {
 }
 
 struct InboxRowColors {
+    let text: SystemStyle<HierarchicalShapeStyle>
     let fill: ContrastStyle
     let outline: ContrastStyle
     let detail: ContrastStyle
@@ -63,11 +64,18 @@ struct MailColors {
     func inboxRow(_ selection: RowSelection) -> InboxRowColors {
         switch selection {
         case .ordinary:
-            InboxRowColors(fill: .clear, outline: .clear, detail: detail, unread: accentCue)
+            InboxRowColors(text: text, fill: .clear, outline: .clear, detail: detail, unread: accentCue)
         case .emphasized:
-            InboxRowColors(fill: accentFill, outline: accentCue, detail: detail, unread: accentCue)
+            InboxRowColors(
+                text: SystemStyle(native: .primary, replacement: selectedText),
+                fill: replacement(.selectedRow) ?? solid { selection, _ in PaletteColor(selection.fill) },
+                outline: replacement(.text) ?? ContrastStyle(.primary),
+                detail: replacement(.selectedRowDetail)
+                    ?? solid { PaletteColor($0.ink, opacity: SolidSelection.detailOpacity(increased: $1)) },
+                unread: selectedText)
         case .unemphasized:
             InboxRowColors(
+                text: text,
                 fill: replacement(.inactiveFill)
                     ?? ContrastStyle(Color(nsColor: .unemphasizedSelectedContentBackgroundColor)),
                 outline: replacement(.inactiveOutline)
@@ -114,6 +122,10 @@ struct MailColors {
         replacement(.detail) ?? ContrastStyle(standard: .primary.opacity(0.78), increased: .primary)
     }
 
+    private var selectedText: ContrastStyle {
+        replacement(.selectedRowText) ?? solid { selection, _ in PaletteColor(selection.ink) }
+    }
+
     private var accentFill: ContrastStyle {
         replacement(.selectionFill)
             ?? ContrastStyle(standard: accent.opacity(0.14), increased: accent.opacity(0.2))
@@ -123,6 +135,21 @@ struct MailColors {
         replacement(.cue)
             ?? ContrastStyle(
                 standard: accent.mix(with: .primary, by: 0.4), increased: accent.mix(with: .primary, by: 0.6))
+    }
+
+    private func solid(
+        _ color: @escaping @Sendable (_ selection: SolidSelection, _ increased: Bool) -> PaletteColor
+    ) -> ContrastStyle {
+        let accent = NSColor(accent)
+        func style(increased: Bool) -> Color {
+            Color(
+                nsColor: NSColor(name: nil) { appearance in
+                    let dark = appearance.isDark
+                    let selection = SolidSelection(accent: SRGB(accent, dark: dark), dark: dark, increased: increased)
+                    return NSColor(color(selection, increased))
+                })
+        }
+        return ContrastStyle(standard: style(increased: false), increased: style(increased: true))
     }
 
     private func replacement(_ token: PaletteToken) -> ContrastStyle? {
@@ -140,8 +167,24 @@ extension Color {
         let dark = NSColor(table[token, PaletteVariant(.dark, contrast)])
         self.init(
             nsColor: NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+                appearance.isDark ? dark : light
             })
+    }
+}
+
+extension NSAppearance {
+    nonisolated fileprivate var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+extension SRGB {
+    nonisolated fileprivate init(_ color: NSColor, dark: Bool) {
+        var resolved: NSColor?
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            resolved = color.usingColorSpace(.sRGB)
+        }
+        self =
+            resolved.map { SRGB(red: $0.redComponent, green: $0.greenComponent, blue: $0.blueComponent) }?.quantized
+            ?? SRGB(gray: 128)
     }
 }
 
