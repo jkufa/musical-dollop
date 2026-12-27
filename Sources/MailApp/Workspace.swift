@@ -177,7 +177,7 @@ final class Workspace {
     func choose(_ folder: Mailbox) {
         prepareForSection()
         session.collection = folder.isCollection ? folder : nil
-        if !folder.isCollection { session.mail.choose(folder) }
+        if folder.isCollection { session.mail.dropOpenedFromUnread() } else { session.mail.choose(folder) }
     }
 
     func chooseCategory(_ name: String) {
@@ -195,6 +195,7 @@ final class Workspace {
     }
 
     func select(_ identifier: Int) {
+        defer { markViewed() }
         guard identifier != inbox.selected?.id || composingNew else { return }
         prepareForSelection()
         session.mail.select(identifier)
@@ -375,6 +376,7 @@ final class Workspace {
         case .next, .previous:
             prepareForSelection()
             moveSelection(by: command == .next ? 1 : -1)
+            markViewed()
         case .density: density = density == .compact ? .comfortable : .compact
         case .sidebar:
             sidebar = zen || !sidebar

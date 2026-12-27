@@ -98,6 +98,12 @@ nonisolated struct PreparedWorkspace {
                 warning = "Two versions of a draft were recovered. Both are in Drafts."
             }
             do {
+                try self.work.mail.restoreViewed(from: database)
+                try self.personal.mail.restoreViewed(from: database)
+            } catch {
+                viewedLog.error("Couldn’t load opened mail. Its unread dots are back.")
+            }
+            do {
                 let workResult = Result { try self.work.restoreFocus(in: database) }
                 try self.personal.restoreFocus(in: database)
                 try workResult.get()

@@ -44,7 +44,6 @@ public enum Mailbox: String, Codable, CaseIterable, Identifiable, Sendable {
 
     func includes(_ thread: MailThread, matching message: MailMessage) -> Bool {
         switch self {
-        case .unread: thread.unread
         case .conversations: thread.messages.count > 1
         case .newsletters:
             if case .html = message.body { true } else { false }
@@ -194,6 +193,9 @@ public struct AccountMail: Sendable {
     var ruleUndo: RuleUndo?
     var preferred = MailRuleSet([])
     var previousPlacement: Placement?
+    var viewed = ViewedMail()
+    var unsavedViews: Set<Int> = []
+    var keptInUnread: Set<Int> = []
 
     private struct Filing: Sendable {
         let id: Int
@@ -230,6 +232,7 @@ public struct AccountMail: Sendable {
         let current = inbox.selected?.id
         selections[section] = current
         section = target
+        keptInUnread = []
         reload()
         if let selected = selections[section] ?? current { select(selected) }
     }
@@ -295,7 +298,9 @@ public struct AccountMail: Sendable {
 
     mutating func restore(_ saved: Selection) {
         if let id = saved.thread, id > 12, !largeSample, space == .work, thread(id) == nil { toggleSample() }
+        if section != saved.section { keptInUnread = [] }
         section = saved.section
+        if section.mailbox == .unread, let id = saved.thread { keptInUnread.insert(id) }
         filter(saved.query)
         if let id = saved.thread { select(id) }
     }
@@ -314,6 +319,7 @@ public struct AccountMail: Sendable {
             switch mailbox.folder {
             case .allMail: true
             case .category: category(for: thread.id) == selectedCategory
+            case .inbox where mailbox == .unread && !isUnread(thread) && !keptInUnread.contains(thread.id): false
             case .inbox:
                 focusIndex(in: thread).map { mailbox.includes(thread, matching: thread.messages[$0]) } ?? false
             default: location(thread.id) == mailbox.folder

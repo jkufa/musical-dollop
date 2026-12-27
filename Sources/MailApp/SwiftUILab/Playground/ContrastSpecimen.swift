@@ -32,6 +32,9 @@ struct ContrastSpecimen: View {
         switch pair.example {
         case .conversations:
             DesignInboxRow(.conversation, density: density, selection: pair.rowSelection, unread: true)
+                .transformEnvironment(\._accessibilityDifferentiateWithoutColor) { differentiates in
+                    differentiates = differentiates || pair.showsRowOutline
+                }
         case .secondaryText:
             Text("Updated just now").paneSecondary()
         case .commands:

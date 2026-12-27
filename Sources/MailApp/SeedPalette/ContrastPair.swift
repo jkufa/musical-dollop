@@ -55,6 +55,10 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
     private static let inactiveRow: [PaletteToken] = [.list, .inactiveFill]
     private static let selectedCommand: [PaletteToken] = [.material, .selectionFill]
 
+    private static let quietSelection =
+        "A soft ring marks the row too, and the reader shows the open conversation. "
+        + "Increase Contrast and Differentiate Without Color swap the ring for an outline."
+
     private static let inbox: [Self] = [
         Self(.inbox, "sender", "Sender and subject", .text, .text, on: [.list], .conversations),
         Self(
@@ -74,6 +78,12 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
         Self(.inbox, "unread", "Unread dot", .cue, .cue, on: [.list], .conversations),
         Self(.inbox, "unread-selected", "Unread dot on a selected row", .cue, .cue, on: selectedRow, .conversations),
         Self(.inbox, "unread-inactive", "Unread dot after focus moves", .cue, .cue, on: inactiveRow, .conversations),
+        Self(
+            .inbox, "selected-fill", "Selected row fill against the list", .cue, .selectionFill, on: [.list],
+            .conversations, advisory: quietSelection, contrasts: [.standard]),
+        Self(
+            .inbox, "inactive-fill", "Row fill against the list after focus moves", .cue, .inactiveFill, on: [.list],
+            .conversations, advisory: quietSelection, contrasts: [.standard]),
         Self(
             .inbox, "outline-inside", "Selected row outline against its fill", .cue, .cue, on: selectedRow,
             .conversations),
@@ -166,6 +176,10 @@ extension ContrastPair {
     package nonisolated var rowSelection: RowSelection {
         if tokens.contains(.selectionFill) { return .emphasized }
         return tokens.contains(.inactiveFill) ? .unemphasized : .ordinary
+    }
+
+    package nonisolated var showsRowOutline: Bool {
+        example == .conversations && id.contains("outline")
     }
 
     package nonisolated var isSelected: Bool {

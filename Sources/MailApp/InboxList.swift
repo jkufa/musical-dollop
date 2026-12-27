@@ -46,10 +46,12 @@ struct InboxList: NSViewRepresentable {
         context.coordinator.apply(self, theme: theme)
     }
 
-    private func content(at row: Int, theme: MailTheme, selection: RowSelection) -> InboxRow {
+    private func content(at row: Int, theme: MailTheme, in view: InboxRowView?) -> InboxRow {
         let thread = threads[row]
         return InboxRow(
-            thread: thread, theme: theme, selection: selection,
+            thread: thread, theme: theme, selection: view?.selection ?? .ordinary,
+            aboveSelection: view?.isNextRowSelected ?? false,
+            viewed: mail.map { !$0.isUnread(thread) } ?? false,
             focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace)
     }
 
@@ -139,15 +141,15 @@ struct InboxList: NSViewRepresentable {
             return (row, table.rect(ofRow: row).minY - table.visibleRect.minY)
         }
 
-        private func selection(at row: Int) -> RowSelection {
-            (table.rowView(atRow: row, makeIfNecessary: false) as? InboxRowView)?.selection ?? .ordinary
+        private func rowView(at row: Int) -> InboxRowView? {
+            table.rowView(atRow: row, makeIfNecessary: false) as? InboxRowView
         }
 
         private func refresh(_ row: Int) {
             guard let list, list.threads.indices.contains(row), let theme,
                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSHostingView<InboxRow>
             else { return }
-            let content = list.content(at: row, theme: theme, selection: selection(at: row))
+            let content = list.content(at: row, theme: theme, in: rowView(at: row))
             guard cell.rootView != content else { return }
             cell.rootView = content
         }
@@ -166,7 +168,7 @@ struct InboxList: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             guard let list, let theme, let identifier = tableColumn?.identifier else { return nil }
-            let content = list.content(at: row, theme: theme, selection: selection(at: row))
+            let content = list.content(at: row, theme: theme, in: rowView(at: row))
             if let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSHostingView<InboxRow> {
                 cell.rootView = content
                 return cell
@@ -237,6 +239,7 @@ final class ConversationTable: NSTableView {
 final class InboxRowView: NSTableRowView {
     override var isSelected: Bool { didSet { showSelection() } }
     override var isEmphasized: Bool { didSet { showSelection() } }
+    override var isNextRowSelected: Bool { didSet { showSelection() } }
 
     var selection: RowSelection {
         guard isSelected else { return .ordinary }
@@ -244,8 +247,11 @@ final class InboxRowView: NSTableRowView {
     }
 
     private func showSelection() {
-        for case let cell as NSHostingView<InboxRow> in subviews where cell.rootView.selection != selection {
-            cell.rootView.selection = selection
+        for case let cell as NSHostingView<InboxRow> in subviews {
+            var row = cell.rootView
+            row.selection = selection
+            row.aboveSelection = isNextRowSelected
+            if row != cell.rootView { cell.rootView = row }
         }
     }
 }
@@ -264,20 +270,19 @@ struct InboxRow: View, Equatable {
     let thread: MailThread
     let theme: MailTheme
     var selection: RowSelection
+    var aboveSelection = false
+    var viewed = false
     var focus: FocusRow?
     var showsCategory = false
     var workspace: Workspace?
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var selected: Bool { selection != .ordinary }
+    var unread: Bool { thread.unread && !viewed }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.thread == rhs.thread && lhs.theme == rhs.theme && lhs.selection == rhs.selection
+            && lhs.aboveSelection == rhs.aboveSelection && lhs.viewed == rhs.viewed
             && lhs.focus == rhs.focus && lhs.showsCategory == rhs.showsCategory && lhs.workspace === rhs.workspace
-    }
-
-    static func outlineWidth(_ selection: RowSelection, differentiateWithoutColor: Bool) -> CGFloat {
-        selection == .emphasized && differentiateWithoutColor ? 2 : 1
     }
 
     var body: some View {
@@ -289,7 +294,7 @@ struct InboxRow: View, Equatable {
                     .replacingStyle(with: theme.colors.text)
                     .lineLimit(1)
                     .overlay(alignment: .leading) {
-                        if thread.unread {
+                        if unread {
                             Circle()
                                 .fill(colors.unread)
                                 .frame(width: 7, height: 7)
@@ -338,25 +343,18 @@ struct InboxRow: View, Equatable {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(colors.fill)
-                    .strokeBorder(
-                        colors.outline,
-                        lineWidth: Self.outlineWidth(
-                            selection, differentiateWithoutColor: differentiateWithoutColor)
-                    )
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
+                SelectionHighlight(
+                    selection: selection, colors: colors, background: theme.colors.listBackground)
             }
         }
         .overlay(alignment: .bottom) {
-            if !selected {
+            if !selected && !aboveSelection {
                 divider.padding(.leading, theme.rowInset + 12)
             }
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(thread.unread ? "Unread" : "Read")
+        .accessibilityValue(unread ? "Unread" : "Read")
     }
 
     @ViewBuilder private var divider: some View {

@@ -269,25 +269,29 @@ struct InboxListTests {
         #expect(app.table.rowHeight == height)
     }
 
-    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
-    func eachSelectionDrawsItsOwnFillAndOutline(appearance: NSAppearance.Name) throws {
+    @Test(
+        arguments: [NSAppearance.Name.aqua, .darkAqua],
+        [SelectionHighlight.Edge.ring(grained: true), .outline(width: 1), .outline(width: 2)])
+    func eachSelectionDrawsItsOwnFillAndEdge(appearance: NSAppearance.Name, edge: SelectionHighlight.Edge) throws {
         let app = try ListWindow(rows: 1, selected: 0)
         defer { app.close() }
         app.window.appearance = NSAppearance(named: appearance)
         let thread = try app.row(0).rootView.thread
         let colors = try RowSelection.allCases.map { selection in
             let row = NSHostingView(
-                rootView: InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection))
+                rootView: InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection)
+                    .environment(\._colorSchemeContrast, edge == .outline(width: 1) ? .increased : .standard)
+                    .environment(\._accessibilityDifferentiateWithoutColor, edge == .outline(width: 2)))
             app.window.contentView = row
             row.frame = NSRect(x: 0, y: 0, width: 360, height: row.fittingSize.height)
             row.layoutSubtreeIfNeeded()
-            return (outline: try pixel(in: row, at: 5.5), fill: try pixel(in: row, at: 10))
+            return (edge: try pixel(in: row, at: 5.75), fill: try pixel(in: row, at: 10))
         }
         #expect(colors.map { $0.fill.alpha > 0 } == [false, true, true])
-        #expect(colors.map { $0.outline.alpha > 127 } == [false, true, true])
+        #expect(colors.map { $0.edge.alpha > 0 } == [false, true, true])
         #expect(Set(colors.map(\.fill)).count == 3)
-        #expect(Set(colors.map(\.outline)).count == 3)
-        #expect(colors.dropFirst().allSatisfy { $0.fill != $0.outline })
+        #expect(Set(colors.map(\.edge)).count == 3)
+        #expect(colors.dropFirst().allSatisfy { $0.fill != $0.edge })
     }
 
     @Test(arguments: Density.allCases)
@@ -367,18 +371,46 @@ struct InboxListTests {
         #expect(compact < app.table.rowHeight)
     }
 
-    @Test func selectionIsPartOfRowEqualityAndWidensWithoutColor() throws {
+    @Test func selectionIsPartOfRowEquality() throws {
         let thread = try #require(SampleMail.inbox(count: 1).first)
         let rows = RowSelection.allCases.map { selection in
             InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection)
         }
         #expect(rows.map(\.selected) == [false, true, true])
         #expect(rows.map { row in rows.count { $0 == row } } == [1, 1, 1])
-        func width(_ selection: RowSelection, _ differentiateWithoutColor: Bool) -> CGFloat {
-            InboxRow.outlineWidth(selection, differentiateWithoutColor: differentiateWithoutColor)
+    }
+
+    @Test func accessibilitySettingsSwapTheRingForAnOutline() {
+        func edge(
+            _ selection: RowSelection = .emphasized, _ contrast: ColorSchemeContrast = .standard,
+            differentiate: Bool = false, scale: CGFloat = 2
+        ) -> SelectionHighlight.Edge {
+            SelectionHighlight.Edge(
+                selection, contrast: contrast, differentiateWithoutColor: differentiate, displayScale: scale)
         }
-        #expect(width(.emphasized, true) > width(.unemphasized, true))
-        #expect(width(.emphasized, false) == width(.unemphasized, false))
+        #expect(edge() == .ring(grained: true))
+        #expect(edge(.unemphasized) == .ring(grained: true))
+        #expect(edge(scale: 1) == .ring(grained: false))
+        #expect(edge(.emphasized, .increased) == .outline(width: 1))
+        #expect(edge(.unemphasized, .increased) == .outline(width: 1))
+        #expect(edge(differentiate: true) == .outline(width: 2))
+        #expect(edge(.unemphasized, differentiate: true) == .outline(width: 1))
+        #expect(edge(.emphasized, .increased, differentiate: true) == .outline(width: 2))
+    }
+
+    @Test func theDividerAboveTheSelectionFollowsIt() throws {
+        let app = try ListWindow(rows: 8, selected: 3)
+        defer { app.close() }
+        func rowsAboveSelection() throws -> [Int] {
+            try (0..<8).filter { try app.row($0).rootView.aboveSelection }
+        }
+        #expect(try rowsAboveSelection() == [2])
+        app.show(selected: 5)
+        #expect(try rowsAboveSelection() == [4])
+        app.show(selected: 5, density: .compact)
+        #expect(try rowsAboveSelection() == [4])
+        app.show(selected: 0)
+        #expect(try rowsAboveSelection().isEmpty)
     }
 
     private struct Pixel: Hashable {

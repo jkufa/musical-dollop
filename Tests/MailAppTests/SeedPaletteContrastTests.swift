@@ -121,6 +121,9 @@ struct SeedPaletteContrastTests {
         let results = ContrastReport(system: .system()).results
         let advisory = results.filter { $0.pair.advisory != nil }
         #expect(advisory.contains { $0.level == .fails })
-        #expect(Set(advisory.map(\.pair.foreground)) == [.separator, .navigationFill])
+        #expect(
+            Set(advisory.map(\.pair.foreground)) == [
+                .separator, .navigationFill, .selectionFill, .inactiveFill,
+            ])
     }
 }

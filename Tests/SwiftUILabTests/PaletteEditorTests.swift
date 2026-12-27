@@ -231,7 +231,7 @@ struct ContrastPageTests {
     @Test(arguments: [ColorSchemeContrast.standard, .increased])
     func advisorySummaryCountsBothAppearancesSeparatelyFromRequiredChecks(contrast: ColorSchemeContrast) {
         let results = ContrastScene.native.palette.report.results.filter { $0.variant.contrast == contrast }
-        let count = contrast == .standard ? 6 : 2
+        let count = contrast == .standard ? 10 : 2
         let below = results.count { $0.level == .fails && !$0.needsAttention }
         #expect(ContrastSummary.advisoryText(results) == "\(below) of \(count) advisory checks below target")
     }

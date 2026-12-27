@@ -54,7 +54,7 @@ From address before you can send it.
 
 ## First checks
 
-1. Leave sending off. Preview an unread message and confirm in webmail that it stays unread.
+1. Leave sending off. Preview an unread message. Its dot clears in Delight. Confirm in webmail that it stays unread.
    Press ⌥⌘R to refresh. While the window is open, Delight also checks about every three minutes.
    With both accounts connected, switch between Work (⌘1) and Personal (⌘2). Check the From
    address in a new draft. Reopen offline and try searching the cache.

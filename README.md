@@ -241,8 +241,9 @@ sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move throu
 Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
-The selected conversation has an accent tint and outline while the list has focus. Both turn neutral
-when you move to a reply or another window, so you can see whether the list has focus.
+The selected conversation has an accent tint and a soft ring while the list has focus. Both turn neutral
+when you move to a reply or another window, so you can see whether the list has focus. A solid outline replaces the
+ring when **Increase Contrast** or **Differentiate Without Color** is on in System Settings.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer.
@@ -258,7 +259,10 @@ restores the conversation and leaves the send alone. New messages, scheduled dra
 replies outside Focus leave the list unchanged. Settled is local to each Space.
 
 Unread, Conversations and Newsletters filter Focus. Find them and Settled under Filters or ⌘J.
-Reading leaves the fixtures unchanged.
+Opening a conversation clears its unread dot. A new unread reply from someone else brings it back.
+The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
+listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
+It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
 Closing the palette returns focus to the previous view when it’s still available.
 
 ## Reading HTML mail

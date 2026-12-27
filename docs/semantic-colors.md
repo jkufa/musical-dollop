@@ -9,7 +9,7 @@ separates the purpose of a color from its value in the same way.
 
 ## What a view asks for
 
-An unread dot needs to stay visible as the user moves from the inbox to a reply. Its color
+An unread dot needs to stay visible on any row, including a selected one in the second before it clears. Its color
 depends on the background under it, so a row requests those colors together.
 
 ```swift
@@ -40,7 +40,15 @@ the selected sidebar mailbox and the command under the Return key alone.
 `NSTableRowView` selection and [emphasis](https://developer.apple.com/documentation/appkit/nstablerowview/isemphasized)
 drive `RowSelection`. An unselected row is `.ordinary`. A selected row is `.emphasized` while
 the list has focus and `.unemphasized` after focus moves, even if the window stays key.
-The rounded tint is quiet, so the outline carries the job of showing selection.
+The rounded tint is quiet, so [SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) adds an edge around it.
+
+- By default the edge is a soft ring, about 1.5 points wide, in the row’s outline color at reduced strength. Fine grain
+  breaks up its outer half on Retina displays. Other displays skip the grain, because each speck would be twice the size.
+- With Increase Contrast or Differentiate Without Color, a solid outline replaces the ring. Differentiate Without
+  Color also makes the focused row’s outline 2 points wide.
+- **The ring is below 3:1 on purpose.** See [the selection exception](#the-selection-exception).
+- The row above the selection hides its divider so the line doesn’t run beside the ring.
+
 Sender and subject keep the default foreground.
 [NetNewsWire’s timeline](https://github.com/Ranchero-Software/NetNewsWire/blob/68a1b42d24aec7af1e51564161727201598cb805/Mac/MainWindow/Timeline/TimelineTableRowView.swift#L30-L49)
 handles the same distinction.
@@ -106,7 +114,7 @@ Each arrow on the page opens `ContrastSpecimen`, which draws the pair’s own st
 - Text needs 4.5:1 for AA and 7:1 for AAA. Outlines, dots and symbols need 3:1 and read **Pass**, because the text levels don’t apply.
 - Comparisons use the exact ratio. The displayed ratio rounds down, so 4.499 reads 4.49:1 and fails.
 - **System color** means macOS supplies the whole pair and the seed can’t change it.
-- **Advisory** pairs are shown without counting as failures. The sidebar fill and row dividers are advisory because other cues carry their meaning.
+- **Advisory** pairs are shown without counting as failures. The sidebar fill, inbox row fills and row dividers are advisory because other cues carry their meaning.
 - If no lightness satisfies a pair, the closest value stays and the page reports the failure.
 
 ### What it can’t promise
@@ -151,7 +159,7 @@ eight system accents, including graphite.
 | Problem symbol in a group box | 3.11 | 4.39 |
 
 Yellow in light mode sets the lowest standard value for every dot and accent outline. The emphasized
-fill alone measures 1.07:1 to 1.42:1 against the list, so selection needs its outline. At standard contrast,
+fill alone measures 1.07:1 to 1.42:1 against the list, so selection needs an edge. At standard contrast,
 the sender has at least 1.42 times the contrast of the detail in every inbox state. With Increase
 Contrast they share a color, and the sender’s weight sets it apart.
 
@@ -167,6 +175,16 @@ Category labels have these lowest ratios across all nine colors at standard cont
 | Reader | 7.23 | 6.66 |
 | Palette material, offscreen | 6.19 | 6.43 |
 | Group box | 5.91 | 4.79 |
+
+### The selection exception
+
+Delight chose the soft ring for its look, knowing it misses the 3:1 target. At its strongest, against the list with
+the default accent, it measures about 2.3:1 in light and 2.4:1 in dark. After focus moves it measures 1.7:1 and 2.1:1.
+Yellow is lower. The outer half is fainter still.
+
+People who need a stronger cue get one from Increase Contrast or Differentiate Without Color. The outline rows in the
+table above describe that outline, and the registry still requires 3:1 from it. Differentiate Without Color
+uses the standard column. Don’t strengthen the ring to pass 3:1. Change the outline colors only if the outline fails.
 
 ### How the probe works
 
@@ -203,6 +221,7 @@ the red symbol beside primary text.
 The `SeedPalette` tests check conversion, hex input and every generated pair across a grid of seeds, including black,
 white, gray and neon. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
 commands, sidebar, toasts and errors with five seeds and measures pixels without using the registry’s ratios.
+It requires 3:1 from the row’s solid outline and a lower floor from the default ring.
 [InboxListTests](../Tests/MailAppTests/InboxListTests.swift) switches palettes and checks that rows, selection and scroll position stay put.
 
 The increased colors come from `color(for:)`, so these tests need no system setting. They don’t check
@@ -214,11 +233,11 @@ Use sample mail, and try each check in light and dark.
 
 - [ ] With the blue, yellow and graphite accents in System Settings, select a conversation, start a reply
       and return to the list. Selection, unread dot and detail text stay clear in both states.
-- [ ] Turn on **Increase Contrast** while Delight is open. Row outlines strengthen and the selected
-      sidebar item gains an outline. Turn it off and check that both return to normal.
+- [ ] Turn on **Increase Contrast** while Delight is open. The selected row’s ring becomes a solid
+      outline and the selected sidebar item gains one. Turn it off and check that both return to normal.
 - [ ] Turn on **Reduce Transparency** alone, then with Increase Contrast. Check the palette,
       sidebar and toasts.
-- [ ] Turn on **Differentiate Without Color**. Selection, unread mail and errors are recognizable
+- [ ] Turn on **Differentiate Without Color**. The selected row gains a solid outline. Selection, unread mail and errors are recognizable
       from outlines, shapes and symbols.
 - [ ] Open the palette over a light message, a dark message and a mid-gray image. Move through
       commands and categories with each accent. The highlight, its hint and its outline stay clear

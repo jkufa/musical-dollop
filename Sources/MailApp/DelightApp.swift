@@ -507,6 +507,7 @@ private struct ReaderPane: View {
             Divider()
             content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .modifier(ViewedAfterPause(workspace: workspace))
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
