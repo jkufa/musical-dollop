@@ -1,0 +1,147 @@
+import MailCore
+import SwiftUI
+
+enum Toast {
+    case notice(MailNotice)
+    case sending
+    case countdown([Delivery])
+
+    enum Phase: Hashable {
+        case notice(String), sending, countdown
+    }
+
+    var phase: Phase {
+        switch self {
+        case .notice(let notice): .notice(notice.text)
+        case .sending: .sending
+        case .countdown: .countdown
+        }
+    }
+
+    var countsDown: Bool { phase == .countdown }
+
+    var advancesSend: Bool {
+        guard case .notice(let notice) = self else { return !countsDown }
+        return notice.confirmsSend
+    }
+
+    var expires: Bool {
+        guard case .notice(let notice) = self else { return false }
+        return !notice.isError
+    }
+}
+
+extension SpaceSession {
+    var toastsFromBottom: [Toast] {
+        let pending = undoableSends
+        return [
+            pending.isEmpty ? nil : .countdown(pending),
+            submittingSend == nil ? nil : .sending,
+            visibleNotice.map(Toast.notice),
+        ]
+        .compactMap(\.self)
+    }
+}
+
+struct ToastStack<Content: View>: View {
+    let session: SpaceSession
+    let warning: MailNotice?
+    let dismissWarning: () -> Void
+    @ViewBuilder let content: (Toast) -> Content
+    @Environment(\.mailTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var restored = false
+
+    var body: some View {
+        let expired = session.noticeExpired
+        let feedback = theme.motion(reduceMotion: reduceMotion).feedback
+        VStack(spacing: 8) {
+            Spacer(minLength: 0)
+            if let warning {
+                surface(nil) { NoticeContent(notice: warning, dismiss: dismissWarning) { EmptyView() } }
+            }
+            ForEach(session.toastsFromBottom.enumerated().reversed(), id: \.offset) { _, toast in
+                surface(ToastResize(countsDown: toast.countsDown, animation: toast.advancesSend ? feedback : nil)) {
+                    content(toast)
+                }
+                .transition(toast.expires ? AnyTransition(ToastExpiry()) : .identity)
+            }
+        }
+        .frame(maxWidth: theme.toastWidth)
+        .padding(.bottom, theme.toastBottomInset)
+        .animation(expired ? feedback : nil, value: expired)
+        .onAppear { restored = true }
+    }
+
+    private func surface(_ resize: ToastResize?, @ViewBuilder _ content: () -> some View) -> some View {
+        SteadyToast(arrives: restored, resize: resize, content: content)
+            .transaction(value: session.noticeExpired) { $0.animation = nil }
+    }
+}
+
+struct ToastResize {
+    let countsDown: Bool
+    let animation: Animation?
+}
+
+private struct SteadyToast<Content: View>: View {
+    let arrives: Bool
+    let resize: ToastResize?
+    @ViewBuilder let content: Content
+    @State private var shown = false
+
+    var body: some View {
+        HStack { content }
+            .environment(\.toastChangesInPlace, shown)
+            .toastSurface(arrives: arrives, resize: resize)
+            .onAppear { shown = true }
+    }
+}
+
+private struct ToastExpiry: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let leaving = phase == .didDisappear
+        content
+            .opacity(leaving ? 0 : 1)
+            .allowsHitTesting(!leaving)
+            .accessibilityHidden(leaving)
+    }
+}
+
+private struct ToastLabel: ViewModifier {
+    let phase: Toast.Phase
+    @Environment(\.toastChangesInPlace) private var changesInPlace
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(FloatingArrival(surface: .status, when: changesInPlace))
+            .id(phase)
+            .accessibilitySortPriority(1)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var toastChangesInPlace = false
+}
+
+extension View {
+    func toastLabel(for phase: Toast.Phase) -> some View {
+        modifier(ToastLabel(phase: phase))
+    }
+
+    func toastSurface(arrives: Bool = true, resize: ToastResize? = nil) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return
+            self
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background {
+                shape.fill(.regularMaterial).shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .separatorOutline(in: shape)
+                    .animation(resize?.animation, value: resize?.countsDown)
+            }
+            .accessibilityElement(children: .contain)
+            .modifier(FloatingArrival(surface: .toast, when: arrives))
+    }
+}

@@ -88,6 +88,8 @@ struct ThreadReader: View {
 }
 
 struct ThreadHistory {
+    private static let longestArrival = 6
+    private(set) var arrives = false
     private var showingPreviews: Bool?
     private var expanded: Set<MailMessage.ID> = []
 
@@ -104,6 +106,7 @@ struct ThreadHistory {
     }
 
     mutating func reveal(_ id: MailMessage.ID) {
+        arrives = false
         showingPreviews = true
         expanded.insert(id)
     }
@@ -113,10 +116,13 @@ struct ThreadHistory {
     }
 
     mutating func togglePreviews(count: Int) {
-        showingPreviews = !showsPreviews(count: count)
+        let showing = !showsPreviews(count: count)
+        arrives = showing && expanded.isEmpty && count <= Self.longestArrival
+        showingPreviews = showing
     }
 
     mutating func toggleAll(_ messages: ArraySlice<MailMessage>) {
+        arrives = false
         expanded = allExpanded(messages) ? [] : Set(messages.map(\.id))
         showingPreviews = true
     }
@@ -165,29 +171,50 @@ private struct EarlierMessages: View {
         }
 
         if visible {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(messages) { message in
-                    let expanded = history.isExpanded(message.id)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
-                            withAnimation(motion.disclosure) {
-                                history.toggle(message.id)
-                            }
-                        }
-
-                        if expanded {
-                            MessageBodyView(message: message, workspace: workspace)
-                                .transition(
-                                    .asymmetric(
-                                        insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
-                        }
-                        Divider()
-                    }
-                    .id(message.id)
-                }
-            }
-            .scrollTargetLayout()
+            EarlierMessageList(thread: thread, workspace: workspace, history: $history)
         }
+    }
+}
+
+private struct EarlierMessageList: View {
+    let thread: MailThread
+    let workspace: Workspace?
+    @Binding var history: ThreadHistory
+    @State private var arrived = false
+    @Environment(\.mailTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let motion = theme.motion(reduceMotion: reduceMotion)
+        let atRest = arrived || !history.arrives || motion.disclosure == nil
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(thread.messages.dropLast()) { message in
+                let expanded = history.isExpanded(message.id)
+                VStack(alignment: .leading, spacing: 0) {
+                    ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
+                        withAnimation(motion.disclosure) {
+                            history.toggle(message.id)
+                        }
+                    }
+                    .animation(motion.disclosure) { header in
+                        header
+                            .opacity(atRest ? 1 : 0.2)
+                            .visualOffset(y: atRest ? 0 : -4)
+                    }
+
+                    if expanded {
+                        MessageBodyView(message: message, workspace: workspace)
+                            .transition(
+                                .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
+                    }
+                    Divider()
+                }
+                .id(message.id)
+            }
+        }
+        .scrollTargetLayout()
+        .onAppear { arrived = true }
     }
 }
 
@@ -229,6 +256,7 @@ private struct ReaderHeader: View {
         }
         if expanded, let jev, let workspace {
             JevSuggestionView(actions: jev, appearance: workspace.appearance(for:))
+                .id(target)
         }
     }
 }

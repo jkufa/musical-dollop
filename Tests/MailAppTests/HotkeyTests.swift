@@ -627,6 +627,31 @@ struct HotkeyTests {
         #expect(app.workspace.inbox.selected?.id == 1)
     }
 
+    @Test(arguments: [NSScroller.Style.legacy, .overlay])
+    func tabSkipsTheConversationScroller(style: NSScroller.Style) throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        let scroll = try #require(table.enclosingScrollView)
+        scroll.scrollerStyle = style
+        let row = try app.row(0)
+        #expect(row.rootView.selection == .emphasized)
+        app.window.recalculateKeyViewLoop()
+        app.window.selectNextKeyView(nil)
+        #expect(!(app.window.firstResponder is NSScroller))
+        let tabLeavesTheList = NSApp.isFullKeyboardAccessEnabled
+        if tabLeavesTheList {
+            let next = try #require(app.window.firstResponder as? NSView)
+            #expect(!next.isDescendant(of: scroll))
+            #expect(row.rootView.selection == .unemphasized)
+            app.window.selectPreviousKeyView(nil)
+        }
+        #expect(app.window.firstResponder === table)
+        #expect(row.rootView.selection == .emphasized)
+    }
+
     @Test func selectedRowFollowsWindowActivationWithoutMovingFocus() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -703,16 +728,17 @@ final class KeyTestWindow: NSWindow {
 final class TestWindow {
     let workspace: Workspace
     let window: KeyTestWindow
-    let host: NSHostingView<MailWindow>
+    let host: NSView
 
-    init(workspace: Workspace = Workspace()) {
+    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false) {
         self.workspace = workspace
         _ = NSApplication.shared
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: MailWindow(workspace: workspace))
+        host = NSHostingView(
+            rootView: MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion))
         window.contentView = host
         #expect(!window.isVisible)
         host.layoutSubtreeIfNeeded()

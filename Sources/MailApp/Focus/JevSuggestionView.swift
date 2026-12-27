@@ -16,6 +16,7 @@ struct JevIndicator: View {
 struct JevSuggestionView: View {
     let actions: JevMessageActions
     let appearance: (String) -> CategoryAppearance
+    @State private var asking = false
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -29,12 +30,17 @@ struct JevSuggestionView: View {
                     Text("Asking Delight…")
                 }
                 .foregroundStyle(.secondary)
+                .onAppear { asking = true }
+                .onDisappear { asking = false }
             case .unchanged:
                 status("Delight has no suggestions", button: "Ask Again")
+                    .modifier(FloatingArrival(surface: .status, when: asking))
             case .failed(let problem):
                 status(problem, button: "Try Again")
+                    .modifier(FloatingArrival(surface: .status, when: asking))
             case .suggested(_, let suggestion):
                 suggestions(suggestion)
+                    .modifier(FloatingArrival(surface: .status, when: asking))
             }
         }
         .font(theme.metadataFont)

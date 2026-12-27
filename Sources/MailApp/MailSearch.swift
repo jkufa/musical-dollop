@@ -21,6 +21,12 @@ struct MailSearch: View {
             )
             .textFieldStyle(.plain)
             .focused($focused)
+            .modifier(
+                FieldFocus(
+                    workspace: workspace, value: true, trigger: .search(workspace.session.searchRequest),
+                    resting: false,
+                    focus: $focused)
+            )
             .onSubmit { focused = false }
             .onExitCommand { close() }
             Menu("Filter by recipient", systemImage: "line.3.horizontal.decrease.circle") {
@@ -35,7 +41,6 @@ struct MailSearch: View {
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
         }
         .padding(12)
-        .onChange(of: workspace.session.searchRequest, initial: true) { _, _ in focused = true }
     }
 
     private func close() {

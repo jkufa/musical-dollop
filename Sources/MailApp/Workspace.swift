@@ -3,7 +3,10 @@ import MailCore
 
 @Observable
 final class SpaceSession {
-    var mail: AccountMail
+    var mail: AccountMail {
+        didSet { move = nil }
+    }
+    fileprivate(set) var move: FilingMove?
     var categorySettings = CategorySettings()
     var rules: [MailRule] = [] {
         didSet { mail.prefer(rules) }
@@ -31,12 +34,26 @@ final class SpaceSession {
         }
     }
     var submitting: UUID?
-    var notice: MailNotice?
+    var notice: MailNotice? {
+        didSet { noticeExpired = false }
+    }
+    var noticeExpired = false
     var outbox: [Delivery] = [] {
         didSet { collectionRevision &+= 1 }
     }
     var reminders: [Reminder] = [] {
         didSet { collectionRevision &+= 1 }
+    }
+
+    func replaceMail(with updated: AccountMail, moving thread: Int) {
+        let previous = mail
+        mail = updated
+        guard collection == nil, pendingSearch == nil else { return }
+        move = FilingMove(thread, from: previous, to: updated)
+    }
+
+    func finishClearing() {
+        move?.clearsFocus = false
     }
 
     func cancelSearch() {
@@ -383,6 +400,7 @@ final class Workspace {
             session.zen = false
         case .samples: toggleSamples()
         case .space(let target):
+            session.move = nil
             if connection != nil { accounts?.switchAccount(to: target) } else { space = target }
         default: performMessageAction(command)
         }

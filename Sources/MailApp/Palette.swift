@@ -7,7 +7,6 @@ struct PaletteOption: Identifiable {
 
 struct Palette: View {
     @Bindable var workspace: Workspace
-    @FocusState private var searching: Bool
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -15,7 +14,12 @@ struct Palette: View {
                 if workspace.step == .suggestions, JevMessageActions.isRepeatedClick() { return }
                 workspace.togglePalette()
             } label: {
-                Rectangle().fill(.black.opacity(0.16))
+                Color.clear
+                    .contentShape(.rect)
+                    .background {
+                        Rectangle().fill(.black.opacity(0.16))
+                            .modifier(FloatingArrival(surface: .scrim))
+                    }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close commands")
@@ -31,10 +35,11 @@ struct Palette: View {
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
-                    TextField(workspace.step == nil ? "Search commands" : "Filter", text: $workspace.query)
-                        .textFieldStyle(.plain)
-                        .font(.title3)
-                        .focused($searching)
+                    PaletteSearch(
+                        prompt: workspace.step == nil ? "Search commands" : "Filter", step: workspace.step,
+                        showing: workspace.palette, text: $workspace.query
+                    )
+                    .padding(.bottom, 1)
                 }
                 .padding(16)
                 Divider()
@@ -71,7 +76,6 @@ struct Palette: View {
                     .onChange(of: workspace.step) { _, _ in
                         guard workspace.palette else { return }
                         reader.scrollTo(VerticalEdge.top, anchor: .top)
-                        searching = true
                     }
                 }
             }
@@ -82,7 +86,6 @@ struct Palette: View {
             .modifier(FloatingArrival(surface: .palette))
             .padding(.top, 100)
         }
-        .onAppear { searching = true }
         .onChange(of: workspace.suggestionSession, initial: true) { announceSuggestions() }
         .onChange(of: workspace.suggestionPreview == nil) { _, unavailable in
             if unavailable { announceSuggestions() }
@@ -150,6 +153,69 @@ struct Palette: View {
             if case .suggestion = command, JevMessageActions.isRepeatedClick() { return }
             workspace.run(command)
         }
+    }
+}
+
+private struct PaletteSearch: NSViewRepresentable {
+    let prompt: String
+    let step: MailCommand?
+    let showing: Bool
+    @Binding var text: String
+
+    func makeNSView(context _: Context) -> PaletteField { PaletteField(step: step) }
+
+    func updateNSView(_ field: PaletteField, context: Context) {
+        field.edited = { text = $0 }
+        field.placeholderString = prompt
+        field.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
+        let stepped = field.step != step
+        field.step = step
+        if (stepped || !field.composing) && field.stringValue != text { field.stringValue = text }
+        if stepped && showing { field.takeFocus() }
+    }
+}
+
+final class PaletteField: NSTextField {
+    fileprivate var step: MailCommand?
+    fileprivate var edited: ((String) -> Void)?
+    private var arriving = true
+    fileprivate var composing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() == true }
+
+    init(step: MailCommand?) {
+        self.step = step
+        super.init(frame: .zero)
+        font = .preferredFont(forTextStyle: .title3)
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        usesSingleLineMode = true
+        cell?.isScrollable = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        takeFocus()
+    }
+
+    override func layout() {
+        super.layout()
+        guard arriving else { return }
+        arriving = false
+        takeFocus()
+    }
+
+    fileprivate func takeFocus() {
+        if currentEditor() == nil { window?.makeFirstResponder(self) }
+    }
+
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        if !composing { edited?(stringValue) }
     }
 }
 

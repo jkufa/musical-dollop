@@ -5,6 +5,7 @@ import Testing
 @testable import MailApp
 
 @MainActor
+@Suite(.serialized)
 struct InboxListTests {
     @Test func hiddenListCannotAcceptFocus() throws {
         _ = NSApplication.shared
@@ -54,8 +55,8 @@ struct InboxListTests {
         #expect(workspace.inbox.selectedIndex == 0)
     }
 
-    @Test func filingAndUndoUpdateRetainedRowsInPlace() throws {
-        let app = TestWindow()
+    @Test func filingAndUndoUpdateRetainedRowsInPlaceWithReduceMotion() throws {
+        let app = TestWindow(reduceMotion: true)
         defer { app.close() }
         app.window.activate()
         try app.focus(ConversationTable.self)

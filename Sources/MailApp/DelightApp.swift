@@ -441,7 +441,7 @@ private struct ConversationList: View {
                     selectedIndex: workspace.session.mail.inbox.selectedIndex,
                     onSelect: workspace.select,
                     space: workspace.space, mail: workspace.session.mail,
-                    onCorrect: correction, workspace: workspace
+                    onCorrect: correction, workspace: workspace, move: workspace.session.move
                 )
                 .opacity(workspace.mailbox.isCollection ? 0 : 1)
                 .disabled(workspace.mailbox.isCollection)
@@ -510,8 +510,6 @@ private struct ReaderPane: View {
         .modifier(ViewedAfterPause(workspace: workspace))
     }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     @ViewBuilder private var readingSurface: some View {
         if workspace.mailbox.isCollection {
             CollectionReader(workspace: workspace)
@@ -525,8 +523,7 @@ private struct ReaderPane: View {
             } else if !workspace.session.mail.search.isEmpty {
                 ContentUnavailableView("No matches", systemImage: "magnifyingglass")
             } else if workspace.mailbox == .inbox {
-                ContentUnavailableView(
-                    "Focus is clear in \(workspace.space.rawValue)", systemImage: "checkmark.circle")
+                FocusClear(session: workspace.session)
             } else {
                 ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
             }
@@ -539,29 +536,10 @@ private struct ReaderPane: View {
                 readingSurface
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            draftSurface
+            DraftSurface(workspace: workspace)
                 .id(workspace.editor?.threadID ?? workspace.inbox.selected?.id)
                 .layoutPriority(1)
         }
-    }
-
-    private var draftSurface: some View {
-        let motion = theme.motion(reduceMotion: reduceMotion)
-        return VStack(spacing: 0) {
-            if let editor = workspace.editor {
-                Composer(workspace: workspace, editor: editor)
-                    .id(editor.id)
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 6)), removal: .identity))
-            } else if !workspace.mailbox.isCollection, let draft = workspace.folded {
-                FoldedDraft(workspace: workspace, editor: draft)
-                    .transition(
-                        .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: -4)), removal: .identity))
-            }
-        }
-        .animation(motion.arrival, value: workspace.editor?.id)
     }
 }
 

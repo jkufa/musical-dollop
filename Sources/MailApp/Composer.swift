@@ -23,23 +23,20 @@ struct Composer: View {
                 Text(verbatim: editor.draft.subject).font(.headline).lineLimit(2)
             }
             Divider()
-            DraftText(editor: editor)
+            DraftText(editor: editor, covered: workspace.palette)
                 .frame(minHeight: 68, idealHeight: 128, maxHeight: editor.draft.threadID == nil ? .infinity : 170)
             AttachmentStrip(editor: editor)
             actions
         }
         .padding(16)
         .frame(maxWidth: editor.draft.threadID == nil ? theme.composerWidth : .infinity)
-        .background(.background)
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
-        .padding(.horizontal, theme.rowInset)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .onAppear {
-            if editor.draft.threadID == nil && editor.draft.recipient.isEmpty { activeHeader = "To" }
-        }
+        .onChange(of: workspace.session.searchRequest) { editor.bodyView.focusOnOpen = false }
         .onChange(of: activeHeader) { _, field in editor.editingHeader = field != nil }
         .onDisappear { editor.editingHeader = false }
+    }
+
+    private var openingHeader: String? {
+        editor.draft.threadID == nil && editor.draft.recipient.isEmpty ? "To" : nil
     }
 
     private var identity: some View {
@@ -76,6 +73,10 @@ struct Composer: View {
                 .textFieldStyle(.plain)
                 .labelsHidden()
                 .focused($activeHeader, equals: label)
+                .modifier(
+                    FieldFocus(
+                        workspace: workspace, value: label, opens: label == openingHeader, trigger: .draft(editor.id),
+                        resting: nil, focus: $activeHeader))
         }
     }
 
@@ -128,9 +129,8 @@ struct FoldedDraft: View {
                 Image(systemName: "chevron.up").accessibilityHidden(true)
             }
             .padding(14)
-            .background(.quaternary, in: .rect(cornerRadius: 10))
+            .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .padding(12)
     }
 }

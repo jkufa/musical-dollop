@@ -205,7 +205,7 @@ extension Workspace {
                     target.notice = MailNotice(failure, isError: true)
                 } else {
                     let canUndo = target.notice?.delivery == item.id && target.notice?.undoFiling == true
-                    target.notice = MailNotice("Sent", undoFiling: canUndo)
+                    target.notice = .sent(undoFiling: canUndo)
                 }
             } catch {
                 connection.sendingEnabled = false

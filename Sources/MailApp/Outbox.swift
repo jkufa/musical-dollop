@@ -11,7 +11,7 @@ extension Workspace {
         do {
             guard let database else { throw MailStoreError.database }
             try updated.saveLocation(thread: thread, to: database, replacing: session.mail)
-            session.mail = updated
+            session.replaceMail(with: updated, moving: thread)
         } catch {
             clearNotice()
             session.notice = MailNotice("Couldn’t save this change. Try again.", isError: true)
@@ -41,8 +41,10 @@ extension Workspace {
             session.outbox.append(item)
             session.outbox.sort { $0.due < $1.due }
             finishDraft(MailNotice(message, undoFiling: settle, delivery: item.id))
-            if settle {
-                session.mail.file(in: .settled, owner: item.id)
+            if settle, let thread = draft.threadID {
+                var settled = session.mail
+                settled.file(in: .settled, owner: item.id)
+                session.replaceMail(with: settled, moving: thread)
                 if inbox.selected == nil { session.zen = false }
             }
         } catch {
@@ -72,7 +74,7 @@ extension Workspace {
                 } else if let notice = account.notice, let id = notice.delivery,
                     !account.outbox.contains(where: { $0.id == id })
                 {
-                    account.notice = MailNotice("Sent · Simulation", undoFiling: notice.undoFiling, now: now)
+                    account.notice = .sent(simulated: true, undoFiling: notice.undoFiling, now: now)
                 }
             } catch {
                 account.notice = MailNotice("Can’t check delivery. Check the Outbox.", isError: true)
@@ -117,7 +119,7 @@ extension Workspace {
             try database.retry(item, in: space)
             session.outbox = try database.pending(in: space)
             clearNotice()
-            session.notice = MailNotice("Sent · Simulation")
+            session.notice = .sent(simulated: true)
         } catch {
             session.notice = MailNotice("Couldn’t confirm delivery. Check the Outbox.", isError: true)
         }

@@ -315,17 +315,37 @@ fetched synthetic test images, on this Mac. It isn’t hosted anywhere and doesn
 
 ## Motion
 
-The palette, replies and toasts move a few points as they appear. Expanding one earlier
-message turns its disclosure arrow. Expand All stays immediate, as do arrow-key
-navigation and dismissal. macOS Reduce Motion disables the custom transitions.
+When you settle, move or snooze a conversation, the rows below it close the gap. Undo makes
+room for the conversation again. You can click a row or open its menu while it’s moving.
+If you move the selection or press Undo again, the first Undo finishes immediately.
+The same motion follows a category or Focus change that removes a row. Clear the last
+conversation in unfiltered Focus and the checkmark bounces once. Undo brings the
+conversation straight back.
+
+The command palette and toasts ease into place. When you open or fold a reply, the top edge
+of its card moves while the text stays put. Showing up to six collapsed messages fades in
+their headers. Expand one and its arrow turns as the message opens. If you’re watching
+**Asking Delight…** in the reader, the answer fades in.
+
+You can type as soon as you open the palette, search, a new message or a reply. Close the
+palette and you can pick up where you left off in a draft or search field. Holding ⌘K or
+Escape acts once. Navigation, search, sync, Expand All and closing the palette are immediate.
+Filing skips the animation in Zen Mode or when the list has to scroll. Turn on Reduce Motion
+in macOS to skip the animations.
 
 ## In-app notifications
 
 Toasts appear at the bottom center of the window, including while writing and in Zen Mode.
 Switch threads by clicking a row or using J, K or the arrows. Undo settle stays available
-for the rest of its original five seconds. For Send & Settle, the two undo actions stay
-together through the countdown. Undo settle restores the conversation and leaves the
-message queued. Undo Send restores the draft.
+for the rest of its original five seconds. During the Send & Settle countdown, **Undo settle**
+on the left restores the conversation and leaves the message queued. **Undo Send** on the
+right restores the draft.
+
+The seconds tick without animation. Both Undo buttons stay put as the countdown goes from
+10 seconds to 9. When the countdown ends, the toast narrows around the remaining controls
+and the new status fades in. Connected accounts show **Sending…**
+while the message goes out. You can’t undo that send at this point, but Undo settle still
+works. Toasts fade when they time out and close immediately when you dismiss them.
 
 Errors stay until dismissed or replaced. They show a red symbol beside the message, as do errors in
 Accounts, Rules and image settings. After a filing toast closes, ⌘Z still undoes the
@@ -419,6 +439,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
+| `swift test --filter RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
 | `swift test --filter MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Claude Code commit hook uses the equivalent `--lint-only` option. |
 | `scripts/swift-style.sh format` | Format the package manifest and Swift files in Sources and Tests. |

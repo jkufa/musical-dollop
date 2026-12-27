@@ -16,18 +16,27 @@ struct WindowKeys: NSViewRepresentable {
         var workspace: Workspace
         private var monitor: Any?
         private weak var previousFocus: NSView?
+        private var previousSelection: NSRange?
         private var showingPalette = false
         private var wasZen = false
+        private var opening: OpeningField?
 
         func updatePaletteFocus(visible: Bool, zen: Bool) {
             guard showingPalette != visible, let window else { return }
             showingPalette = visible
             if visible {
                 wasZen = zen
-                previousFocus = window.firstResponder as? NSView
+                let text = window.firstResponder as? NSTextView
+                let owner: AnyObject? = text?.isFieldEditor == true ? text?.delegate : window.firstResponder
+                previousFocus = owner as? NSView
+                previousSelection = text?.selectedRange()
             } else {
+                if opening != nil, previousFocus is ConversationTable { previousFocus = nil }
                 if wasZen == zen, let previousFocus, previousFocus.window === window {
                     window.makeFirstResponder(previousFocus)
+                    if let previousSelection, let editor = (previousFocus as? NSTextField)?.currentEditor() {
+                        editor.selectedRange = previousSelection
+                    }
                     if previousFocus is DraftText.BodyView {
                         Task { [weak previousFocus, weak window] in
                             guard let previousFocus, let window, previousFocus.window === window,
@@ -38,7 +47,46 @@ struct WindowKeys: NSViewRepresentable {
                     }
                 }
                 previousFocus = nil
+                previousSelection = nil
             }
+        }
+
+        private var pendingReply: OpeningField? {
+            workspace.editor.flatMap { $0.bodyView.awaitsFocus ? .draft($0.id) : nil }
+        }
+
+        private func awaitsOpeningField(for event: NSEvent, in window: NSWindow) -> Bool {
+            guard let opening = opening ?? pendingReply, !workspace.palette, event.keyCode != 53,
+                event.modifierFlags.isDisjoint(with: [.command, .control]),
+                (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
+                let root = window.contentView
+            else { return false }
+            let field = FieldAnchor.field(for: opening, in: root)
+            self.opening = nil
+            switch opening {
+            case .search(let request):
+                guard request == workspace.session.searchRequest, !workspace.zen,
+                    workspace.mailbox.isCollection
+                        ? workspace.session.collectionSearch != nil : workspace.session.searching
+                else { return false }
+            case .draft(let id):
+                guard let editor = workspace.editor, editor.id == id else { return false }
+                if editor.bodyView.awaitsFocus {
+                    editor.bodyView.takeOpeningFocus()
+                    return window.firstResponder !== editor.bodyView
+                }
+                if window.firstResponder === editor.bodyView || field == nil && !editor.bodyView.focusOnOpen {
+                    return false
+                }
+            }
+            if let (control, waiting) = field {
+                if !waiting, window.firstResponder is ConversationTable || window.firstResponder is NSTextView {
+                    return false
+                }
+                if control.currentEditor() != nil || window.makeFirstResponder(control) { return false }
+            }
+            self.opening = opening
+            return true
         }
 
         init(workspace: Workspace) {
@@ -58,8 +106,18 @@ struct WindowKeys: NSViewRepresentable {
                 self.monitor = nil
             }
             guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
                 guard let self, let window = self.window, window === event.window else { return event }
+                guard event.type == .keyDown else {
+                    opening = nil
+                    return event
+                }
+                let searching = (window.firstResponder as? NSTextView)?.delegate is PaletteField
+                if workspace.palette != searching, let content = window.contentView {
+                    content.needsLayout = true
+                    content.layoutSubtreeIfNeeded()
+                }
+                let awaitsField = awaitsOpeningField(for: event, in: window)
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
                 if let body = editor as? DraftText.BodyView, !workspace.palette {
@@ -69,11 +127,34 @@ struct WindowKeys: NSViewRepresentable {
                         return nil
                     }
                 }
-                let editing = (window.firstResponder as? NSTextView)?.isEditable == true
+                let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true
                 let composing = editor is DraftText.BodyView || workspace.editor?.editingHeader == true
-                let handled = workspace.handleKey(event, editing: editing, composing: composing)
+                let handled = handle(event, editing: editing, composing: composing)
                 return handled ? nil : event
             }
+        }
+
+        private func handle(_ event: NSEvent, editing: Bool, composing: Bool) -> Bool {
+            let session = workspace.session
+            let search = session.searchRequest
+            let draft = session.editor?.id
+            guard workspace.handleKey(event, editing: editing, composing: composing) else { return false }
+            guard workspace.session === session else {
+                opening = nil
+                return true
+            }
+            if search != session.searchRequest {
+                opening = .search(session.searchRequest)
+            } else if draft != session.editor?.id {
+                opening = session.editor.map { .draft($0.id) }
+            } else {
+                return true
+            }
+            if opening != nil, !workspace.palette, let root = window?.contentView {
+                root.needsLayout = true
+                root.layoutSubtreeIfNeeded()
+            }
+            return true
         }
     }
 }
@@ -97,11 +178,11 @@ extension Workspace {
     func handleKey(_ event: NSEvent, editing: Bool, composing: Bool = false) -> Bool {
         guard !sheetPresented else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.isARepeat && actsOncePerPress(event, modifiers: modifiers) { return true }
         if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "a" {
             if !editing && !palette && !event.isARepeat { run(.suggestions) }
             return true
         }
-        if step == .suggestions, highlight < 0, event.isARepeat, modifiers.isEmpty { return true }
         if handleWindowAction(event, modifiers: modifiers) || (editing && ignoresTyping(event, modifiers: modifiers)) {
             return true
         }
@@ -117,6 +198,14 @@ extension Workspace {
         }
         guard modifiers.isEmpty, palette || !editing || (event.keyCode == 53 && editor != nil) else { return false }
         return navigate(event)
+    }
+
+    private func actsOncePerPress(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        switch modifiers {
+        case []: event.keyCode == 53 || step == .suggestions && highlight < 0
+        case .command: event.charactersIgnoringModifiers?.lowercased() == "k"
+        default: false
+        }
     }
 
     private func ignoresTyping(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {

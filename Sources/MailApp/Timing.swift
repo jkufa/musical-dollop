@@ -11,7 +11,9 @@ extension Workspace {
                 try database.save(reminder, in: space)
             }
             session.reminders = try database.reminders(in: space)
-            session.mail.applyReminders(session.reminders)
+            var updated = session.mail
+            updated.applyReminders(session.reminders)
+            session.replaceMail(with: updated, moving: reminder.thread)
             clearNotice()
             if inbox.selected == nil { session.zen = false }
             if !cancel {

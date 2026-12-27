@@ -102,7 +102,7 @@ extension Workspace {
             guard let database else { throw MailStoreError.database }
             var updated = updated
             try updated.saveFocus(thread: thread, to: database)
-            session.mail = updated
+            session.replaceMail(with: updated, moving: thread)
             session.notice = notice
             if inbox.selected == nil { session.zen = false }
         } catch {

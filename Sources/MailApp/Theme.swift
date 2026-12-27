@@ -10,6 +10,8 @@ struct MailMotion {
     let feedback: Animation?
     let arrival: Animation?
     let disclosure: Animation?
+    let completion: Animation?
+    let rowDuration: TimeInterval
 }
 
 package enum RowSelection: CaseIterable {
@@ -170,7 +172,9 @@ struct MailTheme: Equatable {
         MailMotion(
             feedback: reduceMotion ? nil : .easeOut(duration: 0.13),
             arrival: reduceMotion ? nil : .easeOut(duration: 0.16),
-            disclosure: reduceMotion ? nil : .easeInOut(duration: 0.18))
+            disclosure: reduceMotion ? nil : .smooth(duration: 0.2),
+            completion: reduceMotion ? nil : .smooth(duration: 0.3),
+            rowDuration: reduceMotion ? 0 : 0.18)
     }
 
     var previewLines: Int { density == .compact ? 1 : 2 }
