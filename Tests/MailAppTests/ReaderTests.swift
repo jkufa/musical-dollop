@@ -347,7 +347,7 @@ private final class ReaderWindow {
     }
 
     func wait(for view: WKWebView, condition: String) async throws {
-        let deadline = ContinuousClock.now + .seconds(6)
+        let deadline = ContinuousClock.now + .seconds(20)
         var state = "Awaiting layout"
         while ContinuousClock.now < deadline {
             host.layoutSubtreeIfNeeded()

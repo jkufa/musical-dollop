@@ -23,24 +23,10 @@ public struct MailSuggestion: Equatable, Sendable {
 extension AccountMail {
     public func newSuggestionTargets(since date: Date, comparedTo previous: AccountMail) -> [MailTarget] {
         guard space == previous.space else { return [] }
-        let now = Date()
-        let cached = previous.cachedThreads.lazy.flatMap(\.messages)
-        let known = Set(cached.map(\.id))
-        let newest = cached.compactMap { $0.order?.date }.filter { $0 <= now }.max() ?? date
-        let sequence = cached.compactMap(\.mailboxSequence).max { $0 < $1 }
-
+        let arrivals = MailArrivals(after: previous.cachedThreads, now: .now)
         return cachedThreads.flatMap { thread in
-            thread.messages.compactMap { message -> MailTarget? in
-                guard !known.contains(message.id), message.incomingForSuggestions,
-                    let received = message.inboxArrival(since: date, through: now)
-                else { return nil }
-                if let sequence, let current = message.mailboxSequence {
-                    guard current.validity == sequence.validity, current.uid > sequence.uid else { return nil }
-                } else if received < newest {
-                    return nil
-                }
-                return MailTarget(thread: thread.id, message: message.id)
-            }
+            thread.messages.filter { arrivals.includes($0, since: date) }
+                .map { MailTarget(thread: thread.id, message: $0.id) }
         }
     }
 
@@ -73,7 +59,7 @@ extension AccountMail {
     {
         guard let thread = thread(target.thread),
             let message = thread.messages.first(where: { $0.id == target.message }),
-            message.incomingForSuggestions, location(thread.id) == .inbox,
+            message.isIncoming, location(thread.id) == .inbox,
             placements[thread.id]?.finished?.contains(message.id) != true,
             canChangeFocus(thread: thread.id, message: message)
         else { return nil }
@@ -82,7 +68,9 @@ extension AccountMail {
         let latest = thread.latest.id == message.id
         let record = focus[thread.id]
         let canCategorize = latest && record?.category == nil && category(for: thread.id) == nil
-        let canRemove = record?.messages[message.id] == nil && !reminded.contains(thread.id)
+        let decided = record?.messages[message.id] != nil || automatic[thread.id]?.messages[message.id] != nil
+        let kept = FocusEffects(preferred.matches(message, in: thread)).focus?.include == true
+        let canRemove = !decided && !kept && !reminded.contains(thread.id)
         let subject = message.subject ?? (latest ? thread.subject : "")
         guard canRemove || (canCategorize && !categories.isEmpty), let text = message.suggestionText(subject: subject)
         else { return nil }
@@ -94,22 +82,6 @@ extension AccountMail {
 }
 
 extension MailMessage {
-    fileprivate var incomingForSuggestions: Bool {
-        authored == false && outgoing == false && remoteID?.isEmpty == false && !address.isEmpty
-    }
-
-    fileprivate func inboxArrival(since date: Date, through now: Date) -> Date? {
-        guard inProviderInbox == true, let received = order?.date, received > date, received <= now else { return nil }
-        return received
-    }
-
-    fileprivate var mailboxSequence: (validity: UInt32, uid: UInt32)? {
-        guard let parts = remoteID?.split(separator: ":", omittingEmptySubsequences: false), parts.count == 2,
-            let validity = UInt32(parts[0]), let uid = UInt32(parts[1])
-        else { return nil }
-        return (validity, uid)
-    }
-
     fileprivate func suggestionText(subject: String) -> String? {
         guard !needsHTMLText else { return nil }
         let text = readableText

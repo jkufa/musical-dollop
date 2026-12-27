@@ -6,15 +6,21 @@ groups=()
 no_build=0
 for arg in "$@"; do
     case "$arg" in
-    swift | build | hotkeys | analyze) groups+=("$arg") ;;
+    swift | build | hotkeys | analyze | privacy | gateway) groups+=("$arg") ;;
     --no-build | --lint-only) no_build=1 ;;
     *)
-        echo "usage: $0 [--no-build | --lint-only] [swift] [build] [hotkeys] [analyze]" >&2
+        echo "usage: $0 [--no-build | --lint-only] [swift] [build] [hotkeys] [analyze] [privacy] [gateway]" >&2
         exit 2
         ;;
     esac
 done
 ((${#groups[@]})) || groups=(swift build)
+shipping_stands_alone() {
+    if grep -n '\.package(' Package.swift; then
+        echo "Delight ships without package dependencies. Keep relay networking in Labs/PrivateReading." >&2
+        return 1
+    fi
+}
 want() { [[ " ${groups[*]} " == *" $1 "* ]]; }
 
 step() {
@@ -33,6 +39,7 @@ if want swift; then
         step "$script syntax" /bin/bash -n "$script"
     done
     step "Claude hook configuration" plutil -extract hooks.PreToolUse json -o - .claude/settings.json
+    step "no package dependencies" shipping_stands_alone
     step "swift format" scripts/swift-style.sh format-check
     step "swift lint" scripts/swift-style.sh lint
 elif ((no_build)); then
@@ -68,9 +75,22 @@ if want build || want hotkeys; then
         echo "Expected shortcut tests to run. See .local/logs/build.log" >&2
         exit 1
     fi
+    # An AppKit test can terminate the process with status zero before the other suites finish.
+    if [[ "${command[1]}" == test ]] && ! grep -Eq 'Test run with [1-9][0-9]* tests?( in [1-9][0-9]* suites?)? passed' .local/logs/build.log; then
+        echo "Swift Testing didn’t report a complete test run. See .local/logs/build.log" >&2
+        exit 1
+    fi
     echo "ok    ${command[*]}"
 fi
 
 if want analyze; then
     step "swift analyze" scripts/swift-style.sh analyze
+fi
+
+if want privacy; then
+    step "privacy lab" scripts/privacy-lab.sh check
+fi
+
+if want gateway; then
+    step "image gateway" scripts/image-gateway.sh check
 fi

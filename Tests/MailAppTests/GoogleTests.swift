@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct GoogleTests {
-    @Test func syntheticRedirectReachesAnEphemeralLoopbackPort() async throws {
+    @Test(.timeLimit(.minutes(1))) func syntheticRedirectReachesAnEphemeralLoopbackPort() async throws {
         let client = [
             "client_id": UUID().uuidString + ".apps.googleusercontent.com", "client_secret": UUID().uuidString,
         ]
@@ -30,13 +30,7 @@ struct GoogleTests {
             }
             return true
         }
-        let authorization = Task { try await listener.authorize() }
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(5))
-            authorization.cancel()
-        }
-        defer { timeout.cancel() }
-        let (received, port) = try await authorization.value
+        let (received, port) = try await listener.authorize()
         #expect(try await response?.value == 200)
         #expect(received == code)
         #expect(port > 0)

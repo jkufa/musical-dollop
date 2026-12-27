@@ -7,9 +7,11 @@ struct HTMLMessage: View {
     let markup: String
     @State private var document = ReaderDocument()
     @Environment(\.mailTheme) private var theme
+    @Environment(\.readerServices) private var services
 
     var body: some View {
-        let input = ReaderInput(message: message, markup: markup, fontSize: theme.messagePointSize)
+        let input = ReaderInput(
+            message: message, markup: markup, fontSize: theme.messagePointSize, access: services.access)
         VStack(alignment: .leading, spacing: 12) {
             if let failure = document.failure, failure.input == input {
                 PlainMessage(text: failure.text)

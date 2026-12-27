@@ -148,6 +148,7 @@ public struct AccountMail: Sendable {
 
     public mutating func applyReminders(_ reminders: [Reminder]) {
         reminded = Set(reminders.map(\.thread))
+        ruleUndo?.awakened.formUnion(reminders.lazy.filter(\.ready).map(\.thread))
         let updated = Set(reminders.filter { $0.kind == .snooze && !$0.ready }.map(\.thread))
         guard updated != snoozed else { return }
         snoozed = updated
@@ -156,7 +157,7 @@ public struct AccountMail: Sendable {
 
     private let samplesAllowed: Bool
 
-    var cachedThreads: [MailThread] { catalog.threads }
+    public var cachedThreads: [MailThread] { catalog.threads }
 
     public func thread(_ identifier: Int) -> MailThread? {
         catalog.threads.first { $0.id == identifier }
@@ -186,7 +187,12 @@ public struct AccountMail: Sendable {
     private var selections: [Section: Int] = [:]
     var placements: [Int: Placement] = [:]
     var focus: [Int: MailFocus] = [:]
-    var focusUndo: MailFocusUndo?
+    var automatic: [Int: RuleDecision] = [:]
+    var focusUndo: MailFocusUndo? {
+        didSet { ruleUndo = nil }
+    }
+    var ruleUndo: RuleUndo?
+    var preferred = MailRuleSet([])
     var previousPlacement: Placement?
 
     private struct Filing: Sendable {

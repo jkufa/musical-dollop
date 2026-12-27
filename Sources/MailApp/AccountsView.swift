@@ -37,21 +37,115 @@ struct AccountsView: View {
     @State private var task: Task<Void, Never>?
     @State private var removal: Workspace?
     @State private var forgotten: MailProvider?
+    @State private var ruleDraft: RuleDraft?
+    @State private var ruleSpace: MailSpace?
 
     private var editing: Bool { editingAlias || editingJev != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Accounts").font(.title2.bold())
+        Group {
+            if let setup = accounts.focusSetup {
+                FocusSetupView(setup: setup, onClose: accounts.closeFocusSetup)
+            } else {
+                settings
+            }
+        }
+        .frame(width: 530, height: 520)
+        .interactiveDismissDisabled(
+            task != nil || editing || ruleDraft != nil || accounts.focusSetup != nil)
+    }
+
+    private var settings: some View {
+        VStack(spacing: 0) {
+            Picker("Settings", selection: $accounts.section) {
+                ForEach(SettingsSection.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .disabled(task != nil || editing || ruleDraft != nil)
+            .padding(.vertical, 14)
+            Divider()
+            switch accounts.section {
+            case .accounts: ScrollView { accountList.padding(24) }
+            case .rules: RulesPane(accounts: accounts, draft: $ruleDraft, chosen: $ruleSpace)
+            }
+            if ruleDraft == nil {
+                Divider()
+                footer
+            }
+        }
+        .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            connect(.gmail) { try await accounts.connectGoogle(clientFile: url) }
+        }
+        .alert(
+            "Remove unavailable login?",
+            isPresented: Binding(get: { forgotten != nil }, set: { if !$0 { forgotten = nil } })
+        ) {
+            Button("Remove", role: .destructive) {
+                if let forgotten { perform(forgotten) { try await accounts.forgetUnavailable(forgotten) } }
+            }
+            Button("Cancel", role: .cancel) { forgotten = nil }
+        } message: {
             Text(
-                "Load up to 50 Gmail threads or 50 iCloud messages. Filing and drafts stay on this Mac."
-            )
-            ForEach(MailProvider.allCases, id: \.self) { provider in
+                "This removes the login, any Jev key and any privately loaded images."
+                    + " Drafts, queued mail and cached mail remain.")
+        }
+        .alert("Disconnect account?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }))
+        {
+            Button("Disconnect", role: .destructive) {
+                if let removal, let provider = removal.connection?.identity.provider {
+                    perform(provider) { try await accounts.disconnect(removal) }
+                }
+            }
+            Button("Cancel", role: .cancel) { removal = nil }
+        } message: {
+            if accounts.isPreview {
+                Text("Synthetic mail and drafts stay on this Mac. You can reconnect at any time.")
+            } else {
+                Text(
+                    removal?.jevSettings?.mayHoldKey == true
+                        ? "This turns off suggestions and removes the login and Jev key from Keychain."
+                            + " Cached mail and drafts stay on this Mac."
+                        : "This removes the Keychain login. Cached mail and drafts stay on this Mac.")
+            }
+            if removal?.privacy.mode == .background { Text("Privately loaded images are removed.") }
+        }
+    }
+
+    private var accountList: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if accounts.isPreview {
+                Text("This preview uses synthetic mail only. Sending and Delight suggestions are off.")
+            } else {
+                Text("Load up to 50 Gmail threads or 50 iCloud messages. Filing and drafts stay on this Mac.")
+            }
+            if !accounts.connected.isEmpty {
+                GroupBox {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("What matters to you?").font(.headline)
+                            Text("Choose which kinds of mail stay in Focus.").foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        Spacer(minLength: 12)
+                        Button("Choose…") { accounts.openFocusSetup(fromAccounts: true) }
+                            .accessibilityLabel("Choose what matters to you")
+                            .disabled(task != nil || editing)
+                    }
+                    .padding(8)
+                }
+            }
+            ForEach(accounts.providers, id: \.self) { provider in
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(provider.rawValue + " · " + provider.space.rawValue).font(.headline)
                         if let workspace = accounts.connected[provider.space], let mailbox = workspace.connection {
                             connected(workspace, mailbox: mailbox)
+                        } else if accounts.isPreview {
+                            Button("Connect Synthetic Account") {
+                                connect(provider) { try await accounts.connectSynthetic(provider) }
+                            }
+                            .disabled(task != nil)
                         } else if accounts.unavailable.contains(provider) {
                             Button("Remove unavailable login from Keychain…") { forgotten = provider }
                                 .disabled(task != nil)
@@ -74,55 +168,24 @@ struct AccountsView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
             }
-            Text(
-                "Sending starts paused at launch. Keep Delight open to send. Logins stay in Keychain."
-            )
-            .font(.callout).foregroundStyle(.secondary)
-            if let problem = accounts.problem { Text(problem).foregroundStyle(.red) }
-            HStack {
-                Button("Use Sample Mail") {
-                    accounts.showSamples()
-                    accounts.presented = false
-                }
-                Spacer()
-                Button("Done") { accounts.presented = false }.keyboardShortcut(.cancelAction)
-            }.disabled(task != nil || editing)
-        }
-        .padding(24).frame(width: 530).fixedSize(horizontal: false, vertical: true)
-        .interactiveDismissDisabled(task != nil || editing)
-        .fileImporter(isPresented: $choosingClient, allowedContentTypes: [.json]) { result in
-            guard case .success(let url) = result else { return }
-            perform(.gmail) {
-                let credentials = try await GoogleSignIn.connect(clientFile: url)
-                try await accounts.install(.google(credentials), connect: true)
+            if !accounts.isPreview {
+                Text("Sending starts paused at launch. Keep Delight open to send. Logins stay in Keychain.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
+            if let problem = accounts.problem { ProblemLabel(problem) }
         }
-        .alert(
-            "Remove unavailable login?",
-            isPresented: Binding(get: { forgotten != nil }, set: { if !$0 { forgotten = nil } })
-        ) {
-            Button("Remove", role: .destructive) {
-                if let forgotten { perform(forgotten) { try await accounts.forgetUnavailable(forgotten) } }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button("Use Sample Mail") {
+                accounts.showSamples()
+                accounts.presented = false
             }
-            Button("Cancel", role: .cancel) { forgotten = nil }
-        } message: {
-            Text("This removes the login and any Jev key from Keychain. Drafts, queued mail and cached mail remain.")
-        }
-        .alert("Disconnect account?", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }))
-        {
-            Button("Disconnect", role: .destructive) {
-                if let removal, let provider = removal.connection?.identity.provider {
-                    perform(provider) { try await accounts.disconnect(removal) }
-                }
-            }
-            Button("Cancel", role: .cancel) { removal = nil }
-        } message: {
-            Text(
-                removal?.jevSettings?.mayHoldKey == true
-                    ? "This turns off suggestions and removes the login and Jev key from Keychain."
-                        + " Cached mail and drafts stay on this Mac."
-                    : "This removes the Keychain login. Cached mail and drafts stay on this Mac.")
-        }
+            Spacer()
+            Button("Done") { accounts.presented = false }.keyboardShortcut(.cancelAction)
+        }.disabled(task != nil || editing)
+            .padding(.horizontal, 24).padding(.vertical, 14)
     }
 
     private var appleLogin: some View {
@@ -135,7 +198,7 @@ struct AccountsView: View {
                         address: address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                         password: password)
                     password = ""
-                    perform(.iCloud) { try await accounts.install(login, connect: true) }
+                    connect(.iCloud) { try await accounts.install(login, connect: true) }
                 }.disabled(address.isEmpty || password.isEmpty)
                 if let url = URL(string: "https://account.apple.com") {
                     Link("Create an app-specific password", destination: url)
@@ -158,30 +221,40 @@ struct AccountsView: View {
                 Button("Disconnect…") { removal = workspace }
                     .disabled(queued > 0 || mailbox.sending != nil)
             }.disabled(editing)
-            if mailbox.identity.provider == .iCloud {
-                AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
-                    .disabled(queued > 0 || mailbox.sending != nil || editingJev != nil)
-            }
-            Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
-                .disabled(mailbox.sending != nil || editing)
-            if queued > 0 {
-                Text(
-                    "\(queued) queued. Undo queued sends to change aliases or disconnect."
-                        + " Enabling sending resumes delivery."
-                ).font(.caption)
-            }
-            if let settings = workspace.jevSettings {
-                let provider = mailbox.identity.provider
-                Divider()
-                JevConsent(
-                    settings: settings, problem: workspace.jevProblem,
-                    editing: Binding(
-                        get: { editingJev == provider },
-                        set: { editingJev = $0 ? provider : nil })
-                )
-                .disabled(editingAlias || (editingJev != nil && editingJev != provider))
+            ImagePreferences(workspace: workspace)
+            if !accounts.isPreview {
+                if mailbox.identity.provider == .iCloud {
+                    AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
+                        .disabled(queued > 0 || mailbox.sending != nil || editingJev != nil)
+                }
+                Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
+                    .disabled(mailbox.sending != nil || editing)
+                if queued > 0 {
+                    Text(
+                        "\(queued) queued. Undo queued sends to change aliases or disconnect."
+                            + " Enabling sending resumes delivery."
+                    ).font(.caption)
+                }
+                if let settings = workspace.jevSettings {
+                    let provider = mailbox.identity.provider
+                    Divider()
+                    JevConsent(
+                        settings: settings, problem: workspace.jevProblem,
+                        editing: Binding(
+                            get: { editingJev == provider },
+                            set: { editingJev = $0 ? provider : nil })
+                    )
+                    .disabled(editingAlias || (editingJev != nil && editingJev != provider))
+                }
             }
         }.disabled(task != nil)
+    }
+
+    private func connect(_ provider: MailProvider, operation: @escaping @MainActor () async throws -> Void) {
+        perform(provider) {
+            try await operation()
+            accounts.offerFocusSetup(for: provider)
+        }
     }
 
     private func perform(_ provider: MailProvider, operation: @escaping @MainActor () async throws -> Void) {
@@ -215,8 +288,14 @@ private struct AliasField: View {
                 Button("Save", action: save)
                 Button("Cancel") { editing = false }
             }
-            Text(invalid ? "Enter a single email address." : "Use an address set up in iCloud Mail. Clear to reset.")
-                .font(.caption).foregroundStyle(.secondary)
+            Group {
+                if invalid {
+                    ProblemLabel("Enter a single email address.")
+                } else {
+                    Text("Use an address set up in iCloud Mail. Clear to reset.").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
         } else {
             HStack {
                 Text("From").foregroundStyle(.secondary)
@@ -263,11 +342,11 @@ private struct JevConsent: View {
             }
             if editing { form }
             if let failure {
-                Text(failure).font(.caption).foregroundStyle(.red)
+                ProblemLabel(failure).font(.caption)
             } else if !enabled && settings.mayHoldKey && !saving {
-                Text("Suggestions are off. The Jev key may still be in Keychain.").font(.caption).foregroundStyle(.red)
+                ProblemLabel("Suggestions are off. The Jev key may still be in Keychain.").font(.caption)
             } else if enabled, let problem {
-                Text(problem).font(.caption).foregroundStyle(.red)
+                ProblemLabel(problem).font(.caption)
             }
         }.disabled(saving)
     }

@@ -40,12 +40,18 @@ extension MailDatabase {
         try remove(in: space, category: "reminder", key: reminder.id)
     }
 
+    public func awakenedThreads(in space: MailSpace) throws -> Set<Int> {
+        Set(try recordKeys(in: space, category: "awakened").compactMap(Int.init))
+    }
+
     public func wake(in space: MailSpace, now: Date) throws -> [Reminder] {
         try transaction {
             let items = try reminders(in: space)
             for var item in items where !item.ready && item.due <= now {
                 item.ready = true
                 try save(item, in: space)
+                try bringBack(item.thread, in: space)
+                try put(item.thread, in: space, category: "awakened", key: String(item.thread))
             }
             return try reminders(in: space)
         }

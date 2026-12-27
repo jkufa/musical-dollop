@@ -6,15 +6,18 @@ struct MailNotice {
     let isError: Bool
     let undoFiling: Bool
     let delivery: Delivery.ID?
+    let rule: RuleOffer?
     let expiresAt: Date?
 
     init(
-        _ text: String, isError: Bool = false, undoFiling: Bool = false, delivery: Delivery.ID? = nil, now: Date = .now
+        _ text: String, isError: Bool = false, undoFiling: Bool = false, delivery: Delivery.ID? = nil,
+        rule: RuleOffer? = nil, now: Date = .now
     ) {
         self.text = text
         self.isError = isError
         self.undoFiling = undoFiling
         self.delivery = delivery
+        self.rule = rule
         expiresAt = isError ? nil : now.addingTimeInterval(5)
     }
 }
@@ -53,12 +56,7 @@ struct MailToasts: View {
     }
 
     private func toast(_ notice: MailNotice, dismiss: @escaping () -> Void) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: notice.isError ? "exclamationmark.triangle" : "checkmark.circle")
-                .foregroundStyle(notice.isError ? .primary : .secondary)
-                .accessibilityHidden(true)
-            Text(notice.text)
-                .fixedSize(horizontal: false, vertical: true)
+        NoticeToast(notice: notice, dismiss: dismiss) {
             if let id = notice.delivery, let item = workspace.session.outbox.first(where: { $0.id == id }),
                 item.state == .queued
             {
@@ -72,9 +70,36 @@ struct MailToasts: View {
                 }
                 .foregroundStyle(.tint)
             }
+            if let offer = notice.rule {
+                Button(workspace.ruleTitle(for: offer)) { workspace.openRule(offer) }
+                    .foregroundStyle(.tint)
+                    .disabled(!workspace.canOpenRule)
+            }
+        }
+    }
+}
+
+struct NoticeToast<Actions: View>: View {
+    let notice: MailNotice
+    let dismiss: () -> Void
+    @ViewBuilder let actions: Actions
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: notice.isError ? "exclamationmark.triangle" : "checkmark.circle")
+                .foregroundStyle(
+                    notice.isError
+                        ? AnyShapeStyle(theme.colors.problemSymbol) : AnyShapeStyle(theme.colors.secondaryText)
+                )
+                .accessibilityHidden(true)
+            Text(notice.text)
+                .accessibilityLabel(notice.isError ? "Error: \(notice.text)" : notice.text)
+                .fixedSize(horizontal: false, vertical: true)
+            actions
             Button("Dismiss", systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(theme.colors.secondaryText)
                 .help("Dismiss")
         }
         .toastSurface()
@@ -92,7 +117,7 @@ extension View {
             .background {
                 shape.fill(.regularMaterial).shadow(color: .black.opacity(0.12), radius: 8, y: 3)
             }
-            .overlay(shape.strokeBorder(.separator).allowsHitTesting(false))
+            .separatorOutline(in: shape)
             .accessibilityElement(children: .contain)
             .modifier(FloatingArrival(surface: .toast))
     }

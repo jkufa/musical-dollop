@@ -2,10 +2,12 @@ import MailCore
 import SwiftUI
 
 struct JevIndicator: View {
+    @Environment(\.mailTheme) private var theme
+
     var body: some View {
         Image(systemName: "sparkles")
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(theme.colors.secondaryText)
             .accessibilityLabel("Delight suggestion available")
             .help("Delight suggestion available")
     }

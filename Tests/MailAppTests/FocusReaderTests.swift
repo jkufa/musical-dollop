@@ -257,9 +257,12 @@ private final class ReaderWindow {
 
     func settle(sourceLocation: SourceLocation = #_sourceLocation, until done: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
-        while !done() && ContinuousClock.now < deadline {
+        var turns = 0
+        while !done() && (turns < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline) {
             try await Task.sleep(for: .milliseconds(10))
+            RunLoop.letSwiftUIApplyPendingState()
             host.layoutSubtreeIfNeeded()
+            turns += 1
         }
         try #require(done(), "Offset \(offset) of \(height)", sourceLocation: sourceLocation)
     }

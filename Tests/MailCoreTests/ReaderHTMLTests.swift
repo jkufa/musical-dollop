@@ -181,15 +181,18 @@ struct ReaderHTMLTests {
                 <img src="\(image)/zero" width="0%">
                 <img src="\(image)/important" style="width:1px !important;height:1px !important">
                 <img src="\(image)/relative" style="width:2em">
+                <img src="\(image)/pixels" width="1px" height=" 1.5PX "><img src="\(image)/wide" width="640px">
+                <img src="\(image)/short" height="1px">
                 """))
         #expect(
             html.images.map { String($0.dropFirst(image.count + 1)) }
                 == [
                     "attributes", "style", "hidden", "both", "percent", "plain", "zero", "important",
-                    "relative",
+                    "relative", "pixels", "wide", "short",
                 ])
-        #expect(html.invisibleImages == [0, 1, 2, 6, 7])
-        #expect(ReaderHTML.prepare(html.markup, forDisplay: true)?.invisibleImages == [0, 1, 2, 6, 7])
+        #expect(html.invisibleImages == [0, 1, 2, 6, 7, 9, 11])
+        #expect(html.markup.contains("width=\"640\""))
+        #expect(ReaderHTML.prepare(html.markup, forDisplay: true)?.invisibleImages == [0, 1, 2, 6, 7, 9, 11])
     }
 
     @Test func destinationsAcceptOnlyDeliberateWebAndMailActions() {

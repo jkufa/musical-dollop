@@ -1,12 +1,23 @@
 import MailCore
 
+nonisolated enum ImageMode: String, CaseIterable, Sendable {
+    case ask, never, background
+}
+
+nonisolated struct ReaderPage: Sendable {
+    let html: ReaderHTML
+    let trackers: Set<Int>
+    let text: String
+}
+
 nonisolated struct ReaderInput: Equatable {
     let message: MailMessage
     let markup: String
     let fontSize: Double
+    var access = ImageMode.ask
 
     @concurrent
-    func prepare(generation: String) async -> (html: ReaderHTML, page: String)? {
+    func prepare(generation: String) async -> ReaderPage? {
         guard !Task.isCancelled, let html = ReaderHTML.prepare(markup, forDisplay: true), !Task.isCancelled else {
             return nil
         }
@@ -42,7 +53,7 @@ nonisolated struct ReaderInput: Equatable {
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
             </html>
             """
-        return (html, page)
+        return ReaderPage(html: html, trackers: ImagePolicy.trackers(in: html), text: page)
     }
 
     static let observer = """

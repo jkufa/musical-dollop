@@ -58,7 +58,7 @@ struct CommandGuide: View {
                 row(.suggestions, "Delight suggestions")
                 row(.move)
                 row(.undo, "Undo change")
-                row("Block or unsubscribe", "•••")
+                row("Create rule, block or unsubscribe", "•••")
             }
             group("View", symbol: "sidebar.left") {
                 row(.zen, "Toggle Zen Mode")

@@ -78,7 +78,9 @@ public actor ConnectedStore {
         guard freshIDs.count == fresh.count else { throw ProviderError.malformed }
         let snapshot = Snapshot(identity: identity, threads: threads)
         try Task.checkCancellation()
+        try database.applyRules(to: threads, after: previous, for: identity)
         try JSONEncoder().encode(snapshot).write(to: cacheURL, options: .atomic)
+        try database.recordArrivals(fresh, for: identity)
         _ = try database.reconcileFiling(with: threads, in: identity.space)
         lastPage = messages
         lastAlias = alias

@@ -6,6 +6,7 @@ public struct ReaderHTML: Sendable {
     public let text: String
     public let images: [String]
     public let invisibleImages: Set<Int>
+    public let omittedImages: Int
     public let hasAuthorColors: Bool
 
     public static func prepare(_ source: String, forDisplay: Bool = false) -> ReaderHTML? {
@@ -55,6 +56,7 @@ private struct ReaderHTMLWriter {
     private var images: [String] = []
     private var indices: [String: Int] = [:]
     private var visibleImages: Set<Int> = []
+    private var omittedImages = 0
     private var nodes = 0
     private var sheets = ReaderHTMLStyles()
     private lazy var languagePattern = /[a-zA-Z0-9-]{1,63}/
@@ -79,7 +81,7 @@ private struct ReaderHTMLWriter {
         }
         return ReaderHTML(
             markup: markup, text: text, images: images,
-            invisibleImages: Set(images.indices).subtracting(visibleImages),
+            invisibleImages: Set(images.indices).subtracting(visibleImages), omittedImages: omittedImages,
             hasAuthorColors: hasColorAttribute || sheets.hasColors)
     }
 
@@ -138,7 +140,7 @@ private struct ReaderHTMLWriter {
         var fields = ""
         for key in attributes.keys.sorted() {
             guard let raw = attributes[key] else { continue }
-            let value = key == "href" ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : raw
+            let value = Self.normalized(raw, for: key, in: tag)
             guard allowed(key, value: value, tag: tag) else { continue }
             if key == "bgcolor" || key == "color" { hasColorAttribute = true }
             fields += Self.field(key, value)
@@ -155,19 +157,22 @@ private struct ReaderHTMLWriter {
         if tag == "a", attributes["id"] == nil, let name = attributes["name"], Self.validID(name) {
             fields += Self.field("id", name)
         }
-        if tag == "img" {
-            if let source = attributes["src"], let index = imageIndex(source) {
-                fields += forDisplay ? Self.field("data-image", String(index)) : Self.field("src", source)
-                hasVisibleImage = hasVisibleImage || visible
-                if visible && !Self.isPixel(attributes, style: style) { visibleImages.insert(index) }
-            }
-            if visible, let alt = attributes["alt"], alt.utf8.count <= 2048 {
-                searchable += " \(alt) "
-            }
-        }
+        if tag == "img" { fields += image(attributes, style: style, visible: visible) }
         if container && fields.isEmpty { return nil }
         markup += "<\(element)\(fields)>"
         return element
+    }
+
+    private mutating func image(_ attributes: [String: String], style: String, visible: Bool) -> String {
+        let shows = visible && !Self.isPixel(attributes, style: style)
+        if visible, let alt = attributes["alt"], alt.utf8.count <= 2048 { searchable += " \(alt) " }
+        guard let source = attributes["src"], let index = imageIndex(source) else {
+            if shows { omittedImages += 1 }
+            return ""
+        }
+        hasVisibleImage = hasVisibleImage || visible
+        if shows { visibleImages.insert(index) }
+        return forDisplay ? Self.field("data-image", String(index)) : Self.field("src", source)
     }
 
     private static func isPixel(_ attributes: [String: String], style: String) -> Bool {
@@ -178,11 +183,25 @@ private struct ReaderHTMLWriter {
             }
             return parts[1]
         }
-        return (["width", "height"].compactMap { attributes[$0]?.lowercased() } + declared).contains { value in
-            let size = value.prefix { $0 != "!" }.trimmingCharacters(in: .whitespaces)
-            let digits = size.prefix { "+-.0123456789".contains($0) }
-            let unit = size.dropFirst(digits.count).trimmingCharacters(in: .whitespaces)
-            return Double(digits).map { $0 == 0 || $0 <= 2 && ["", "px"].contains(unit) } ?? false
+        return (["width", "height"].compactMap { attributes[$0] } + declared).contains { value in
+            length(value).map { $0.number == 0 || $0.number <= 2 && $0.isPixels } ?? false
+        }
+    }
+
+    private static func length(_ value: String) -> (number: Double, isPixels: Bool)? {
+        let size = value.lowercased().prefix { $0 != "!" }.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = size.prefix { "+-.0123456789".contains($0) }
+        let unit = size.dropFirst(digits.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return Double(digits).map { ($0, ["", "px"].contains(unit)) }
+    }
+
+    private static func normalized(_ value: String, for key: String, in tag: String) -> String {
+        switch key {
+        case "href": return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        case "width" where tag == "img", "height" where tag == "img":
+            guard let (number, isPixels) = length(value), number == 0 || isPixels, number <= 4_096 else { return value }
+            return String(Int(max(0, number).rounded(.up)))
+        default: return value
         }
     }
 

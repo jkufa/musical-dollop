@@ -39,7 +39,9 @@ extension Workspace {
 
     func processReminders(_ account: SpaceSession, now: Date) throws {
         guard account.reminders.contains(where: { !$0.ready && $0.due <= now }), let database else { return }
-        account.reminders = try database.wake(in: account.mail.space, now: now)
+        let reminders = try database.wake(in: account.mail.space, now: now)
+        try account.mail.restoreRules(from: database)
+        account.reminders = reminders
         account.mail.applyReminders(account.reminders)
     }
 

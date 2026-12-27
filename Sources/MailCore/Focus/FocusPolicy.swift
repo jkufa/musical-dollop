@@ -1,5 +1,7 @@
 import Foundation
 
+extension FocusRule: FocusEffect {}
+
 extension FocusMessage {
     var hasContent: Bool {
         complete && text.contains { !$0.isWhitespace }
@@ -25,8 +27,9 @@ extension FocusItem {
         let matches = rules.reversed().filter { message.matches($0.address) }
         let specific = matches.filter { $0.kind != nil && $0.kind == message.kind }
         let ordered = specific + matches.filter { $0.kind == nil }
-        let category = ordered.lazy.compactMap(\.category).first
-        let include = ordered.lazy.compactMap(\.include).first
+        let effects = FocusEffects(ordered)
+        let category = effects.category?.category
+        let include = effects.focus?.include
         let needsCategory = category == nil && !categories.isEmpty
         let pending = message.hasContent && (include == nil || needsCategory)
         self.init(

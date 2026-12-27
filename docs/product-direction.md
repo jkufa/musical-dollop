@@ -39,7 +39,8 @@ walking into a different room and finding everything where you left it.
 Group conversation controls together, leave a gap, then group filing controls. Keep controls
 in stable positions as selection changes. Zen Mode hides the sidebar, list and secondary actions. Use solid
 reading surfaces and reserve system materials for floating controls. Check contrast over
-mid-gray content when testing glass. Defer custom contrast handling.
+mid-gray content when testing glass. Give custom [color roles](semantic-colors.md) an
+increased-contrast value and leave standard controls to macOS.
 
 Selecting a thread displays it immediately. Return confirms a palette choice or adds a line in
 the editor. Use ⌥⌘Z to enter or leave Zen Mode without changing the draft. Jump between sections
@@ -107,7 +108,7 @@ Keep service names, handoff steps and diagnostic details out of routine confirma
 
 ## Keeping the visual design easy to change
 
-The initial palette, typography, icons and controls come from macOS. Leave the stationery, stamps and illustrated scenery out of the interface. Newsreader remains a possible wordmark experiment only. No logo is settled.
+The initial palette, typography, interface icons and controls come from macOS. Delight’s app icon uses the handwritten D in Light and Ink. Leave the stationery, stamps and illustrated scenery out of the interface. Newsreader remains a possible wordmark experiment only.
 
 As the first screens take shape, put shared choices in `Sources/MailApp/Theme.swift`.
 Use a single theme value supplied through the SwiftUI environment. Give the same value to
@@ -115,8 +116,9 @@ AppKit views when they update. Keep it out of mail storage and synchronization.
 
 | Shared choice | Starting point |
 | --- | --- |
-| Sender, subject, preview and timestamps | System text styles and semantic foreground colors |
-| Selection, focus and Space accents | Native selection and system accent colors |
+| Sender, subject, preview and timestamps | System text styles and semantic foreground colors, with a shared detail role in inbox rows |
+| Inbox, palette and sidebar selection | [Color roles](semantic-colors.md) built from the system accent and semantic colors |
+| Focus rings and Space accents | Native focus rings and system accent colors |
 | Row spacing and toolbar alignment | Shared layout values for each density |
 | Reader and floating controls | System backgrounds and materials |
 | Draft expansion and list transitions | Native motion respecting accessibility settings |

@@ -4,6 +4,7 @@ import Testing
 
 @testable import MailCore
 
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct FocusRunnerTests {
     private struct Classifier: FocusClassifier {
         let answer: @Sendable (FocusRequest) throws -> FocusPrediction
@@ -15,18 +16,21 @@ struct FocusRunnerTests {
 
     private actor SuspendedClassifier: FocusClassifier {
         private(set) var calls: [String] = []
+        private let arrivals = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
         private var waiting: [CheckedContinuation<Void, Never>] = []
         private var released = false
 
         func classify(_ request: FocusRequest) async -> FocusPrediction {
             calls.append(request.message.id)
+            arrivals.continuation.yield(calls.count)
             if !released { await withCheckedContinuation { waiting.append($0) } }
             return FocusPrediction(category: "Digest", importance: 0.01)
         }
 
         func waitForCalls(_ count: Int) async throws {
-            let deadline = ContinuousClock.now + .seconds(2)
-            while calls.count < count && .now < deadline { try await Task.sleep(for: .milliseconds(2)) }
+            if calls.count < count {
+                for await total in arrivals.stream where total >= count { break }
+            }
             try #require(calls.count == count)
         }
 

@@ -22,7 +22,7 @@ struct ThreadReader: View {
                         ReaderHeader(workspace: workspace, thread: thread, message: thread.latest, expanded: true)
                     }
                     .id(Self.latestHeader)
-                    MessageBodyView(message: thread.latest)
+                    MessageBodyView(message: thread.latest, workspace: workspace)
                         .id(thread.latest.id)
                 }
                 .padding(.bottom, theme.readerInset)
@@ -176,7 +176,7 @@ private struct EarlierMessages: View {
                         }
 
                         if expanded {
-                            MessageBodyView(message: message)
+                            MessageBodyView(message: message, workspace: workspace)
                                 .transition(
                                     .asymmetric(
                                         insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
@@ -215,6 +215,11 @@ private struct ReaderHeader: View {
                 header
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if expanded, let workspace {
+                ImageShield(workspace: workspace, message: message).padding(.bottom, 13)
+            }
+        }
         .contextMenu {
             if let workspace {
                 ReaderActions(workspace: workspace, thread: thread, message: message, jev: jev) {
@@ -230,9 +235,12 @@ private struct ReaderHeader: View {
 
 private struct MessageBodyView: View {
     let message: MailMessage
+    let workspace: Workspace?
+    @Environment(\.readerServices) private var services
 
     var body: some View {
         content.padding(.bottom, 20)
+            .environment(\.readerServices, workspace?.privacy.services(for: message, base: services) ?? services)
     }
 
     @ViewBuilder private var content: some View {

@@ -57,21 +57,25 @@ struct InboxListTests {
     @Test func filingAndUndoUpdateRetainedRowsInPlace() throws {
         let app = TestWindow()
         defer { app.close() }
+        app.window.activate()
         try app.focus(ConversationTable.self)
         let table = try #require(app.table)
-        let first = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? NSHostingView<InboxRow>)
-        let second = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+        let first = try app.row(0)
+        let second = try app.row(1)
         try app.press("e", 14)
         #expect(table.numberOfRows == 11)
         #expect(table.view(atColumn: 0, row: 0, makeIfNecessary: false) === first)
         #expect(first.rootView.thread.id == 2)
         #expect(first.rootView.selected)
+        #expect(first.rootView.selection == .emphasized)
         #expect(second.rootView.thread.id == 3)
         #expect(!second.rootView.selected)
         try app.press("z", 6, .command)
         #expect(table.numberOfRows == 12)
         #expect(first.rootView.thread.id == 1)
+        #expect(first.rootView.selection == .emphasized)
         #expect(second.rootView.thread.id == 2)
+        #expect(second.rootView.selection == .ordinary)
         #expect(table.selectedRow == 0)
         #expect(app.window.firstResponder === table)
     }
@@ -145,8 +149,358 @@ struct InboxListTests {
         #expect(workspace.folded === draft)
     }
 
+    @Test func focusAndActivationRefreshRowsInPlace() throws {
+        let app = try ListWindow(rows: 40, selected: 1)
+        defer { app.close() }
+        let cell = try app.row(1)
+        let height = app.table.rowHeight
+        app.table.scroll(NSPoint(x: 0, y: 30))
+        #expect(cell.rootView.selection == .unemphasized)
+        app.window.makeFirstResponder(app.table)
+        #expect(cell.rootView.selection == .unemphasized)
+        app.window.activate()
+        #expect(cell.rootView.selection == .emphasized)
+        app.window.makeFirstResponder(app.field)
+        #expect(cell.rootView.selection == .unemphasized)
+        app.window.makeFirstResponder(app.table)
+        #expect(cell.rootView.selection == .emphasized)
+        app.window.deactivate()
+        #expect(cell.rootView.selection == .unemphasized)
+        app.window.activate()
+        #expect(cell.rootView.selection == .emphasized)
+        #expect(try app.row(1) === cell)
+        #expect(app.selectedRows == [1])
+        #expect(app.table.rowHeight == height)
+        #expect(app.table.visibleRect.minY == 30)
+        #expect(!app.window.isOnScreen)
+    }
+
+    @Test func movingTheSelectionHandsEmphasisToTheNextRow() throws {
+        let app = try ListWindow(rows: 40, selected: 0)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.show(selected: 1)
+        #expect(app.selectedRows == [1])
+        #expect(try app.row(0).rootView.selection == .ordinary)
+        #expect(try app.row(1).rootView.selection == .emphasized)
+        app.window.makeFirstResponder(app.field)
+        app.show(selected: 2)
+        #expect(app.selectedRows == [2])
+        #expect(try app.row(2).rootView.selection == .unemphasized)
+    }
+
+    @Test func reusedRowsShowTheFocusTheyReturnTo() throws {
+        let app = try ListWindow(rows: 500, selected: 0)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        #expect(try app.row(0).rootView.selection == .emphasized)
+        let original = app.rowViews
+        app.scroll(to: 20_000)
+        try #require(app.table.rowView(atRow: 0, makeIfNecessary: false) == nil)
+        #expect(!app.rowViews.isDisjoint(with: original))
+        #expect(app.selectedRows.isEmpty)
+        app.window.makeFirstResponder(app.field)
+        app.scroll(to: 0)
+        #expect(try app.row(0).rootView.selection == .unemphasized)
+        #expect(app.selectedRows == [0])
+        app.scroll(to: 20_000)
+        app.window.makeFirstResponder(app.table)
+        app.scroll(to: 0)
+        #expect(try app.row(0).rootView.selection == .emphasized)
+        #expect(app.selectedRows == [0])
+    }
+
+    @Test func selectionBeforeTheCellReachesTheCell() throws {
+        let app = try ListWindow(rows: 500, selected: 0)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.table.selectRowIndexes(IndexSet(integer: 400), byExtendingSelection: false)
+        try #require(app.table.view(atColumn: 0, row: 400, makeIfNecessary: false) == nil)
+        #expect(app.workspace.inbox.selectedIndex == 400)
+        #expect(try app.row(400).rootView.selection == .emphasized)
+        #expect(try app.row(399).rootView.selection == .ordinary)
+        #expect(try app.row(0).rootView.selection == .ordinary)
+    }
+
+    @Test func switchingSpacesKeepsSelectionStateWithTheRow() async throws {
+        let app = try ListWindow(rows: 40, selected: 0)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.show(selected: 3, space: .personal)
+        try await app.reloadedRows()
+        #expect(app.selectedRows == [3])
+        #expect(try app.row(3).rootView.selection == .emphasized)
+        app.window.makeFirstResponder(app.field)
+        app.show(selected: 0)
+        try await app.reloadedRows()
+        #expect(app.selectedRows == [0])
+        #expect(try app.row(0).rootView.selection == .unemphasized)
+        #expect(try app.row(3).rootView.selection == .ordinary)
+    }
+
+    @Test func changingAppearanceRedrawsTheSelectedRowInPlace() throws {
+        let app = try ListWindow(rows: 500, selected: 100)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.scroll(to: app.table.rect(ofRow: 100).minY - 100)
+        let cell = try app.row(100)
+        let viewport = app.table.visibleRect
+        let height = app.table.rowHeight
+        func brightness(at edge: CGFloat, _ appearance: NSAppearance.Name) throws -> Int {
+            app.window.appearance = NSAppearance(named: appearance)
+            app.layout()
+            return try pixel(in: cell, at: edge).brightness
+        }
+        let outline = 5.5
+        #expect(try brightness(at: outline, .aqua) < brightness(at: outline, .darkAqua))
+        #expect(cell.rootView.selection == .emphasized)
+        app.window.makeFirstResponder(app.field)
+        let fill = 10.0
+        #expect(try brightness(at: fill, .aqua) > brightness(at: fill, .darkAqua))
+        #expect(cell.rootView.selection == .unemphasized)
+        #expect(try app.row(100) === cell)
+        #expect(app.table.selectedRow == 100)
+        #expect(app.table.visibleRect == viewport)
+        #expect(app.table.rowHeight == height)
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func eachSelectionDrawsItsOwnFillAndOutline(appearance: NSAppearance.Name) throws {
+        let app = try ListWindow(rows: 1, selected: 0)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: appearance)
+        let thread = try app.row(0).rootView.thread
+        let colors = try RowSelection.allCases.map { selection in
+            let row = NSHostingView(
+                rootView: InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection))
+            app.window.contentView = row
+            row.frame = NSRect(x: 0, y: 0, width: 360, height: row.fittingSize.height)
+            row.layoutSubtreeIfNeeded()
+            return (outline: try pixel(in: row, at: 5.5), fill: try pixel(in: row, at: 10))
+        }
+        #expect(colors.map { $0.fill.alpha > 0 } == [false, true, true])
+        #expect(colors.map { $0.outline.alpha > 127 } == [false, true, true])
+        #expect(Set(colors.map(\.fill)).count == 3)
+        #expect(Set(colors.map(\.outline)).count == 3)
+        #expect(colors.dropFirst().allSatisfy { $0.fill != $0.outline })
+    }
+
+    @Test(arguments: Density.allCases)
+    func rowHeightIgnoresSelection(density: Density) throws {
+        let app = try ListWindow(rows: 500, selected: 100)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.scroll(to: app.table.rect(ofRow: 100).minY - 100)
+        app.show(selected: 100, density: density)
+        let thread = try app.row(100).rootView.thread
+        let heights = RowSelection.allCases.map { selection in
+            let row = InboxRow(thread: thread, theme: MailTheme(density: density), selection: selection)
+            return NSHostingView(rootView: row).fittingSize.height.rounded(.up)
+        }
+        #expect(Set(heights) == [app.table.rowHeight])
+        #expect(app.table.rect(ofRow: 100).minY - app.table.visibleRect.minY == 100)
+        #expect(try app.row(100).rootView.selection == .emphasized)
+        app.window.makeFirstResponder(app.field)
+        app.show(selected: 100, density: density == .compact ? .comfortable : .compact)
+        app.show(selected: 100, density: density)
+        #expect(Set(heights) == [app.table.rowHeight])
+        #expect(app.table.rect(ofRow: 100).minY - app.table.visibleRect.minY == 100)
+        #expect(try app.row(100).rootView.selection == .unemphasized)
+    }
+
+    @Test(arguments: Density.allCases, NeutralStyle.allCases)
+    func changingThePaletteRecolorsRowsInPlace(density: Density, neutrals: NeutralStyle) throws {
+        let app = try ListWindow(rows: 500, selected: 100)
+        defer { app.close() }
+        let system = PaletteTable.system()
+        let palettes: [SeedPalette?] =
+            [SRGB(red: 0.5, green: 0.55, blue: 0.46), SRGB(red: 1.0, green: 0.9, blue: 0)].map { seed in
+                SeedPalette(seed: seed, neutrals: neutrals, system: system)
+            } + [nil]
+        app.window.activate()
+        app.show(selected: 100, density: density)
+        app.window.makeFirstResponder(app.table)
+        app.scroll(to: app.table.rect(ofRow: 100).minY - 131)
+        let cell = try app.row(100)
+        let rows = app.rowViews
+        let viewport = app.table.visibleRect
+        let height = app.table.rowHeight
+        let original = try image(of: cell)
+        let images = try palettes.map { palette in
+            app.show(selected: 100, density: density, palette: palette)
+            #expect(app.rowViews == rows)
+            #expect(try app.row(100) === cell)
+            #expect(try [99, 100, 101].allSatisfy { try app.row($0).rootView.theme.palette == palette })
+            #expect(cell.rootView.selection == .emphasized)
+            #expect(app.selectedRows == [100])
+            #expect(app.table.rowHeight == height)
+            #expect(app.table.visibleRect == viewport)
+            #expect(app.window.firstResponder === app.table)
+            return try image(of: cell)
+        }
+        #expect(images[2] == original)
+        #expect(Set(images).count == 3)
+        #expect(app.workspace.inbox.selectedIndex == 0)
+    }
+
+    @Test func changingThePaletteNeitherMeasuresNorRevealsTheSelection() throws {
+        let app = try ListWindow(rows: 500, selected: 0)
+        defer { app.close() }
+        app.table.rowHeight = 61
+        app.scroll(to: 9_000)
+        let palette = SeedPalette(seed: SRGB(red: 1.0, green: 0.9, blue: 0), neutrals: .tinted, system: .system())
+        for next in [palette, nil] {
+            app.show(selected: 0, palette: next)
+            #expect(app.table.rowHeight == 61)
+            #expect(app.table.visibleRect.minY == 9_000)
+            #expect(app.table.selectedRow == 0)
+        }
+        app.show(selected: 0, density: .compact, palette: palette)
+        let compact = app.table.rowHeight
+        app.show(selected: 0, density: .comfortable, palette: palette)
+        #expect(compact < app.table.rowHeight)
+    }
+
+    @Test func selectionIsPartOfRowEqualityAndWidensWithoutColor() throws {
+        let thread = try #require(SampleMail.inbox(count: 1).first)
+        let rows = RowSelection.allCases.map { selection in
+            InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection)
+        }
+        #expect(rows.map(\.selected) == [false, true, true])
+        #expect(rows.map { row in rows.count { $0 == row } } == [1, 1, 1])
+        func width(_ selection: RowSelection, _ differentiateWithoutColor: Bool) -> CGFloat {
+            InboxRow.outlineWidth(selection, differentiateWithoutColor: differentiateWithoutColor)
+        }
+        #expect(width(.emphasized, true) > width(.unemphasized, true))
+        #expect(width(.emphasized, false) == width(.unemphasized, false))
+    }
+
+    private struct Pixel: Hashable {
+        let color: [Int]
+        let alpha: Int
+
+        var brightness: Int { color.reduce(0, +) }
+    }
+
+    private func image(of view: NSView) throws -> Data {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return try #require(bitmap.tiffRepresentation)
+    }
+
+    private func pixel(in view: NSView, at edge: CGFloat) throws -> Pixel {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try #require(bitmap.samplesPerPixel == 4)
+        try #require(!bitmap.bitmapFormat.contains(.alphaFirst))
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        var samples = [Int](repeating: 0, count: 4)
+        bitmap.getPixel(&samples, atX: Int(edge * scale), y: bitmap.pixelsHigh / 2)
+        return Pixel(color: Array(samples.prefix(3)), alpha: samples[3])
+    }
+
     private func inboxTable(in view: NSView) -> NSTableView? {
         if let table = view as? NSTableView { return table }
         return view.subviews.lazy.compactMap { self.inboxTable(in: $0) }.first
+    }
+}
+
+@MainActor
+private final class ListWindow {
+    private struct Root: View {
+        let list: InboxList
+        let density: Density
+        let palette: SeedPalette?
+
+        var body: some View {
+            list.environment(\.mailTheme, MailTheme(density: density, palette: palette))
+        }
+    }
+
+    let window = KeyTestWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 560, height: 620), styleMask: .titled, backing: .buffered, defer: false)
+    let field = NSTextView(frame: NSRect(x: 360, y: 0, width: 200, height: 620))
+    let table: ConversationTable
+    private let host: NSHostingView<Root>
+    let workspace: Workspace
+
+    init(rows: Int, selected: Int) throws {
+        _ = NSApplication.shared
+        workspace = Workspace(threads: SampleMail.inbox(count: rows))
+        host = NSHostingView(rootView: Self.root(workspace, selected: selected))
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
+        window.isReleasedWhenClosed = false
+        window.colorSpace = .sRGB
+        window.contentView?.addSubview(host)
+        window.contentView?.addSubview(field)
+        host.layoutSubtreeIfNeeded()
+        func find(in view: NSView) -> ConversationTable? {
+            view as? ConversationTable ?? view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        table = try #require(find(in: host))
+    }
+
+    var rowViews: Set<NSTableRowView> {
+        var views: Set<NSTableRowView> = []
+        table.enumerateAvailableRowViews { view, _ in views.insert(view) }
+        return views
+    }
+
+    var selectedRows: [Int] {
+        rowViews.map { table.row(for: $0) }.sorted().filter { row in
+            let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? NSHostingView<InboxRow>
+            return cell?.rootView.selected == true
+        }
+    }
+
+    func row(_ index: Int) throws -> NSHostingView<InboxRow> {
+        try #require(table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+    }
+
+    func show(
+        selected: Int, space: MailSpace = .work, density: Density = .comfortable, palette: SeedPalette? = nil
+    ) {
+        host.rootView = Self.root(
+            workspace, selected: selected, space: space, density: density, palette: palette)
+        layout()
+    }
+
+    func scroll(to offset: CGFloat) {
+        table.scroll(NSPoint(x: 0, y: offset))
+        layout()
+    }
+
+    func layout() {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func reloadedRows() async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while rowViews.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(!rowViews.isEmpty)
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    private static func root(
+        _ workspace: Workspace, selected: Int, space: MailSpace = .work, density: Density = .comfortable,
+        palette: SeedPalette? = nil
+    ) -> Root {
+        Root(
+            list: InboxList(
+                threads: workspace.inbox.threads, selectedIndex: selected, onSelect: workspace.select, space: space),
+            density: density, palette: palette)
     }
 }

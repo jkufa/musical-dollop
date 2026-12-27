@@ -56,10 +56,12 @@ struct JevViewTests {
         let size = host.sizeThatFits(in: CGSize(width: 500, height: 1_000))
         #expect(size.height > 0)
         #expect(resolved == custom)
-        let label = CategoryLabel(name: "Shopping", appearance: custom)
-        #expect(
-            label.text
-                == Text(verbatim: "📦\u{00A0}Shopping").foregroundStyle(custom.color.tint.mix(with: .primary, by: 0.28)))
+        let text = Text(verbatim: "📦\u{00A0}Shopping")
+        let ordinary = try pixels(CategoryLabel(name: "Shopping", appearance: custom))
+        let highlighted = try pixels(CategoryLabel(name: "Shopping", appearance: custom, highlighted: true))
+        #expect(ordinary == (try pixels(text.foregroundStyle(custom.color.label))))
+        #expect(highlighted == (try pixels(text)))
+        #expect(ordinary != highlighted)
     }
 
     @Test func narrowReaderWrapsSuggestionsWithoutLosingControls() {
@@ -78,6 +80,12 @@ struct JevViewTests {
         let failure = host.sizeThatFits(in: CGSize(width: 260, height: 1_000))
         #expect(failure.width <= 260)
         #expect(failure.height > 0)
+    }
+
+    private func pixels(_ label: some View) throws -> Data {
+        let inheritedRowForeground = Color.red
+        let renderer = ImageRenderer(content: label.foregroundStyle(inheritedRowForeground))
+        return try #require(renderer.nsImage?.tiffRepresentation)
     }
 
     private func actions(_ state: JevState) -> JevMessageActions {

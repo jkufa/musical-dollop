@@ -75,14 +75,19 @@ Delight won’t retry an uncertain send. Delight makes no separate upload to iCl
 - Gmail loads up to 50 recent inbox conversations with up to six messages each. iCloud loads
   up to 50 recent inbox messages. Search covers cached mail. Large messages may show only
   headers. Use webmail for older history, separate incoming attachments and the original message.
-  All Mail includes locally retained conversations. A category or a manual Focus correction keeps
-  a cached conversation available when it leaves the recent page. Outgoing attachments can total up to 5 MB.
+  All Mail includes locally retained conversations. A manual category or Focus correction keeps
+  a conversation available when it leaves the recent page. Automatic sorting alone doesn’t
+  extend that window. Outgoing attachments can total up to 5 MB.
 - **Load Remote Images** fetches supported HTTPS images for one message directly from their
-  hosts. Those hosts can learn your IP address and when you read the message. Embedded images
-  work offline. If an older cached message has lost formatting or images, refresh with ⌥⌘R.
-  Only messages fetched again can recover content discarded by earlier versions.
-- Focus corrections, Settle, sender rules, snoozes, reminders and drafts are local. Blocking or
-  unsubscribing hides a sender in Delight without contacting the list or changing provider rules.
+  hosts. Those hosts can learn your IP address and when you read the message. Set **Remote images**
+  to **Never Load** in Accounts to remove that button for one account. Delight never requests images
+  it recognizes as trackers. Embedded images work offline. If an older cached message has lost
+  formatting or images, refresh with ⌥⌘R. Only messages fetched again can recover content discarded
+  by earlier versions.
+- Sorting rules, Focus corrections, Settle, sender blocks, snoozes, reminders and drafts are local
+  to the account. A rule can store a sender address and subject text in the local database.
+  Previewing matches uses the mail already on this Mac. Rules don’t change your Gmail labels or
+  iCloud folders. Blocking or unsubscribing hides a sender in Delight without contacting the list.
 - **Delight suggestions** are off by default for each account. Enabling them allows automatic requests for
   eligible new incoming messages, including during background refresh and after a restart.
   **Ask Delight** sends one eligible message you choose. Delight sends the subject, readable body

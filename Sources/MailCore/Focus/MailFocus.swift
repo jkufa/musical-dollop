@@ -62,7 +62,7 @@ extension Array where Element == MailThread {
 extension AccountMail {
     func category(for id: Int) -> String? {
         if let category = focus[id]?.category { return category.name }
-        return placements[id]?.category
+        return placements[id]?.category ?? automatic[id]?.category?.name
     }
 
     public func canChangeFocus(thread id: Int, message: MailMessage) -> Bool {
@@ -70,10 +70,15 @@ extension AccountMail {
     }
 
     private func includes(_ message: MailMessage, in thread: MailThread) -> Bool {
+        isInFocus(message, in: thread, following: automatic[thread.id])
+    }
+
+    func isInFocus(_ message: MailMessage, in thread: MailThread, following rules: RuleDecision?) -> Bool {
         guard canChangeFocus(thread: thread.id, message: message), location(thread.id) == .inbox,
             placements[thread.id]?.finished?.contains(message.id) != true
         else { return false }
         if let decision = focus[thread.id]?.messages[message.id] { return decision }
+        if let decision = rules?.messages[message.id] { return decision.include }
         if let outgoing = message.outgoing { return !outgoing }
         if message.id == thread.latest.id { return true }
         return message.remoteID != nil || message.deliveredTo != nil || message.address.lowercased() != space.address
@@ -120,7 +125,8 @@ extension AccountMail {
             focus[id] = record
         }
         if case .manual(_, let existing) = record.category, existing?.contains(message) == true { return }
-        guard includes(target, in: thread), record.messages[message] == nil else {
+        guard includes(target, in: thread), record.messages[message] == nil, automatic[id]?.messages[message] == nil
+        else {
             reloadAfterEdit()
             return
         }
@@ -158,6 +164,7 @@ extension AccountMail {
     }
 
     public var canUndoFocus: Bool {
+        if ruleUndo != nil { return true }
         guard let action = focusUndo, let thread = thread(action.thread) else { return false }
         if case .message(let message, _) = action.change { return thread.messages.contains { $0.id == message } }
         return true

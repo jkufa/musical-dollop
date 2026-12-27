@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-enum Density: String, CaseIterable {
+package enum Density: String, CaseIterable {
     case comfortable = "Comfortable"
     case compact = "Compact"
 }
@@ -12,8 +12,159 @@ struct MailMotion {
     let disclosure: Animation?
 }
 
+package enum RowSelection: CaseIterable {
+    case ordinary, emphasized, unemphasized
+}
+
+struct ContrastStyle: ShapeStyle {
+    let standard: Color
+    let increased: Color
+
+    func color(for contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? increased : standard
+    }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        color(for: environment.colorSchemeContrast)
+    }
+}
+
+struct SystemStyle<Native: ShapeStyle>: ShapeStyle {
+    let native: Native
+    let replacement: ContrastStyle?
+
+    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+        replacement.map { AnyShapeStyle($0.resolve(in: environment)) } ?? AnyShapeStyle(native)
+    }
+}
+
+struct InboxRowColors {
+    let fill: ContrastStyle
+    let outline: ContrastStyle
+    let detail: ContrastStyle
+    let unread: ContrastStyle
+}
+
+struct CommandColors {
+    let fill: ContrastStyle
+    let outline: ContrastStyle
+    let detail: ContrastStyle
+}
+
+struct NavigationColors {
+    let fill: SystemStyle<HierarchicalShapeStyle>
+    let outline: ContrastStyle
+}
+
+struct MailColors {
+    var accent = Color.accentColor
+    var palette: SeedPalette?
+
+    func inboxRow(_ selection: RowSelection) -> InboxRowColors {
+        switch selection {
+        case .ordinary:
+            InboxRowColors(fill: .clear, outline: .clear, detail: detail, unread: accentCue)
+        case .emphasized:
+            InboxRowColors(fill: accentFill, outline: accentCue, detail: detail, unread: accentCue)
+        case .unemphasized:
+            InboxRowColors(
+                fill: replacement(.inactiveFill)
+                    ?? ContrastStyle(Color(nsColor: .unemphasizedSelectedContentBackgroundColor)),
+                outline: replacement(.inactiveOutline)
+                    ?? ContrastStyle(standard: .primary.opacity(0.55), increased: .primary),
+                detail: detail, unread: accentCue)
+        }
+    }
+
+    var commandSelection: CommandColors {
+        CommandColors(fill: accentFill, outline: accentCue, detail: detail)
+    }
+
+    var navigationSelection: NavigationColors {
+        NavigationColors(
+            fill: SystemStyle(native: .quaternary, replacement: replacement(.navigationFill)),
+            outline: replacement(.navigationOutline) ?? ContrastStyle(standard: .clear, increased: .primary))
+    }
+
+    var problemSymbol: ContrastStyle {
+        replacement(.problem) ?? ContrastStyle(.red.mix(with: .primary, by: 0.05))
+    }
+
+    var listBackground: ContrastStyle {
+        replacement(.list) ?? ContrastStyle(Color(nsColor: .controlBackgroundColor))
+    }
+
+    var text: SystemStyle<HierarchicalShapeStyle> {
+        SystemStyle(native: .primary, replacement: replacement(.text))
+    }
+
+    var secondaryText: SystemStyle<HierarchicalShapeStyle> {
+        SystemStyle(native: .secondary, replacement: replacement(.secondaryText))
+    }
+
+    var action: SystemStyle<TintShapeStyle> {
+        SystemStyle(native: .tint, replacement: replacement(.action))
+    }
+
+    var separator: SystemStyle<SeparatorShapeStyle> {
+        SystemStyle(native: .separator, replacement: replacement(.separator))
+    }
+
+    private var detail: ContrastStyle {
+        replacement(.detail) ?? ContrastStyle(standard: .primary.opacity(0.78), increased: .primary)
+    }
+
+    private var accentFill: ContrastStyle {
+        replacement(.selectionFill)
+            ?? ContrastStyle(standard: accent.opacity(0.14), increased: accent.opacity(0.2))
+    }
+
+    private var accentCue: ContrastStyle {
+        replacement(.cue)
+            ?? ContrastStyle(
+                standard: accent.mix(with: .primary, by: 0.4), increased: accent.mix(with: .primary, by: 0.6))
+    }
+
+    private func replacement(_ token: PaletteToken) -> ContrastStyle? {
+        palette.map { palette in
+            ContrastStyle(
+                standard: Color(token, in: palette.table, contrast: .standard),
+                increased: Color(token, in: palette.table, contrast: .increased))
+        }
+    }
+}
+
+extension Color {
+    nonisolated fileprivate init(_ token: PaletteToken, in table: PaletteTable, contrast: ColorSchemeContrast) {
+        let light = NSColor(table[token, PaletteVariant(.light, contrast)])
+        let dark = NSColor(table[token, PaletteVariant(.dark, contrast)])
+        self.init(
+            nsColor: NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            })
+    }
+}
+
+extension NSColor {
+    nonisolated fileprivate convenience init(_ color: PaletteColor) {
+        self.init(
+            srgbRed: color.base.red, green: color.base.green, blue: color.base.blue, alpha: color.opacity)
+    }
+}
+
+extension ContrastStyle {
+    static let clear = ContrastStyle(.clear)
+
+    init(_ color: Color) {
+        self.init(standard: color, increased: color)
+    }
+}
+
 struct MailTheme: Equatable {
     let density: Density
+    var palette: SeedPalette?
+
+    var colors: MailColors { MailColors(palette: palette) }
 
     func motion(reduceMotion: Bool) -> MailMotion {
         MailMotion(
@@ -43,4 +194,59 @@ struct MailTheme: Equatable {
 
 extension EnvironmentValues {
     @Entry var mailTheme = MailTheme(density: .comfortable)
+}
+
+extension EnvironmentValues {
+    package var designPalette: SeedPalette? {
+        get { mailTheme.palette }
+        set { mailTheme.palette = newValue }
+    }
+}
+
+extension Text {
+    func replacingStyle(with role: SystemStyle<some ShapeStyle>) -> Text {
+        role.replacement.map { foregroundStyle($0) } ?? self
+    }
+}
+
+extension View {
+    package func paletteSurface() -> some View {
+        modifier(PaletteSurface())
+    }
+
+    package func separatorOutline(in shape: some InsettableShape) -> some View {
+        overlay(SeparatorOutline(shape: shape))
+    }
+}
+
+private struct SeparatorOutline<Outline: InsettableShape>: View {
+    let shape: Outline
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        shape.strokeBorder(theme.colors.separator).allowsHitTesting(false)
+    }
+}
+
+private struct PaletteSurface: ViewModifier {
+    @Environment(\.self) private var environment
+
+    func body(content: Content) -> some View {
+        let colors = environment.mailTheme.colors
+        let contrast = environment.colorSchemeContrast
+        PaletteInk(content: content, native: colors.palette == nil ? environment : nil)
+            .foregroundStyle(colors.text)
+            .tint(colors.action.replacement?.color(for: contrast))
+            .background(colors.listBackground.color(for: contrast))
+    }
+}
+
+private struct PaletteInk<Content: View>: View {
+    let content: Content
+    let native: EnvironmentValues?
+    @Environment(\.self) private var inked
+
+    var body: some View {
+        content.environment(\.self, native ?? inked)
+    }
 }

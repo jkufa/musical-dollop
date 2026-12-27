@@ -142,40 +142,62 @@ struct Palette: View {
 
     private func commandButton(_ option: PaletteOption, selected: Bool) -> some View {
         let command = option.id
-        let showReturn = selected && (!workspace.query.isEmpty || workspace.step == .suggestions)
-        return Button {
+        return CommandRow(
+            command: command, title: option.title, selected: selected,
+            showsReturn: selected && (!workspace.query.isEmpty || workspace.step == .suggestions),
+            appearance: workspace.appearance(for:)
+        ) {
             if case .suggestion = command, JevMessageActions.isRepeatedClick() { return }
             workspace.run(command)
-        } label: {
+        }
+    }
+}
+
+struct CommandRow: View {
+    let command: MailCommand
+    let title: String
+    let selected: Bool
+    var showsReturn = false
+    let appearance: (String) -> CategoryAppearance
+    let action: () -> Void
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let colors = theme.colors.commandSelection
+        Button(action: action) {
             HStack {
                 switch command {
                 case .category(let name), .categorize(.some(let name)):
-                    CategoryLabel(name: name, appearance: workspace.appearance(for: name)).lineLimit(1)
+                    categoryLabel(name).lineLimit(1)
                 default:
                     Image(systemName: command.symbol)
                         .frame(width: 20)
                         .accessibilityHidden(true)
                     if case .suggestion(.categorize(let name), _) = command {
-                        let label = CategoryLabel(name: name, appearance: workspace.appearance(for: name))
-                        Text("Categorize as \(label.text)").lineLimit(1)
+                        Text("Categorize as \(categoryLabel(name).text)").lineLimit(1)
                     } else {
-                        Text(option.title).lineLimit(1)
+                        Text(title).lineLimit(1)
                     }
                 }
                 Spacer()
-                Text(showReturn ? "↩" : command.paletteHint)
-                    .foregroundStyle(.secondary)
+                Text(showsReturn ? "↩" : command.paletteHint)
+                    .foregroundStyle(
+                        selected ? AnyShapeStyle(colors.detail) : AnyShapeStyle(theme.colors.secondaryText))
             }
             .padding(.horizontal, 12)
             .frame(height: 36)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 7).fill(.tint.opacity(0.17))
+                    RoundedRectangle(cornerRadius: 7).fill(colors.fill).strokeBorder(colors.outline)
                 }
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func categoryLabel(_ name: String) -> CategoryLabel {
+        CategoryLabel(name: name, appearance: appearance(name), highlighted: selected)
     }
 }

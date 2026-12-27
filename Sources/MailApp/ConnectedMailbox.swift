@@ -14,12 +14,18 @@ final class ConnectedMailbox {
     var lastChecked: Date?
     var problem: String?
     var sending: UUID?
-    var sendingEnabled = false
+    private let allowsSending: Bool
+    private var sendingRequested = false
+    var sendingEnabled: Bool {
+        get { sendingRequested }
+        set { sendingRequested = allowsSending && newValue }
+    }
     var disconnected = false
     @ObservationIgnored var refreshTask: Task<Void, Never>?
     @ObservationIgnored var deliveryTask: Task<Void, Never>?
 
-    init(identity: MailIdentity, store: ConnectedStore) {
+    init(identity: MailIdentity, store: ConnectedStore, allowsSending: Bool = true) {
+        self.allowsSending = allowsSending
         self.identity = identity
         self.store = store
     }
@@ -118,6 +124,7 @@ extension Workspace {
                 guard let self, !connection.disconnected, !Task.isCancelled else { return }
                 connection.lastChecked = .now
                 connection.problem = nil
+                privacy.received(updated?.cachedThreads ?? receivedThreads)
                 guard let mail = updated else { return }
                 if connection.pendingConsent != consent { connection.pendingBaseline = connection.pendingMail }
                 connection.pendingMail = mail
@@ -137,6 +144,7 @@ extension Workspace {
                 var updated = previous
                 updated.updateInbox(from: mail)
                 try updated.restoreFiling(from: database, for: connection.identity)
+                try updated.restoreRules(from: database)
                 dropStaleUndo(after: updated)
                 session.mail = updated
                 connection.pendingMail = nil
