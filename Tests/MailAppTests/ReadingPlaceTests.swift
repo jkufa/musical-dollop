@@ -383,7 +383,10 @@ struct ReadingPlaceTests {
             let before = app.offset
             app.workspace.run(command)
             let shifted = before + (app.workspace.zen ? 1_200 : -1_200)
-            try await app.settle { abs(app.offset - shifted) <= 1 }
+            try await app.settle {
+                let top = try await app.markTopFromPage()
+                return abs(app.offset - shifted) <= 1 && abs(top + 1) <= 1
+            }
             #expect(app.end == end)
             #expect(try app.webPage.bounds.height == height)
             let top = try await app.markTopFromPage()
@@ -733,7 +736,7 @@ private final class ReadingWindow {
         layOut()
     }
 
-    func settle(until ready: () -> Bool = { true }) async throws {
+    func settle(until ready: () async throws -> Bool = { true }) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         var steady = 0
         var last = CGRect.null
@@ -741,7 +744,8 @@ private final class ReadingWindow {
             try await Task.sleep(for: .milliseconds(25))
             layOut()
             let bounds = (try? scroll.contentView.bounds) ?? .null
-            steady = bounds == last && ready() ? steady + 1 : 0
+            let laidOut = try await ready()
+            steady = bounds == last && laidOut ? steady + 1 : 0
             last = bounds
         }
         try #require(steady == 6, "Offset \(offset) of \(end)")
