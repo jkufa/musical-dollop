@@ -98,6 +98,29 @@ struct ComposerLayoutTests {
         #expect(surface.elements.first { $0.label == "Send later…" }?.help == "Send later… (⇧⌘S)")
     }
 
+    @Test func sendActionsExplainTheWaitForAnAttachment() async throws {
+        let workspace = Workspace()
+        workspace.run(.reply)
+        let editor = try #require(workspace.editor)
+        editor.draft.body = "Here are the proofs."
+        let directory = URL.currentDirectory().appending(path: ".local/tests/" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { do { try FileManager.default.removeItem(at: directory) } catch { Issue.record(error) } }
+        let file = directory.appending(path: "Proofs.txt")
+        try Data("Sample".utf8).write(to: file)
+
+        editor.importFile(at: file)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let buttons = surface.elements
+        for title in ["Send & Settle", "Send later…"] {
+            #expect(buttons.first { $0.label == title }?.help == "Wait for the attachment to finish loading")
+        }
+        await editor.importTask?.value
+        #expect(editor.ready && !editor.importFailed)
+        #expect(surface.elements.first { $0.label == "Send & Settle" }?.help == "Simulate send (⌘↩)")
+    }
+
     @Test(arguments: [false, true])
     func pausingSendingLeavesTheDraftInPlace(reply: Bool) async throws {
         let workspace = connected()
