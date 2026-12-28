@@ -70,6 +70,29 @@ extension HotkeyTests {
         #expect(editor.draft.body == "Six works." && editor.bodyView.selectedRange() == caret)
     }
 
+    @Test(arguments: [false, true])
+    func searchFromTheMenuGetsTheFirstKeyAfterSwitchingSpaces(byShortcut: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        let workspace = app.workspace
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.press("\u{1b}", 53)
+        if byShortcut {
+            try app.press("2", 19, .command)
+        } else {
+            workspace.run(.space(.personal))
+        }
+        await app.settle()
+        try #require(workspace.space == .personal && workspace.inbox.selected != nil)
+        try app.focus(ConversationTable.self)
+        workspace.run(.search)
+        try app.typeKey("e", 14)
+        await app.settle()
+        #expect(workspace.session.searchText == "e" && workspace.session.mail.lastFiled == nil)
+    }
+
     @Test(arguments: [("F", UInt16(3)), ("A", 0)], [false, true])
     func openingSearchProtectsMailFromEditingShortcuts(key: (String, UInt16), toolbar: Bool) async throws {
         let app = TestWindow()

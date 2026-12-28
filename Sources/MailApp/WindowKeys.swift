@@ -1,4 +1,5 @@
 import Combine
+import MailCore
 import SwiftUI
 
 struct WindowKeys: NSViewRepresentable {
@@ -23,8 +24,7 @@ struct WindowKeys: NSViewRepresentable {
         private var wasZen = false
         private var searchBeforePalette = 0
         private var opening: OpeningField?
-        private weak var lastSession: SpaceSession?
-        private var lastSearchRequest: Int
+        private var searchRequests: [MailSpace: Int]
         private var responder: AnyCancellable?
         private weak var focusOutsideZen: NSView?
         private var readingInZen = false
@@ -95,13 +95,9 @@ struct WindowKeys: NSViewRepresentable {
 
         private func trackSearchRequest(for event: NSEvent) {
             let session = workspace.session
-            guard lastSession !== session || lastSearchRequest != session.searchRequest else { return }
-            defer {
-                lastSession = session
-                lastSearchRequest = session.searchRequest
-            }
-            guard event.type == .keyDown, lastSession === session, workspace.searchOpen, !workspace.zen
-            else { return }
+            guard searchRequests[workspace.space] != session.searchRequest else { return }
+            searchRequests[workspace.space] = session.searchRequest
+            guard event.type == .keyDown, workspace.searchOpen, !workspace.zen else { return }
             opening = .search(session.searchRequest)
             finishFocusTransfer()
         }
@@ -147,8 +143,7 @@ struct WindowKeys: NSViewRepresentable {
 
         init(workspace: Workspace) {
             self.workspace = workspace
-            lastSession = workspace.session
-            lastSearchRequest = workspace.session.searchRequest
+            searchRequests = [.work: workspace.work.searchRequest, .personal: workspace.personal.searchRequest]
             super.init(frame: .zero)
         }
 
@@ -221,7 +216,7 @@ struct WindowKeys: NSViewRepresentable {
             }
             if !wasInZen, session.zen { finishFocusTransfer() }
             if search != session.searchRequest {
-                lastSearchRequest = session.searchRequest
+                searchRequests[workspace.space] = session.searchRequest
                 opening = .search(session.searchRequest)
             } else if draft != session.editor?.id {
                 opening = session.editor.map { .draft($0.id) }
