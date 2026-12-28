@@ -24,11 +24,6 @@ enum Toast {
         guard case .notice(let notice) = self else { return !countsDown }
         return notice.confirmsSend
     }
-
-    var expires: Bool {
-        guard case .notice(let notice) = self else { return false }
-        return !notice.isError
-    }
 }
 
 extension SpaceSession {
@@ -51,31 +46,42 @@ struct ToastStack<Content: View>: View {
     @Environment(\.mailTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var restored = false
+    @State private var latestNotice: MailNotice?
 
     var body: some View {
         let expired = session.noticeExpired
+        let visible = session.visibleNotice
         let feedback = theme.motion(reduceMotion: reduceMotion).feedback
         VStack(spacing: 8) {
             Spacer(minLength: 0)
             if let warning {
                 surface(nil) { NoticeContent(notice: warning, dismiss: dismissWarning) { EmptyView() } }
             }
+            if let latestNotice, let feedback, expired {
+                FadingToast(animation: feedback, content: content(.notice(latestNotice))) {
+                    if self.latestNotice?.id == latestNotice.id { self.latestNotice = nil }
+                }
+                .id(latestNotice.id)
+                .transition(.identity)
+            }
             ForEach(session.toastsFromBottom.enumerated().reversed(), id: \.offset) { _, toast in
                 surface(ToastResize(countsDown: toast.countsDown, animation: toast.advancesSend ? feedback : nil)) {
                     content(toast)
                 }
-                .transition(toast.expires ? AnyTransition(ToastExpiry()) : .identity)
+                .transition(.identity)
             }
         }
         .frame(maxWidth: theme.toastWidth)
         .padding(.bottom, theme.toastBottomInset)
-        .animation(expired ? feedback : nil, value: expired)
+        .transaction(value: expired) { $0.animation = nil }
         .onAppear { restored = true }
+        .onChange(of: visible?.id, initial: true) { _, _ in
+            if !expired { latestNotice = visible }
+        }
     }
 
     private func surface(_ resize: ToastResize?, @ViewBuilder _ content: () -> some View) -> some View {
         SteadyToast(arrives: restored, resize: resize, content: content)
-            .transaction(value: session.noticeExpired) { $0.animation = nil }
     }
 }
 
@@ -98,34 +104,29 @@ private struct SteadyToast<Content: View>: View {
     }
 }
 
-private struct ToastExpiry: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        let leaving = phase == .didDisappear
-        content
-            .opacity(leaving ? 0 : 1)
-            .environment(\.toastFading, leaving)
-            .allowsHitTesting(!leaving)
-            .accessibilityHidden(leaving)
-    }
-}
-
-struct ExpiringButtonStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        ExpiringButton(configuration: configuration)
-    }
-}
-
-private struct ExpiringButton: View {
-    let configuration: PrimitiveButtonStyleConfiguration
-    @Environment(\.toastFading) private var fading
+private struct FadingToast<Content: View>: View {
+    let animation: Animation
+    let content: Content
+    let finished: () -> Void
+    @State private var faded = false
 
     var body: some View {
-        if fading {
-            configuration.label.transition(.identity)
-        } else {
-            Button(configuration).buttonStyle(.borderless).transition(.identity)
-        }
+        SteadyToast(arrives: false, resize: nil) { content.buttonStyle(InertButtonStyle()) }
+            .opacity(faded ? 0 : 1)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(animation) {
+                    faded = true
+                } completion: {
+                    finished()
+                }
+            }
     }
+}
+
+struct InertButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private struct ToastLabel: ViewModifier {
@@ -142,7 +143,6 @@ private struct ToastLabel: ViewModifier {
 
 extension EnvironmentValues {
     @Entry fileprivate var toastChangesInPlace = false
-    @Entry var toastFading = false
 }
 
 extension View {
