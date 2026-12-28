@@ -59,7 +59,6 @@ extension HotkeyTests {
         app.window.activate()
         try app.press("r", 15, .command)
         let editor = try #require(app.workspace.editor)
-        editor.bodyView.isAutomaticSpellingCorrectionEnabled = false
         try app.focus(DraftText.BodyView.self)
         try app.insert("Six works.")
         let caret = editor.bodyView.selectedRange()
@@ -201,7 +200,6 @@ extension HotkeyTests {
         defer { app.close() }
         try app.settleFirstThread()
         try app.sendKey(key.0, key.1, .command)
-        app.workspace.editor?.bodyView.isAutomaticSpellingCorrectionEnabled = false
         if laidOut { app.host.layoutSubtreeIfNeeded() }
         try app.sendKey("z", 6, .command)
         try app.typeKey("e", 14)

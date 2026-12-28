@@ -1243,6 +1243,12 @@ final class KeyTestWindow: NSWindow {
     override var isVisible: Bool { active != nil || super.isVisible }
     var isOnScreen: Bool { super.isVisible }
 
+    @discardableResult
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        (responder as? DraftText.BodyView)?.isAutomaticSpellingCorrectionEnabled = false
+        return super.makeFirstResponder(responder)
+    }
+
     func activate() {
         active = true
         becomeKey()
