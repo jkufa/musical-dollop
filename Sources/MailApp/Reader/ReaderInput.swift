@@ -79,18 +79,35 @@ nonisolated struct ReaderInput: Equatable {
           });
           const contains = (outer, box) => outer.left <= box.left && outer.top <= box.top &&
             outer.right >= box.right && outer.bottom >= box.bottom;
-          const crops = element => {
-            const {overflow, display} = getComputedStyle(element);
-            return overflow !== 'visible' && display !== 'inline' && display !== 'contents';
+          const intersection = (a, b) => ({
+            left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
+            right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)
+          });
+          const crop = element => {
+            const {overflowX, overflowY, display} = getComputedStyle(element);
+            const x = overflowX !== 'visible', y = overflowY !== 'visible';
+            if ((!x && !y) || display === 'inline' || display === 'contents') return;
+            const box = element.getBoundingClientRect();
+            const left = box.left + element.clientLeft, top = box.top + element.clientTop;
+            return {
+              both: x && y,
+              left: x ? left : -Infinity, right: x ? left + element.clientWidth : Infinity,
+              top: y ? top : -Infinity, bottom: y ? top + element.clientHeight : Infinity
+            };
           };
-          const fragments = element => [
-            ...element.getClientRects(), ...(crops(element) ? [] : [...element.children].flatMap(fragments))
-          ];
+          const fragments = element => {
+            const boxes = [...element.getClientRects()];
+            if (!element.childElementCount) return boxes;
+            const area = crop(element);
+            if (area?.both) return boxes;
+            const children = [...element.children].flatMap(fragments);
+            return boxes.concat(area ? children.map(child => intersection(child, area)) : children);
+          };
           // Bound the shapes to draw. A link with more separate pieces gets one ring around all of them.
           const boxesOf = link => {
             const inline = getComputedStyle(link).display === 'inline';
             const all = (inline ? fragments(link) : [...link.getClientRects()])
-              .filter(box => box.width > 0 && box.height > 0);
+              .filter(box => box.right > box.left && box.bottom > box.top);
             const boxes = [];
             for (const box of all) {
               if (!boxes.some(outer => contains(outer, box))) boxes.push(box);
@@ -98,28 +115,23 @@ nonisolated struct ReaderInput: Equatable {
             }
             return boxes;
           };
+          const paintedArea = link => {
+            let area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
+            for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
+              const limit = crop(parent);
+              if (limit) area = intersection(area, limit);
+            }
+            return area;
+          };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
             const boxes = boxesOf(event.target);
             if (!boxes.length) return;
-            const link = boxes.reduce(union), page = content.getBoundingClientRect();
-            const top = Math.max(page.top, link.top) - \(LinkRing.margin);
-            const bottom = Math.min(page.bottom, link.bottom) + \(LinkRing.margin);
+            const visible = intersection(boxes.reduce(union), paintedArea(event.target));
+            if (visible.bottom <= visible.top) return;
+            const top = visible.top - \(LinkRing.margin), bottom = visible.bottom + \(LinkRing.margin);
             send({reveal: top, extent: Math.ceil(bottom - top)});
           });
-          const paintedArea = link => {
-            const area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
-            for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
-              if (!crops(parent)) continue;
-              const box = parent.getBoundingClientRect();
-              const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
-              area.left = Math.max(area.left, left);
-              area.top = Math.max(area.top, top);
-              area.right = Math.min(area.right, left + parent.clientWidth);
-              area.bottom = Math.min(area.bottom, top + parent.clientHeight);
-            }
-            return area;
-          };
           // WebKit can’t paint a focus ring past the edge of the message or a scrolling table.
           // When it would lose a side, hide that ring and have LinkRing draw all of it.
           let ringed, sentRing = '[[],0]';
@@ -141,8 +153,8 @@ nonisolated struct ReaderInput: Equatable {
               ringed = next;
             }
             const ring = !clipped ? [] : boxes.map(box => {
-              const left = Math.max(box.left, area.left), top = Math.max(box.top, area.top);
-              return [left, top, Math.min(box.right, area.right) - left, Math.min(box.bottom, area.bottom) - top];
+              const {left, top, right, bottom} = intersection(box, area);
+              return [left, top, right - left, bottom - top];
             }).filter(([, , width, height]) => width > 0 && height > 0);
             const radius = clipped ? parseFloat(getComputedStyle(link).borderTopLeftRadius) : 0;
             const layout = JSON.stringify([ring, radius]);

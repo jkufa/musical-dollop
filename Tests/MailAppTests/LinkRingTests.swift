@@ -33,6 +33,12 @@ extension HotkeyTests {
             EdgeLink("bottom", "<p>Proofs</p><div style='padding-left:40px'>\(link())</div>"),
             EdgeLink("whole message", link(button)),
             EdgeLink("full-width button", between(link(button))),
+            EdgeLink(
+                "only horizontally clipped",
+                between("<div style='height:24px;overflow:clip visible;margin-bottom:84px'><br><br>\(link())</div>")),
+            EdgeLink(
+                "only vertically clipped",
+                between("<div style='width:24px;overflow:visible clip;white-space:nowrap'>\(link())</div>")),
             EdgeLink("button with its own colors", between(link("\(button); background:#ddd; color:#111"))),
             EdgeLink(
                 "wrapped", between("<div style='width:110px'>\(link(text: "Open the contact sheet"))</div>"), lines: 2),
@@ -141,6 +147,30 @@ extension HotkeyTests {
         let shown = try await body.page().focused.reduce(CGRect.null) { $0.union($1) }.intersection(body.bounds)
         #expect(ring.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
         try await app.until { app.showsWholeRing(around: [shown], in: body) }
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
+    func tabRevealsTheVisiblePartOfAPaddedLink(backward: Bool) async throws {
+        let space = String(repeating: "<p>Check the blue paper.</p>", count: 40)
+        let app = try TestWindow.showing(
+            """
+            \(EdgeLink.link(text: "First"))
+            \(space)
+            <div style="height:24px;overflow:clip">
+              <a href="https://example.org"><span style="padding:800px 0">Read</span></a>
+            </div>
+            \(space)
+            \(EdgeLink.link(text: "Last"))
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink(backward ? "Last" : "First", in: body)
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForLink("Read", in: body)
+        let ring = try #require(body.ring)
+        #expect(ring.frame.height == 24 + 2 * LinkRing.margin)
     }
 
     @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
