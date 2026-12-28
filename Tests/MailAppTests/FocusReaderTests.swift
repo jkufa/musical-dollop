@@ -159,9 +159,10 @@ struct FocusReaderTests {
         app.scroll.reflectScrolledClipView(app.scroll.contentView)
         try await app.settle { app.distanceFromEnd < 1 }
         app.host.rootView = reader(replying: true)
-        app.window.setContentSize(NSSize(width: 640, height: 250))
+        let margins = 2 * FocusRing.clearance
+        app.window.setContentSize(NSSize(width: 640, height: 250 + margins))
         try await app.settle { app.scroll.documentVisibleRect.height == 250 && app.distanceFromEnd < 1 }
-        app.window.setContentSize(NSSize(width: 640, height: 220))
+        app.window.setContentSize(NSSize(width: 640, height: 220 + margins))
         app.host.layoutSubtreeIfNeeded()
         let readingPosition = app.offset - 180
         app.scroll.contentView.scroll(to: NSPoint(x: 0, y: readingPosition))
