@@ -50,10 +50,10 @@ struct SendCountdown: View {
                 if pending.count == 1 && workspace.session.submittingSend == nil {
                     ToastAction(title: MailCommand.undoSend.label) { workspace.run(.recall(item.id)) }
                         .fontWeight(.semibold)
-                        .help("Undo Send (\(MailCommand.undoSend.shortcut))")
+                        .help("\(MailCommand.undoSend.label) (\(MailCommand.undoSend.shortcut))")
                         .id(item.id)
                 } else {
-                    Menu("Undo Send (\(pending.count))") {
+                    Menu("\(MailCommand.undoSend.label) (\(pending.count))") {
                         ForEach(pending) { delivery in
                             Button(delivery.recallLabel) { workspace.run(.recall(delivery.id)) }
                         }
@@ -93,6 +93,7 @@ private struct DeliveryLabel: View {
     let symbol: String
     let workspace: Workspace
     var reserving: String?
+    @Environment(\.mailTheme) private var theme
 
     var body: some View {
         HStack(spacing: 10) {
@@ -104,7 +105,7 @@ private struct DeliveryLabel: View {
                 }
                 .monospacedDigit()
                 Text(workspace.connection?.identity.provider.rawValue ?? "Simulation").font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(theme.colors.floating.detail)
             }
         }
     }

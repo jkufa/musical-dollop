@@ -36,7 +36,7 @@ nonisolated struct PaletteStart {
             Value(wash(lightest: 0.82, darkest: 0.55, chromaScale: 1.6), opacity: increased ? 0.26 : 0.18)
         case .navigationFill: Value(wash(lightest: 0.62, darkest: 0.78, chromaScale: 0.7), opacity: 0.14)
         case .problem: system[token].map { Value(OKLCH($0.base)) }
-        case .material, .category, .link: nil
+        case .material, .category, .link, .toastAction: nil
         }
     }
 

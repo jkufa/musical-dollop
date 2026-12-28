@@ -1160,7 +1160,9 @@ struct HotkeyTests {
 final class KeyTestWindow: NSWindow {
     private var active: Bool?
     var releaseForTracking: NSEvent?
+    var scale: CGFloat?
 
+    override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
     override var isKeyWindow: Bool { active ?? super.isKeyWindow }
     override var isVisible: Bool { active != nil || super.isVisible }
     var isOnScreen: Bool { super.isVisible }

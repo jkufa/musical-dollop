@@ -67,7 +67,7 @@ struct DesignCatalogTests {
             ("inboxRow(.\(selection))", parts(of: colors.inboxRow(selection)))
         }
         let surfaces: [(String, [String: ContrastStyle?])] = [
-            ("commandSelection", parts(of: colors.commandSelection)),
+            ("commandSelection", parts(of: colors.commandSelection)), ("floating", parts(of: colors.floating)),
             ("navigationSelection", ["fill": navigation.fill.replacement, "outline": navigation.outline]),
             ("problemSymbol", ["symbol": colors.problemSymbol]),
             ("listBackground", ["fill": colors.listBackground]),

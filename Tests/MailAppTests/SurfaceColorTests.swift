@@ -1,4 +1,6 @@
 import AppKit
+import Metal
+import QuartzCore
 import SwiftUI
 import Testing
 
@@ -41,6 +43,79 @@ struct SurfaceColorTests {
         #expect(ordinaryName.contrast(with: background) >= 4.5)
         #expect(highlightedName.contrast(with: fill) >= 4.5)
         #expect(ordinaryName.colorfulness > highlightedName.colorfulness * 2)
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func unselectedShortcutsStayReadableOverMail(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let workspace = Workspace()
+        workspace.showPalette()
+        let titles = workspace.paletteOptions.prefix(8).map(\.id)
+        let surface = OffscreenSurface(
+            Palette(workspace: workspace).transaction { $0.disablesAnimations = true }.over(backdrop, variant),
+            size: CGSize(width: 600, height: 520), dark: variant.scheme == .dark)
+        defer { surface.close() }
+        let image = try surface.compositedImage()
+        for (index, command) in titles.enumerated() where !command.paletteHint.isEmpty {
+            let row = CGRect(x: 71, y: 100 + 53 + 6 + CGFloat(index) * 38, width: 458, height: 36)
+            let hint = CGRect(x: row.maxX - 32, y: row.minY + 4, width: 20, height: 28)
+            let name = CGRect(x: row.minX + 40, y: row.minY + 4, width: 30, height: 28)
+            #expect(image.textContrast(in: hint) >= 4.5, "\(command) hint over \(backdrop), \(variant)")
+            #expect(image.textContrast(in: name) >= 4.5, "\(command) over \(backdrop), \(variant)")
+        }
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func toastActionsStayReadableInEveryAccent(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let accents: [Color] = [.accentColor, .blue, .purple, .pink, .red, .orange, .yellow, .green, .gray]
+        let side: CGFloat = 20
+        let swatches = VStack(spacing: 0) {
+            Color.clear.frame(height: side)
+            HStack(spacing: 0) {
+                ForEach(accents, id: \.self) { accent in
+                    Rectangle().fill(MailColors(accent: accent).floating.action).frame(width: side, height: side)
+                }
+            }
+        }
+        .background { FloatingSurface(shape: Rectangle()) }
+        let surface = OffscreenSurface(
+            swatches.over(backdrop, variant), size: CGSize(width: side * CGFloat(accents.count), height: side * 2),
+            dark: variant.scheme == .dark)
+        defer { surface.close() }
+        let image = try surface.compositedImage()
+        for (index, accent) in accents.enumerated() {
+            let middle = (CGFloat(index) + 0.5) * side
+            let background = image.color(at: CGPoint(x: middle, y: side / 2))
+            let action = image.color(at: CGPoint(x: middle, y: side * 1.5))
+            #expect(action.contrast(with: background) >= 4.5, "\(accent) over \(backdrop), \(variant)")
+        }
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func hoverStaysQuieterThanAPressOrTheSelection(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        func row(selected: Bool = false, pressed: Bool = false, hovering: Bool = false) -> some View {
+            CommandRowSurface(
+                label: Color.clear.frame(width: 200), selected: selected, pressed: pressed, hovering: hovering)
+        }
+        let rows = VStack(spacing: 0) {
+            row()
+            row(hovering: true)
+            row(pressed: true)
+            row(selected: true)
+            row(selected: true, pressed: true)
+        }
+        .background { FloatingSurface(shape: Rectangle()) }
+        let surface = OffscreenSurface(
+            rows.over(backdrop, variant), size: CGSize(width: 224, height: 180), dark: variant.scheme == .dark)
+        defer { surface.close() }
+        let image = try surface.compositedImage()
+        for column in [CGFloat(20), 204] {
+            let fills = (0..<5).map { image.color(at: CGPoint(x: column, y: CGFloat($0) * 36 + 18)) }
+            let changes = fills.map { $0.distance(from: fills[0]) }
+            let context: Comment = "\(changes) over \(backdrop), \(variant)"
+            #expect(changes[1] >= 3 && changes[1] <= 20, context)
+            #expect(changes[2] >= changes[1] * 3 / 2 && changes[3] >= changes[1] * 3 / 2, context)
+            #expect(fills[4].differs(from: fills[3]), context)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -180,9 +255,11 @@ struct SampledColor: Hashable {
 
     var colorfulness: Int { max(red, green, blue) - min(red, green, blue) }
 
-    func differs(from other: Self, by tolerance: Int = 8) -> Bool {
-        max(abs(red - other.red), abs(green - other.green), abs(blue - other.blue)) > tolerance
+    func distance(from other: Self) -> Int {
+        max(abs(red - other.red), abs(green - other.green), abs(blue - other.blue))
     }
+
+    func differs(from other: Self, by tolerance: Int = 8) -> Bool { distance(from: other) > tolerance }
 
     func contrast(with other: Self) -> Double {
         let (lighter, darker) = (max(luminance, other.luminance), min(luminance, other.luminance))
@@ -205,6 +282,7 @@ struct SurfaceImage {
     private let width: Int
     private let height: Int
     private let scale: CGFloat
+    private let redOffset: Int
 
     init(_ view: NSView, in region: CGRect? = nil) throws {
         let bounds = region ?? view.bounds
@@ -217,12 +295,63 @@ struct SurfaceImage {
         height = bitmap.pixelsHigh
         bytes = Array(UnsafeBufferPointer(start: try #require(bitmap.bitmapData), count: bytesPerRow * height))
         scale = CGFloat(bitmap.pixelsWide) / bounds.width
+        redOffset = 0
+    }
+
+    init(compositing view: NSView) throws {
+        let layer = try #require(view.layer)
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let scale = 2
+        let size = (width: Int(view.bounds.width) * scale, height: Int(view.bounds.height) * scale)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: size.width, height: size.height, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        let texture = try #require(device.makeTexture(descriptor: descriptor))
+        let queue = try #require(device.makeCommandQueue())
+        let sRGB = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let renderer = CARenderer(
+            mtlTexture: texture, options: [kCARendererColorSpace: sRGB, kCARendererMetalCommandQueue: queue])
+        CATransaction.flush()
+        let transform = layer.transform
+        defer { layer.transform = transform }
+        layer.transform = CATransform3DMakeScale(CGFloat(scale), CGFloat(scale), 1)
+        renderer.layer = layer
+        renderer.bounds = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        CATransaction.flush()
+        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.addUpdate(renderer.bounds)
+        renderer.render()
+        renderer.endFrame()
+        let finished = try #require(queue.makeCommandBuffer())
+        finished.commit()
+        finished.waitUntilCompleted()
+        var pixels = [UInt8](repeating: 0, count: size.width * size.height * 4)
+        texture.getBytes(
+            &pixels, bytesPerRow: size.width * 4, from: MTLRegionMake2D(0, 0, size.width, size.height),
+            mipmapLevel: 0)
+        let rowLength = size.width * 4
+        bytes = (0..<size.height).reversed().flatMap { row in pixels[(row * rowLength)..<((row + 1) * rowLength)] }
+        bytesPerRow = rowLength
+        redOffset = 2
+        width = size.width
+        height = size.height
+        self.scale = CGFloat(scale)
     }
 
     func color(at point: CGPoint) -> SampledColor { color(x: Int(point.x * scale), y: Int(point.y * scale)) }
 
     func strongestColor(in area: CGRect, on background: SampledColor) -> SampledColor {
         colors(in: area).max { $0.contrast(with: background) < $1.contrast(with: background) } ?? background
+    }
+
+    func textContrast(in area: CGRect) -> Double {
+        let halves = area.divided(atDistance: area.width / 2, from: .minXEdge)
+        return [halves.slice, halves.remainder].map { half in
+            let background = color(at: CGPoint(x: half.midX, y: half.minY + 1))
+            return strongestColor(in: half, on: background).contrast(with: background)
+        }
+        .min() ?? 1
     }
 
     func mostColorfulColor(in area: CGRect) -> SampledColor {
@@ -256,8 +385,43 @@ struct SurfaceImage {
 
     private func color(x column: Int, y row: Int) -> SampledColor {
         let start = row * bytesPerRow + column * 4
-        return SampledColor(red: Int(bytes[start]), green: Int(bytes[start + 1]), blue: Int(bytes[start + 2]))
+        return SampledColor(
+            red: Int(bytes[start + redOffset]), green: Int(bytes[start + 1]), blue: Int(bytes[start + 2 - redOffset]))
     }
+}
+
+enum MailBackdrop: String, CaseIterable, CustomTestStringConvertible {
+    case white, gray, black, blue, yellow, whiteThenBlack, blackThenWhite
+
+    var testDescription: String { rawValue }
+
+    fileprivate var colors: [NSColor] {
+        switch self {
+        case .white: [.white]
+        case .gray: [.gray]
+        case .black: [.black]
+        case .blue: [.blue]
+        case .yellow: [.yellow]
+        case .whiteThenBlack: [.white, .black]
+        case .blackThenWhite: [.black, .white]
+        }
+    }
+}
+
+extension View {
+    func over(_ backdrop: MailBackdrop, _ variant: PaletteVariant) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                HStack(spacing: 0) {
+                    ForEach(backdrop.colors, id: \.self) { Color(nsColor: $0) }
+                }
+            }
+            .environment(\._colorSchemeContrast, variant.contrast)
+    }
+}
+
+private final class RetinaWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
 }
 
 @MainActor
@@ -268,7 +432,7 @@ struct OffscreenSurface {
     init(_ content: some View, size: CGSize, dark: Bool) {
         _ = NSApplication.shared
         host = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
-        window = NSWindow(
+        window = RetinaWindow(
             contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -281,6 +445,12 @@ struct OffscreenSurface {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
         return try SurfaceImage(host)
+    }
+
+    func compositedImage() throws -> SurfaceImage {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        return try SurfaceImage(compositing: host)
     }
 
     func updatedImage() async throws -> SurfaceImage {

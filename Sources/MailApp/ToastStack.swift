@@ -99,7 +99,7 @@ struct ToastAction: View {
                 .frame(minHeight: theme.toolTarget)
                 .contentShape(.rect)
         }
-        .foregroundStyle(theme.colors.action)
+        .foregroundStyle(theme.colors.floating.action)
         .fixedSize()
     }
 }
@@ -177,8 +177,8 @@ extension View {
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background {
-                shape.fill(.regularMaterial).shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                    .separatorOutline(in: shape)
+                FloatingSurface(shape: shape)
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                     .animation(resize?.animation, value: resize?.countsDown)
             }
             .accessibilityElement(children: .contain)

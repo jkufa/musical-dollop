@@ -185,7 +185,7 @@ struct ToastTests {
         workspace.clearNotice()
         #expect(toasts.controls.isEmpty)
         let item = try #require(workspace.sendReply())
-        #expect(toasts.controls == ["Undo settle", "Undo Send"])
+        #expect(toasts.controls == ["Undo settle", "Undo send"])
         workspace.session.submitting = item.id
         #expect(toasts.controls == ["Undo settle"])
         workspace.session.submitting = nil
@@ -208,7 +208,7 @@ struct ToastTests {
             #expect(target.height >= size && target.width >= size)
         }
         _ = try #require(workspace.sendReply())
-        for title in ["Undo settle", "Undo Send"] {
+        for title in ["Undo settle", "Undo send"] {
             let target = try #require(toasts.frame(of: title))
             #expect(target.height >= size && target.width >= size)
         }
@@ -221,7 +221,7 @@ struct ToastTests {
         defer { toasts.close() }
         workspace.undoDelay = delay
         let item = try #require(workspace.sendReply())
-        let recall = try #require(toasts.frame(of: "Undo Send"))
+        let recall = try #require(toasts.frame(of: "Undo send"))
         func undoStaysClear() throws -> Bool {
             let undo = try #require(toasts.frame(of: "Undo settle"))
             return !undo.isEmpty && undo.maxX < recall.minX
@@ -243,14 +243,14 @@ struct ToastTests {
         let moving = ToastSurface(workspace, reduceMotion: false)
         defer { [still, moving].forEach { $0.close() } }
         let item = try #require(workspace.sendReply())
-        for name in ["Undo settle", "Undo Send"] {
+        for name in ["Undo settle", "Undo send"] {
             let resting = try #require(still.frame(of: name))
             let arriving = try #require(moving.frame(of: name))
             #expect(arriving == resting.offsetBy(dx: 0, dy: -4))
             #expect(moving.shape.contains(arriving))
         }
         let undo = try #require(still.frame(of: "Undo settle"))
-        let recall = try #require(still.frame(of: "Undo Send"))
+        let recall = try #require(still.frame(of: "Undo send"))
         #expect(abs(undo.minX - still.shape.minX - 14) <= 1 && abs(still.shape.maxX - recall.maxX - 14) <= 1)
         workspace.session.submitting = item.id
         #expect(moving.controls == ["Undo settle"])
@@ -290,7 +290,7 @@ struct ToastTests {
         defer { toasts.close() }
         func frames(secondsLeft: Double) throws -> [CGRect] {
             workspace.session.outbox[0].due = .now + secondsLeft - 0.5
-            return try ["Undo settle", "Undo Send"].map { try #require(toasts.frame(of: $0)) } + [toasts.shape]
+            return try ["Undo settle", "Undo send"].map { try #require(toasts.frame(of: $0)) } + [toasts.shape]
         }
         let initial = try frames(secondsLeft: 30)
         for seconds in [10.0, 9, 1, 0] {
@@ -344,7 +344,7 @@ struct ToastTests {
         workspace.clearNotice()
         #expect(toasts.controls.isEmpty)
         let item = try #require(workspace.sendReply())
-        #expect(toasts.controls.contains("Undo Send"))
+        #expect(toasts.controls.contains("Undo send"))
         workspace.process(now: item.due)
         let sent = try undoPosition()
         #expect(sent < ordinary)
@@ -438,6 +438,46 @@ struct ToastTests {
         }
         #expect(size(content).width > 0)
         #expect(size(content.buttonStyle(InertButtonStyle())) == size(content))
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func sendingLabelsStayReadableOverMail(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true, over: backdrop, variant: variant)
+        defer { toasts.close() }
+        _ = try #require(workspace.sendReply())
+        let image = try toasts.image()
+        let undo = try #require(toasts.drawnFrame(of: "Undo settle"))
+        let recall = try #require(toasts.drawnFrame(of: "Undo send"))
+        let provider = CGRect(x: undo.maxX + 28, y: undo.midY + 3, width: recall.minX - undo.maxX - 36, height: 14)
+        for (label, area) in [("Undo settle", undo), ("Undo send", recall), ("Simulation", provider)] {
+            #expect(image.textContrast(in: area) >= 4.5, "\(label) over \(backdrop), \(variant)")
+        }
+        _ = try #require(workspace.sendReply())
+        let menu = CGRect(x: recall.minX, y: recall.minY, width: recall.width, height: recall.height)
+        let several = try toasts.image()
+        #expect(toasts.drawnFrame(of: "Undo send") == nil)
+        #expect(several.textContrast(in: menu) >= 4.5, "Undo send menu over \(backdrop), \(variant)")
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func fadingActionsKeepTheirColor(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let act = Workspace().clearNotice
+        let content = NoticeContent(notice: MailNotice("Settled"), dismiss: act) {
+            ToastAction(title: "Undo settle", action: act)
+        }
+        func image(_ toast: some View) throws -> SurfaceImage {
+            let surface = OffscreenSurface(
+                toast.toastSurface(arrives: false).over(backdrop, variant), size: CGSize(width: 300, height: 80),
+                dark: variant.scheme == .dark)
+            defer { surface.close() }
+            return try surface.compositedImage()
+        }
+        let live = try image(content)
+        let fading = try image(content.buttonStyle(InertButtonStyle()))
+        let action = CGRect(x: 135, y: 26, width: 65, height: 28)
+        #expect(live.textContrast(in: action) >= 4.5)
+        #expect(fading.textContrast(in: action) == live.textContrast(in: action))
     }
 
     @Test func aNoticeDuringTheFadeOutlivesTheOldToast() async throws {
@@ -619,23 +659,49 @@ private struct ToastSurface {
     private let host: NSView
 
     init(_ workspace: Workspace, reduceMotion: Bool, above view: NSView = NSView()) {
+        self.init(workspace, reduceMotion: reduceMotion, dark: false) { toasts in
+            toasts.background { Underlay(view: view) }.background(Self.backdropWithoutGreen)
+        }
+    }
+
+    init(_ workspace: Workspace, reduceMotion: Bool, over backdrop: MailBackdrop, variant: PaletteVariant) {
+        self.init(workspace, reduceMotion: reduceMotion, dark: variant.scheme == .dark) { $0.over(backdrop, variant) }
+    }
+
+    private init(
+        _ workspace: Workspace, reduceMotion: Bool, dark: Bool, @ViewBuilder on mail: (AnyView) -> some View
+    ) {
         _ = NSApplication.shared
         motion = MotionSetting(reduced: reduceMotion)
         host = NSHostingView(
-            rootView: MailToasts(workspace: workspace)
-                .modifier(MotionChoice(setting: motion))
-                .environment(\.accessibilityEnabled, true)
-                .frame(width: 600, height: 300)
-                .background { Underlay(view: view) }
-                .background(Self.backdropWithoutGreen))
+            rootView: mail(
+                AnyView(
+                    MailToasts(workspace: workspace)
+                        .modifier(MotionChoice(setting: motion))
+                        .environment(\.accessibilityEnabled, true)
+                        .frame(width: 600, height: 300))))
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: .borderless, backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
+        window.scale = 2
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.colorSpace = .sRGB
         window.contentView = host
         layout()
+    }
+
+    func image() throws -> SurfaceImage {
+        layout()
+        return try SurfaceImage(compositing: host)
+    }
+
+    func drawnFrame(of title: String) -> CGRect? {
+        frame(of: title).map { frame in
+            let inWindow = window.convertFromScreen(frame)
+            return CGRect(
+                x: inWindow.minX, y: host.bounds.height - inWindow.maxY, width: inWindow.width, height: inWindow.height)
+        }
     }
 
     var controls: [String] { buttons.map(\.title) }

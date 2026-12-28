@@ -3,7 +3,7 @@ import SwiftUI
 package nonisolated enum PaletteToken: Hashable, Sendable {
     case list, window, material
     case text, secondaryText, detail
-    case action, link, cue, selectionFill
+    case action, link, toastAction, cue, selectionFill
     case selectedRow, selectedRowText, selectedRowDetail
     case inactiveFill, inactiveOutline
     case navigationFill, navigationOutline
@@ -12,9 +12,9 @@ package nonisolated enum PaletteToken: Hashable, Sendable {
 
     static let all: [Self] =
         [
-            .list, .window, .material, .text, .secondaryText, .detail, .action, .link, .cue, .selectionFill,
-            .selectedRow, .selectedRowText, .selectedRowDetail, .inactiveFill, .inactiveOutline, .navigationFill,
-            .navigationOutline, .separator, .problem,
+            .list, .window, .material, .text, .secondaryText, .detail, .action, .link, .toastAction, .cue,
+            .selectionFill, .selectedRow, .selectedRowText, .selectedRowDetail, .inactiveFill, .inactiveOutline,
+            .navigationFill, .navigationOutline, .separator, .problem,
         ] + CategoryColor.allCases.map(Self.category)
 }
 
@@ -106,7 +106,7 @@ private enum SystemColors {
             .window: style(Color(nsColor: .windowBackgroundColor)),
             .text: style(.primary), .secondaryText: style(.secondary), .detail: command.detail,
             .action: style(colors.accent), .link: style(Color(nsColor: .linkColor)),
-            .cue: command.outline, .selectionFill: command.fill,
+            .toastAction: colors.floating.action, .cue: command.outline, .selectionFill: command.fill,
             .selectedRow: selected.fill, .selectedRowText: selected.unread, .selectedRowDetail: selected.detail,
             .inactiveFill: inactive.fill, .inactiveOutline: inactive.outline,
             .navigationFill: style(Color(nsColor: .quaternaryLabelColor)),

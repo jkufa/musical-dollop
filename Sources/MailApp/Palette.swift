@@ -54,7 +54,7 @@ struct Palette: View {
                                 askingRow
                             } else if options.isEmpty {
                                 Text(emptyMessage)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(theme.colors.floating.detail)
                                     .padding(18)
                             }
                         }
@@ -78,8 +78,7 @@ struct Palette: View {
                 }
             }
             .frame(width: 470)
-            .background(.regularMaterial, in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.separator))
+            .background { FloatingSurface(shape: .rect(cornerRadius: 14)) }
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
             .modifier(FloatingArrival(surface: .palette))
             .padding(.top, 100)
@@ -176,7 +175,7 @@ struct Palette: View {
             Text("Esc closes this menu. The request continues.").font(.callout)
         }
         .lineLimit(1)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(theme.colors.floating.detail)
         .padding(.horizontal, 12)
         .frame(height: 36)
         .accessibilityElement(children: .combine)
@@ -190,19 +189,20 @@ struct Palette: View {
     }
 
     private func suggestionHeader(_ preview: SuggestionPreview) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let detail = theme.colors.floating.detail
+        return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(verbatim: preview.sender).fontWeight(.medium)
-                Text(verbatim: preview.subject).foregroundStyle(.secondary).layoutPriority(-1)
+                Text(verbatim: preview.subject).foregroundStyle(detail).layoutPriority(-1)
                 Spacer(minLength: 0)
-                Text(verbatim: preview.timestamp).foregroundStyle(.secondary).fixedSize()
+                Text(verbatim: preview.timestamp).foregroundStyle(detail).fixedSize()
             }
             .lineLimit(1)
             if let notice = preview.notice {
-                Text(verbatim: notice).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: notice).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
             if preview.requiresSelection {
-                Text("Select an action with ↑ or ↓, then press Return.").foregroundStyle(.secondary)
+                Text("Select an action with ↑ or ↓, then press Return.").foregroundStyle(detail)
             }
         }
         .font(.callout)
@@ -328,9 +328,7 @@ struct CommandRow: View {
                 Spacer(minLength: 0)
                 Text(showsReturn ? "↩" : command.paletteHint)
                     .foregroundStyle(
-                        selected
-                            ? AnyShapeStyle(theme.colors.commandSelection.detail)
-                            : AnyShapeStyle(theme.colors.secondaryText))
+                        selected ? theme.colors.commandSelection.detail : theme.colors.floating.detail)
                 if current {
                     Image(systemName: "checkmark")
                         .fontWeight(.semibold)
@@ -379,16 +377,23 @@ private struct CommandRowStyle: ButtonStyle {
     }
 }
 
-private struct CommandRowSurface<Content: View>: View {
+struct CommandRowSurface<Content: View>: View {
     let label: Content
     let selected: Bool
     let pressed: Bool
-    @State private var hovering = false
+    @State private var hovering: Bool
     @Environment(\.mailTheme) private var theme
 
-    private var feedback: AnyShapeStyle {
-        if pressed { return AnyShapeStyle(.quaternary) }
-        return hovering && !selected ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)
+    init(label: Content, selected: Bool, pressed: Bool, hovering: Bool = false) {
+        self.label = label
+        self.selected = selected
+        self.pressed = pressed
+        _hovering = State(initialValue: hovering)
+    }
+
+    private var feedback: ContrastStyle {
+        if pressed { return theme.colors.floating.pressed }
+        return hovering && !selected ? theme.colors.floating.hover : .clear
     }
 
     var body: some View {

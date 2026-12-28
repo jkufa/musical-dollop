@@ -155,7 +155,7 @@ struct MailToasts: View {
         let dismiss = { workspace.act(on: notice, workspace.clearNotice) }
         return NoticeContent(notice: notice, dismiss: dismiss) {
             if let item = workspace.session.recallableDelivery(for: notice) {
-                ToastAction(title: "Undo Send") { workspace.act(on: notice) { workspace.recall(item) } }
+                ToastAction(title: MailCommand.undoSend.label) { workspace.act(on: notice) { workspace.recall(item) } }
             }
             if notice.undoFiling {
                 ToastAction(title: workspace.title(for: .undo)) { workspace.act(on: notice) { workspace.run(.undo) } }

@@ -54,6 +54,14 @@ struct CommandColors {
     let detail: ContrastStyle
 }
 
+struct FloatingColors {
+    let backing: ContrastStyle
+    let detail: ContrastStyle
+    let action: ContrastStyle
+    let hover: ContrastStyle
+    let pressed: ContrastStyle
+}
+
 struct NavigationColors {
     let fill: SystemStyle<HierarchicalShapeStyle>
     let outline: ContrastStyle
@@ -88,6 +96,17 @@ struct MailColors {
 
     var commandSelection: CommandColors {
         CommandColors(fill: accentFill, outline: accentCue, detail: detail)
+    }
+
+    var floating: FloatingColors {
+        FloatingColors(
+            backing: listBackground.opacity(standard: 0.7, increased: 0.85),
+            detail: detail,
+            action: replacement(.toastAction)
+                ?? ContrastStyle(
+                    standard: accent.mix(with: .primary, by: 0.55), increased: accent.mix(with: .primary, by: 0.75)),
+            hover: ContrastStyle(.primary).opacity(standard: 0.05, increased: 0.08),
+            pressed: ContrastStyle(.primary).opacity(standard: 0.12, increased: 0.2))
     }
 
     var navigationSelection: NavigationColors {
@@ -203,6 +222,10 @@ extension ContrastStyle {
     init(_ color: Color) {
         self.init(standard: color, increased: color)
     }
+
+    fileprivate func opacity(standard: Double, increased: Double) -> Self {
+        Self(standard: self.standard.opacity(standard), increased: self.increased.opacity(increased))
+    }
 }
 
 struct MailTheme: Equatable {
@@ -268,6 +291,17 @@ extension View {
 
     package func separatorOutline(in shape: some InsettableShape) -> some View {
         overlay(SeparatorOutline(shape: shape))
+    }
+}
+
+struct FloatingSurface<Outline: InsettableShape>: View {
+    let shape: Outline
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        shape.fill(.regularMaterial)
+            .overlay { shape.fill(theme.colors.floating.backing) }
+            .separatorOutline(in: shape)
     }
 }
 

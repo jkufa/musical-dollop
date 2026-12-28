@@ -25,6 +25,10 @@ Circle().fill(colors.unread)
 | `inboxRow(_:).text` | `.primary` for the sender and subject. White or black on the solid fill. | The same |
 | `inboxRow(_:).detail` | `.primary` at 78% for the preview, timestamp and counts. The text color at 90% on the solid fill. | Full strength |
 | `commandSelection` | Accent at 14% for the fill, and mixed 40% toward `.primary` for the outline. Detail is `.primary` at 78%. | Fill at 20%. Outline is mixed 60%. Detail is `.primary`. |
+| `floating.backing` | `listBackground` at 70%, between the material and its text. | 85% |
+| `floating.detail` | `.primary` at 78% for command hints and quiet text in the palette and toasts. | Full strength |
+| `floating.action` | Accent mixed 55% toward `.primary` for actions in a toast. | Mixed 75% |
+| `floating.hover` and `floating.pressed` | `.primary` at 5% and 12%. | 8% and 20% |
 | `navigationSelection` | `.quaternary` fill with no outline. | Adds a `.primary` outline. |
 | `problemSymbol` | System red mixed 5% toward `.primary` | The same mix. macOS adjusts its system red. |
 | `listBackground` | System control background | The same |
@@ -54,7 +58,14 @@ On other rows, sender and subject keep the default foreground.
 handles the same distinction.
 
 **Command palette.** The pending command uses `commandSelection` over the palette material.
-Its title and any category name use the row foreground.
+Its title and any category name use the row foreground. Hover is a faint gray with no outline, so the pending
+command and a press both stand out from it.
+
+**Floating surfaces.** The palette and toasts share `FloatingSurface`, which puts `floating.backing` over
+`.regularMaterial`. The blur still picks up the mail behind it, and the backing limits how light or dark it gets.
+Drawing the material as a shape also turns off vibrancy for the text and fills above it. With vibrancy, a
+`.quinary` hover became a bright slab in light mode and a black one in dark mode. Use `floating.detail` for quiet
+text here. `.secondary` can fall below 4.5:1 over HTML mail.
 
 **Sidebar.** Mailboxes and categories share one `navigationSelection` background.
 
@@ -175,9 +186,16 @@ eight system accents, including graphite.
 | Command: outline against the window background | 3.65 | 7.43 |
 | Command: outline against the fill | 3.51 | 6.10 |
 | Command: detail on the fill | 5.01 | 7.79 |
+| Toast action over mail | 5.19 | 12 or higher |
+| Command hint over mail, selected or not | 5.83 | 12 or higher |
+| “Simulation” in a toast over mail | 6.08 | 12 or higher |
 | Problem symbol on the window background | 3.31 | 4.80 |
 | Problem symbol on the list | 3.91 | 6.01 |
 | Problem symbol in a group box | 3.11 | 4.39 |
+
+The three “over mail” rows come from `SurfaceColorTests` and `ToastTests`. They draw the real blur over white, gray,
+black, blue, yellow and split backgrounds. The hint and “Simulation” rows measure the text as drawn. The toast action
+row covers nine accents.
 
 The emphasized rows were computed for the system accents, including graphite, over `#FFFFFF` and `#1E1E1E`.
 The dot uses the same color as the sender.
@@ -238,7 +256,10 @@ for nine SwiftUI accents.
 
 [SurfaceColorTests](../Tests/MailAppTests/SurfaceColorTests.swift) renders the real palette, sidebar and
 setup error offscreen. It checks the highlighted command, the shared sidebar selection, category labels, and
-the red symbol beside primary text.
+the red symbol beside primary text. It also draws the palette, its row states and toast action colors over seven
+backgrounds. [ToastTests](../Tests/MailAppTests/ToastTests.swift) does the same for both undo actions, the menu for several
+sends, “Simulation” and a fading toast. These tests use `CARenderer`, because `cacheDisplay` leaves out the mail
+behind a material that has a shadow. They need a Metal device and don’t open a visible window.
 
 The `SeedPalette` tests check conversion, hex input and every generated pair across a grid of seeds, including black,
 white, gray and neon, with Reduce Transparency off and on. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
@@ -249,7 +270,7 @@ It requires 3:1 from the focused row’s edge and from every outline.
 [InboxListTests](../Tests/MailAppTests/InboxListTests.swift) switches palettes and checks that rows, selection and scroll position stay put.
 
 The increased colors come from `color(for:)`, so these tests need no system setting. They don’t check
-that the real setting reaches the app or how colors look over real materials.
+that the real setting reaches the app, or how the window server draws a material on screen.
 
 ## Check by hand
 

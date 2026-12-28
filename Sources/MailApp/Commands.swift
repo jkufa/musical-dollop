@@ -64,7 +64,7 @@ enum MailCommand: Identifiable, Hashable {
         case .replyAll: "Reply all"
         case .settle: "Settle"
         case .undo: "Undo filing"
-        case .undoSend: "Undo Send"
+        case .undoSend: "Undo send"
         case .move: "Change category…"
         case .toggleFocus: "Toggle Focus"
         case .suggestions: "Delight suggestions…"

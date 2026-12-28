@@ -283,7 +283,7 @@ struct CollectionReader: View {
                 switch item.state {
                 case .queued:
                     if item.immediate != true || workspace.connection != nil {
-                        Button("Undo Send") { workspace.recall(item) }
+                        Button(MailCommand.undoSend.label) { workspace.recall(item) }
                     }
                     Menu("Reschedule") {
                         Button("In one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }

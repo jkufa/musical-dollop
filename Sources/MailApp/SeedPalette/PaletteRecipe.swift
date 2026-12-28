@@ -33,6 +33,7 @@ nonisolated struct PaletteRecipe: Sendable {
             colors[step.token] = Self.fit(value, step, among: colors, contrast: variant.contrast)
         }
         fitted[.link] = fitted[.action]
+        fitted[.toastAction] = fitted[.action]
         return fitted
     }
 

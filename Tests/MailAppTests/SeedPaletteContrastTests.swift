@@ -54,7 +54,7 @@ struct SeedPaletteContrastTests {
     }
 
     @Test func registryCoversEveryToken() {
-        let covered = Set(ContrastPair.all.flatMap(\.tokens))
+        let covered = Set(ContrastPair.all.flatMap { $0.tokens + $0.sharingActionTint.tokens })
         #expect(covered == Set(PaletteToken.all))
         #expect(covered.isSuperset(of: NeutralStyle.tinted.generatedTokens))
         #expect(NeutralStyle.tinted.generatedTokens.isSuperset(of: NeutralStyle.native.generatedTokens))
