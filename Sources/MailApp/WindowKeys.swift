@@ -47,6 +47,9 @@ struct WindowKeys: NSViewRepresentable {
             let text = responder as? NSTextView
             setEditingText(text?.isEditable == true)
             guard !workspace.zen, !workspace.palette else { return }
+            if workspace.searchOpen, let draft = workspace.editor, responder === draft.bodyView {
+                workspace.session.placeBeforeSearch = DraftPlace(draft: draft, view: draft.bodyView)
+            }
             focusOutsideZen = text?.isFieldEditor == true ? nil : responder as? NSView
         }
 

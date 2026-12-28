@@ -199,6 +199,31 @@ extension HotkeyTests {
         #expect(editor.draft.subject == edited + "e" && editor.draft.recipient.isEmpty)
     }
 
+    @Test func returningToSearchFromTheBodyForgetsAnOlderSubjectSelection() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let editor = try await app.write("See you soon", in: .subject, besideResultsFor: "a", zen: false)
+        try app.searchEditor().setSelectedRange(NSRange(location: 4, length: 3))
+        try await app.openSearch(by: .key)
+        try await app.pause()
+        let search = try #require((app.window.firstResponder as? NSTextView)?.delegate as? NSTextField)
+        try #require(app.window.makeFirstResponder(editor.bodyView))
+        try app.insert("The time is fin")
+        for _ in 0..<40 {
+            try app.type("\t", 48)
+            if search.currentEditor() != nil { break }
+        }
+        try #require(search.currentEditor() != nil)
+        try app.press("\u{1b}", 53)
+        try await app.pause()
+        try app.type("e", 14)
+        try await app.pause()
+        #expect(editor.draft.subject == "See you soon")
+        #expect(editor.draft.body == "The time is fine")
+        #expect(editor.draft.recipient.isEmpty)
+        #expect(app.workspace.session.mail.lastFiled == nil)
+    }
+
     @Test func clearingAnEmptyResultKeepsTheSelectionInANewMessage() async throws {
         let app = TestWindow()
         defer { app.close() }
