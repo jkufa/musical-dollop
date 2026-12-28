@@ -29,7 +29,7 @@ struct FieldFocus<Value: Hashable>: ViewModifier {
                 if case .search = trigger, workspace.editor != nil { cancel() }
             }
             .background {
-                if opens { FieldAnchor(request: trigger) { pending != nil } }
+                if opens { FieldAnchor(request: trigger) { pending != nil && !workspace.palette } }
             }
     }
 
@@ -96,7 +96,27 @@ struct FieldAnchor: NSViewRepresentable {
     }
 
     final class Mark: NSView {
-        fileprivate var request: OpeningField?
+        fileprivate var request: OpeningField? {
+            didSet { if request != oldValue { claimFocusOnceInstalled() } }
+        }
         fileprivate var waiting = { false }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            claimFocusOnceInstalled()
+        }
+
+        private func claimFocusOnceInstalled() {
+            guard window != nil else { return }
+            Task { [weak self] in self?.claimDroppedFocus() }
+        }
+
+        private func claimDroppedFocus() {
+            guard waiting(), let request, let window, let root = window.contentView,
+                let (field, stillWaiting) = FieldAnchor.field(for: request, in: root), stillWaiting,
+                !(window.firstResponder is NSTextView), !(window.firstResponder is ConversationTable)
+            else { return }
+            window.makeFirstResponder(field)
+        }
     }
 }
