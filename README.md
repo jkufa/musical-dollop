@@ -284,14 +284,15 @@ Opening a conversation clears its unread dot. A new unread reply from someone el
 The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
 listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
-The reader keeps your place when you open or fold a reply, switch Spaces, leave Zen Mode
-or undo a send. Earlier messages you expanded stay open when you come back.
+The reader keeps your place when you open or fold a reply, switch Spaces, enter or leave Zen Mode,
+or undo a send. Earlier messages stay expanded, even when Undo Send takes you from All Mail to Focus.
 In Zen Mode, scroll with the arrow keys, Space or Page Down. Home returns to the subject.
 You can press ⌘K and start typing immediately. Closing the palette returns focus to the previous
 view when it’s still available.
 
 With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
-list toolbar and the reader. Tab visits visible links in HTML mail and skips messages without links.
+list toolbar and the reader. Tab visits visible links in HTML mail, skips hidden preview text
+and follows changes to the layout as you resize the window.
 The sidebar scrolls a focused category into view. When changing a category’s
 appearance, the emoji picker starts at the current symbol.
 

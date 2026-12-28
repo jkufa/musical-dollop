@@ -367,13 +367,23 @@ struct ReadingPlaceTests {
 
     @Test(arguments: [1, 2, 8], [MailCommand.zen, .space(.work)])
     func aKeyOnArrivalScrollsAndStays(framesShown: Int, command: MailCommand) async throws {
-        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
+        try await checkScroll(.long(markedLine: 30, earlier: 12), command: command, framesShown: framesShown)
+    }
+
+    @Test(arguments: [1, 2, 8])
+    func aKeyInALongHistoryScrollsTheTextAsZenOpens(framesShown: Int) async throws {
+        let thread = MailThread.long(markedLine: 30, earlier: 40, marking: [21])
+        try await checkScroll(thread, command: .zen, framesShown: framesShown)
+    }
+
+    private func checkScroll(_ thread: MailThread, command: MailCommand, framesShown: Int) async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
         defer { app.close() }
         try app.expandAll()
         try await app.settle()
         if command != .zen { app.workspace.run(.zen) }
         try await app.settle()
-        _ = try app.bringMarkIntoView()
+        let original = try app.bringMarkIntoView()
         if command != .zen { app.workspace.run(.space(.personal)) }
         try await app.settle()
         app.workspace.run(command)
@@ -385,9 +395,10 @@ struct ReadingPlaceTests {
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                 characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
         #expect(try app.scroll.scrollsReader(with: down))
-        let after = app.offset
+        #expect(app.offset == before + 40)
         try await app.settle()
-        #expect(after == before + 40 && abs(app.offset - after) <= 1, "\(before) \(after) \(app.offset)")
+        let settled = try #require(try app.markTop())
+        #expect(abs(settled - (original - 40)) <= 1)
     }
 
     @Test func zenDuringTheEndOfAScrollKeepsThePlace() async throws {

@@ -2,6 +2,7 @@ import AppKit
 
 extension NSScrollView {
     static let willNavigateReader = Notification.Name("Delight.willNavigateReader")
+    static let didNavigateReader = Notification.Name("Delight.didNavigateReader")
 
     func beginReaderNavigation() {
         NotificationCenter.default.post(name: Self.willNavigateReader, object: self)
@@ -26,6 +27,7 @@ extension NSScrollView {
         beginReaderNavigation()
         clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: distance)).origin)
         reflectScrolledClipView(clip)
+        NotificationCenter.default.post(name: Self.didNavigateReader, object: self)
         return true
     }
 }

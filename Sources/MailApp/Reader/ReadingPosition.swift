@@ -75,6 +75,12 @@ final class ReadingPosition: NSObject {
         }
     }
 
+    func measureForZenTransition() {
+        guard let place, place.edge != .top else { return }
+        holding = true
+        measureRows?(place.message)
+    }
+
     func hold(_ place: ReadingPlace) {
         self.place = place
         holding = true
@@ -115,11 +121,16 @@ final class ReadingPosition: NSObject {
         }
         for (name, action) in [
             (NSScrollView.willNavigateReader, #selector(stopHolding)),
+            (NSScrollView.didNavigateReader, #selector(holdAfterKeyScroll)),
             (NSScrollView.willStartLiveScrollNotification, #selector(scrollingBegan)),
             (NSScrollView.didEndLiveScrollNotification, #selector(scrollingEnded)),
         ] {
             center.addObserver(self, selector: action, name: name, object: scroll)
         }
+    }
+
+    @objc private func holdAfterKeyScroll() {
+        holding = wantedOffset != nil
     }
 
     @objc private func scrollingBegan() {
