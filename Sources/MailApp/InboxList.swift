@@ -436,6 +436,11 @@ private final class ScrollerSkippedByTab: NSScroller {
 }
 
 private final class InboxScrollView: NSScrollView {
+    private var isOffered: Bool { (documentView as? NSTableView)?.isEnabled == true }
+
+    override func isAccessibilityElement() -> Bool { isOffered && super.isAccessibilityElement() }
+    override func accessibilityChildren() -> [Any]? { isOffered ? super.accessibilityChildren() : [] }
+
     override func tile() {
         super.tile()
         guard let table = documentView as? NSTableView,

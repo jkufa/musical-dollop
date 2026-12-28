@@ -230,6 +230,7 @@ struct CollectionList: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(theme.colors.listBackground)
+            .background { ListName(name: workspace.mailbox.rawValue).frame(width: 0, height: 0) }
             .onChange(of: selected, initial: true) { _, value in proxy.scrollTo(value) }
             .task(id: selected) { proxy.scrollTo(selected) }
         }
@@ -437,6 +438,36 @@ private struct DraftPreview: View {
             Text(label).foregroundStyle(.secondary)
             Text(verbatim: value.isEmpty ? "No recipient" : value)
                 .foregroundStyle(value.isEmpty ? .secondary : .primary)
+        }
+    }
+}
+
+private struct ListName: NSViewRepresentable {
+    let name: String
+
+    func makeNSView(context _: Context) -> Mark { Mark() }
+
+    func updateNSView(_ mark: Mark, context _: Context) { mark.name = name }
+
+    final class Mark: NSView {
+        var name = "" { didSet { if name != oldValue { nameListOnceInstalled() } } }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            nameListOnceInstalled()
+        }
+
+        private func nameListOnceInstalled() {
+            Task { [weak self] in
+                guard let self, window != nil else { return }
+                sequence(first: self as NSView, next: \.superview).lazy.compactMap(Self.list).first?
+                    .setAccessibilityLabel(name)
+            }
+        }
+
+        private static func list(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table is ConversationTable ? nil : table }
+            return view.subviews.lazy.compactMap(list).first
         }
     }
 }
