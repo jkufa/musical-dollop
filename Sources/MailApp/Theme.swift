@@ -78,10 +78,10 @@ struct MailColors {
         case .emphasized:
             InboxRowColors(
                 text: SystemStyle(native: .primary, replacement: selectedText),
-                fill: replacement(.selectedRow) ?? solid { selection, _ in PaletteColor(selection.fill) },
+                fill: replacement(.selectedRow) ?? solid { PaletteColor($0.fill) },
                 outline: replacement(.text) ?? ContrastStyle(.primary),
                 detail: replacement(.selectedRowDetail)
-                    ?? solid { PaletteColor($0.ink, opacity: SolidSelection.detailOpacity(increased: $1)) },
+                    ?? solid { PaletteColor($0.ink, opacity: $0.detailOpacity) },
                 unread: selectedText)
         case .unemphasized:
             InboxRowColors(
@@ -144,7 +144,7 @@ struct MailColors {
     }
 
     private var selectedText: ContrastStyle {
-        replacement(.selectedRowText) ?? solid { selection, _ in PaletteColor(selection.ink) }
+        replacement(.selectedRowText) ?? solid { PaletteColor($0.ink) }
     }
 
     private var accentFill: ContrastStyle {
@@ -158,16 +158,14 @@ struct MailColors {
                 standard: accent.mix(with: .primary, by: 0.4), increased: accent.mix(with: .primary, by: 0.6))
     }
 
-    private func solid(
-        _ color: @escaping @Sendable (_ selection: SolidSelection, _ increased: Bool) -> PaletteColor
-    ) -> ContrastStyle {
+    private func solid(_ color: @escaping @Sendable (SolidSelection) -> PaletteColor) -> ContrastStyle {
         let accent = accent == .accentColor ? NSColor.controlAccentColor : NSColor(accent)
         func style(increased: Bool) -> Color {
             Color(
                 nsColor: NSColor(name: nil) { appearance in
                     let dark = appearance.isDark
                     let selection = SolidSelection(accent: SRGB(accent, dark: dark), dark: dark, increased: increased)
-                    return NSColor(color(selection, increased))
+                    return NSColor(color(selection))
                 })
         }
         return ContrastStyle(standard: style(increased: false), increased: style(increased: true))

@@ -293,6 +293,74 @@ struct InboxListTests {
         #expect(colors.dropFirst().allSatisfy { ($0.fill != $0.edge) == outlined })
     }
 
+    @Test(arguments: [ColorScheme.light, .dark], AccessibilityCue.allCases)
+    fileprivate func theTableOutlinesItsSelectionOnlyWhileAskedTo(scheme: ColorScheme, cue: AccessibilityCue) throws {
+        let app = try ListWindow(rows: 40, selected: 1, scheme: scheme)
+        defer { app.close() }
+        let cell = try app.row(1)
+        app.window.activate()
+        for (responder, selection) in [(app.table as NSView, RowSelection.emphasized), (app.field, .unemphasized)] {
+            app.window.makeFirstResponder(responder)
+            app.show(selected: 1)
+            let plain = try app.picture(of: 1)
+            #expect(plain.edge == plain.fill)
+            for _ in 0..<2 {
+                app.show(selected: 1, cues: [cue])
+                let outlined = try app.picture(of: 1)
+                #expect(outlined.edge.contrast(with: outlined.list) >= 3)
+                #expect(outlined.edge != outlined.fill)
+                #expect(outlined.list == plain.list)
+                #expect((outlined.fill != plain.fill) == (cue == .contrast && selection == .emphasized))
+                app.show(selected: 1)
+                #expect(try app.picture(of: 1) == plain)
+            }
+            #expect(cell.rootView.selection == selection)
+        }
+        #expect(try app.row(1) === cell)
+        #expect(app.selectedRows == [1])
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark], AccessibilityCue.allCases)
+    fileprivate func reusedRowsFollowTheCurrentOutlineSetting(scheme: ColorScheme, cue: AccessibilityCue) throws {
+        let app = try ListWindow(rows: 500, selected: 0, scheme: scheme)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        app.show(selected: 0)
+        let plain = try app.picture(of: 0)
+        let original = app.rowViews
+        for cues in [[cue], []] as [Set<AccessibilityCue>] {
+            app.scroll(to: 20_000)
+            try #require(app.table.rowView(atRow: 0, makeIfNecessary: false) == nil)
+            #expect(!app.rowViews.isDisjoint(with: original))
+            app.show(selected: 0, cues: cues)
+            app.scroll(to: 0)
+            let returned = try app.picture(of: 0)
+            #expect((returned.edge != returned.fill) == !cues.isEmpty)
+            #expect((returned == plain) == cues.isEmpty)
+        }
+    }
+
+    @Test(arguments: PaletteVariant.all)
+    func theSelectionStandsOutFromTheListInTheTable(variant: PaletteVariant) throws {
+        let app = try ListWindow(rows: 8, selected: 1, scheme: variant.scheme)
+        defer { app.close() }
+        app.window.activate()
+        app.window.makeFirstResponder(app.table)
+        let increased = variant.contrast == .increased
+        app.show(selected: 1, cues: increased ? [.contrast] : [])
+        let row = try app.picture(of: 1)
+        #expect(row.list == (variant.scheme == .dark ? SampledColor(gray: 30) : SampledColor(gray: 255)))
+        for list in variant.scheme == .dark ? row.list.withAndWithoutWallpaperTint : [row.list] {
+            #expect(row.edge.contrast(with: list) >= 3, "\(row.edge) on \(list)")
+        }
+        #expect(row.sender.contrast(with: row.fill) >= (increased ? 7 : 4.5))
+        #expect(row.preview.contrast(with: row.fill) >= (increased ? 7 : 4.5))
+        app.window.makeFirstResponder(app.field)
+        app.show(selected: 1, cues: increased ? [.contrast] : [])
+        #expect(try app.picture(of: 1).fill.colorfulness <= 2)
+    }
+
     @Test(arguments: Density.allCases)
     func rowHeightIgnoresSelection(density: Density) throws {
         let app = try ListWindow(rows: 500, selected: 100)
@@ -458,15 +526,50 @@ struct InboxListTests {
     }
 }
 
+private enum AccessibilityCue: CaseIterable {
+    case contrast, differentiateWithoutColor
+}
+
+private struct RowSample: Equatable {
+    let list: SampledColor
+    let edge: SampledColor
+    let fill: SampledColor
+    let sender: SampledColor
+    let preview: SampledColor
+}
+
+extension SampledColor {
+    fileprivate init(gray: Int) { self.init(red: gray, green: gray, blue: gray) }
+
+    private func tinted(by wallpaper: Self) -> Self {
+        func blend(_ list: Int, _ tint: Int) -> Int { Int((Double(list) * 0.9 + Double(tint) * 0.1).rounded()) }
+        return Self(
+            red: blend(red, wallpaper.red), green: blend(green, wallpaper.green), blue: blend(blue, wallpaper.blue))
+    }
+
+    fileprivate var withAndWithoutWallpaperTint: [Self] {
+        let captured = [
+            Self(red: 60, green: 90, blue: 120), Self(red: 50, green: 100, blue: 120),
+            Self(red: 50, green: 100, blue: 140), Self(red: 80, green: 110, blue: 150),
+        ]
+        let lightestSupported = Self(gray: 130)
+        return [self] + (captured + [lightestSupported]).map(tinted(by:))
+    }
+}
+
 @MainActor
 private final class ListWindow {
     private struct Root: View {
         let list: InboxList
         let density: Density
         let palette: SeedPalette?
+        let cues: Set<AccessibilityCue>
 
         var body: some View {
             list.environment(\.mailTheme, MailTheme(density: density, palette: palette))
+                .environment(\._colorSchemeContrast, cues.contains(.contrast) ? .increased : .standard)
+                .environment(
+                    \._accessibilityDifferentiateWithoutColor, cues.contains(.differentiateWithoutColor))
         }
     }
 
@@ -477,13 +580,15 @@ private final class ListWindow {
     private let host: NSHostingView<Root>
     let workspace: Workspace
 
-    init(rows: Int, selected: Int) throws {
+    init(rows: Int, selected: Int, scheme: ColorScheme? = nil) throws {
         _ = NSApplication.shared
         workspace = Workspace(threads: SampleMail.inbox(count: rows))
         host = NSHostingView(rootView: Self.root(workspace, selected: selected))
         host.frame = NSRect(x: 0, y: 0, width: 360, height: 620)
         window.isReleasedWhenClosed = false
         window.colorSpace = .sRGB
+        window.scale = 2
+        window.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         window.contentView?.addSubview(host)
         window.contentView?.addSubview(field)
         host.layoutSubtreeIfNeeded()
@@ -511,11 +616,26 @@ private final class ListWindow {
     }
 
     func show(
-        selected: Int, space: MailSpace = .work, density: Density = .comfortable, palette: SeedPalette? = nil
+        selected: Int, space: MailSpace = .work, density: Density = .comfortable, palette: SeedPalette? = nil,
+        cues: Set<AccessibilityCue> = []
     ) {
         host.rootView = Self.root(
-            workspace, selected: selected, space: space, density: density, palette: palette)
+            workspace, selected: selected, space: space, density: density, palette: palette, cues: cues)
         layout()
+    }
+
+    func picture(of row: Int) throws -> RowSample {
+        let image = try SurfaceImage(host)
+        let frame = host.convert(table.rect(ofRow: row), from: table)
+        let top = host.isFlipped ? frame.minY : host.bounds.height - frame.maxY
+        let middle = top + frame.height / 2
+        let fill = image.color(at: CGPoint(x: 10, y: middle))
+        func text(from start: CGFloat, height: CGFloat) -> SampledColor {
+            image.strongestColor(in: CGRect(x: 28, y: top + start, width: 120, height: height), on: fill)
+        }
+        return RowSample(
+            list: image.color(at: CGPoint(x: 2, y: middle)), edge: image.color(at: CGPoint(x: 6.5, y: middle)),
+            fill: fill, sender: text(from: 10, height: 18), preview: text(from: 50, height: 30))
     }
 
     func scroll(to offset: CGFloat) {
@@ -543,11 +663,11 @@ private final class ListWindow {
 
     private static func root(
         _ workspace: Workspace, selected: Int, space: MailSpace = .work, density: Density = .comfortable,
-        palette: SeedPalette? = nil
+        palette: SeedPalette? = nil, cues: Set<AccessibilityCue> = []
     ) -> Root {
         Root(
             list: InboxList(
                 threads: workspace.inbox.threads, selectedIndex: selected, onSelect: workspace.select, space: space),
-            density: density, palette: palette)
+            density: density, palette: palette, cues: cues)
     }
 }

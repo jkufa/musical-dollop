@@ -44,7 +44,7 @@ nonisolated struct PaletteStart {
         let selection = SolidSelection(accent: seed.srgb, dark: dark, increased: increased)
         return Value(
             OKLCH(token == .selectedRow ? selection.fill : selection.ink),
-            opacity: token == .selectedRowDetail ? SolidSelection.detailOpacity(increased: increased) : 1)
+            opacity: token == .selectedRowDetail ? selection.detailOpacity : 1)
     }
 
     private func wash(lightest: Double, darkest: Double, chromaScale: Double) -> OKLCH {

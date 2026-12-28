@@ -14,6 +14,7 @@ struct InboxList: NSViewRepresentable {
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var section: Section {
         Section(space: space, mailbox: mail?.mailbox, category: mail?.selectedCategory, search: mail?.search)
@@ -64,7 +65,8 @@ struct InboxList: NSViewRepresentable {
             thread: thread, theme: theme, selection: view?.selection ?? .ordinary,
             aboveSelection: view?.isNextRowSelected ?? false,
             viewed: mail.map { !$0.isUnread(thread) } ?? false,
-            focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace)
+            focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace,
+            listContrast: contrast)
     }
 
     private struct Section: Equatable {
@@ -100,7 +102,7 @@ struct InboxList: NSViewRepresentable {
                 positions[previousSpace] = viewportAnchor()
             }
             let changedInbox = switched || list?.threads != next.threads
-            let changedStyle = self.theme != theme
+            let changedStyle = self.theme != theme || list?.contrast != next.contrast
             let changedDensity = self.theme?.density != theme.density
             let oldCount = list?.threads.count ?? 0
             let reveals = list?.selectedThread != next.selectedThread || list?.section != next.section
@@ -451,6 +453,7 @@ struct InboxRow: View, Equatable {
     var focus: FocusRow?
     var showsCategory = false
     var workspace: Workspace?
+    var listContrast: ColorSchemeContrast?
 
     var selected: Bool { selection != .ordinary }
     var unread: Bool { thread.unread && !viewed }
@@ -459,6 +462,7 @@ struct InboxRow: View, Equatable {
         lhs.thread == rhs.thread && lhs.theme == rhs.theme && lhs.selection == rhs.selection
             && lhs.aboveSelection == rhs.aboveSelection && lhs.viewed == rhs.viewed
             && lhs.focus == rhs.focus && lhs.showsCategory == rhs.showsCategory && lhs.workspace === rhs.workspace
+            && lhs.listContrast == rhs.listContrast
     }
 
     var body: some View {
@@ -530,6 +534,7 @@ struct InboxRow: View, Equatable {
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "Unread" : "Read")
+        .transformEnvironment(\._colorSchemeContrast) { $0 = listContrast ?? $0 }
     }
 
     private func note(_ colors: InboxRowColors, @ViewBuilder label: () -> some View) -> some View {
