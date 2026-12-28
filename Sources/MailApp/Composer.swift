@@ -53,11 +53,7 @@ struct Composer: View {
                         Button(choice) { editor.draft.from = choice }
                     }
                 } label: {
-                    if workspace.senderChoices.contains(sender) {
-                        Text(verbatim: sender)
-                    } else {
-                        Text("Choose a sender")
-                    }
+                    workspace.senderLabel(sender)
                 }.menuStyle(.borderlessButton).fixedSize().font(theme.senderFont)
             } else {
                 Text(verbatim: sender).font(theme.senderFont)
@@ -116,6 +112,12 @@ struct Composer: View {
     }
 }
 
+extension Workspace {
+    fileprivate func senderLabel(_ address: String) -> Text {
+        senderChoices.contains(address) ? Text(verbatim: address) : Text("Choose a sender")
+    }
+}
+
 struct WrittenReply: View {
     let workspace: Workspace
     let editor: DraftEditor
@@ -124,8 +126,11 @@ struct WrittenReply: View {
     var body: some View {
         let draft = editor.draft
         VStack(alignment: .leading, spacing: 10) {
-            field("From", draft.from ?? workspace.defaultSender).font(theme.senderFont)
-                .frame(minHeight: 24)
+            HStack {
+                Text("From").foregroundStyle(.secondary)
+                workspace.senderLabel(draft.from ?? workspace.defaultSender).font(theme.senderFont).lineLimit(1)
+            }
+            .frame(minHeight: 24)
             Divider()
             field("To", draft.recipient)
             if editor.extraFields {
