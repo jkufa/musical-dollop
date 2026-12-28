@@ -281,6 +281,41 @@ struct PaletteFeedbackTests {
         #expect(announcements.messages == ["Error: Couldn’t send a message."])
     }
 
+    @Test func aPersistentDeliveryCheckFailureIsNotRepeatedOnReturn() {
+        let workspace = Workspace(
+            PreparedWorkspace(
+                work: AccountMail(space: .work, threads: SampleMail.work()),
+                personal: AccountMail(space: .personal, threads: SampleMail.inbox(count: 1)), file: nil, database: nil))
+        let announcements = Announcements()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        let error = "Error: Can’t check delivery. Check the Outbox."
+        func spoken() -> Int { announcements.messages.filter { $0 == error }.count }
+        func check() {
+            workspace.process(now: .now)
+            toasts.layout()
+        }
+        for _ in 0..<3 { check() }
+        #expect(spoken() == 1)
+        for _ in 0..<3 {
+            for space in [MailSpace.personal, .work] {
+                workspace.run(.space(space))
+                toasts.layout()
+                for _ in 0..<2 { check() }
+            }
+        }
+        #expect(spoken() == 2)
+        toasts.close()
+        workspace.process(now: .now)
+        let reopened = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { reopened.close() }
+        #expect(spoken() == 2)
+        workspace.clearNotice()
+        reopened.layout()
+        workspace.process(now: .now)
+        reopened.layout()
+        #expect(spoken() == 3)
+    }
+
     @Test(arguments: [false, true])
     func everyDeliveryAttemptAnnouncesItsFailure(showsSending: Bool) async throws {
         try await FeedbackAccount.run { workspace in

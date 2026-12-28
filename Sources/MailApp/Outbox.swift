@@ -77,7 +77,8 @@ extension Workspace {
                     account.notice = .sent(simulated: true, undoFiling: notice.undoFiling, now: now)
                 }
             } catch {
-                account.notice = MailNotice("Can’t check delivery. Check the Outbox.", isError: true)
+                let failure = "Can’t check delivery. Check the Outbox."
+                if account.notice?.text != failure { account.notice = MailNotice(failure, isError: true) }
             }
         }
     }
