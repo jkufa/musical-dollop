@@ -150,7 +150,8 @@ struct WindowControlTests {
     @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
     func hoverAndPressAreDistinctAndDisabledToolsIgnoreBoth(_ appearance: NSAppearance.Name) throws {
         func image(pressed: Bool = false, hovering: Bool = false, disabled: Bool = false) throws -> Data {
-            let icon = ToolbarIcon(label: Label("Tag", systemImage: "tag"), pressed: pressed, hovering: hovering)
+            let feedback = ToolFeedback(pressed: pressed, hovering: hovering)
+            let icon = ToolbarIcon(label: Label("Tag", systemImage: "tag"), feedback: feedback)
             let host = NSHostingView(rootView: icon.disabled(disabled))
             #expect(host.fittingSize == CGSize(width: 28, height: 28))
             host.appearance = NSAppearance(named: appearance)

@@ -3,41 +3,49 @@ import SwiftUI
 
 struct ToolbarIconStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HoverIcon(label: configuration.label, pressed: configuration.isPressed)
+        ToolbarIcon(label: configuration.label, feedback: ToolFeedback(pressed: configuration.isPressed))
     }
 }
 
-private struct HoverIcon<Content: View>: View {
-    let label: Content
+struct ToolFeedback: ViewModifier {
     let pressed: Bool
-    @State private var hovering = false
-
-    var body: some View {
-        ToolbarIcon(label: label, pressed: pressed, hovering: hovering).onHover { hovering = $0 }
-    }
-}
-
-struct ToolbarIcon<Content: View>: View {
-    let label: Content
-    let pressed: Bool
-    let hovering: Bool
+    let outset: CGFloat
+    @State private var hovering: Bool
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.mailTheme) private var theme
+
+    init(pressed: Bool, outset: CGFloat = 0, hovering: Bool = false) {
+        self.pressed = pressed
+        self.outset = outset
+        _hovering = State(initialValue: hovering)
+    }
 
     private var fill: AnyShapeStyle {
         guard enabled, pressed || hovering else { return AnyShapeStyle(.clear) }
         return pressed ? AnyShapeStyle(.tertiary.opacity(0.65)) : AnyShapeStyle(.quaternary)
     }
 
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6).inset(by: -outset)
+        content
+            .background { shape.fill(fill) }
+            .contentShape(.focusEffect, shape)
+            .onHover { hovering = $0 }
+    }
+}
+
+struct ToolbarIcon<Content: View>: View {
+    let label: Content
+    let feedback: ToolFeedback
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.mailTheme) private var theme
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6)
         label
             .labelStyle(.iconOnly)
             .foregroundStyle(enabled ? AnyShapeStyle(theme.colors.secondaryText) : AnyShapeStyle(.tertiary))
             .frame(width: theme.toolTarget, height: theme.toolTarget)
-            .background { shape.fill(fill) }
-            .contentShape(shape)
-            .contentShape(.focusEffect, shape)
+            .contentShape(.rect(cornerRadius: 6))
+            .modifier(feedback)
     }
 }
 

@@ -228,7 +228,7 @@ private struct ReaderCategoryStyle: ButtonStyle {
         .foregroundStyle(.secondary)
         .frame(minHeight: theme.toolTarget)
         .contentShape(.rect)
-        .opacity(configuration.isPressed ? 0.6 : 1)
+        .modifier(ToolFeedback(pressed: configuration.isPressed, outset: 2))
     }
 }
 

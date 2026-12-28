@@ -59,6 +59,8 @@ struct SettingsControlTests {
                 #expect(work[action + "Gmail" + suffix] != nil)
                 #expect(personal[action + "iCloud" + suffix] != nil)
             }
+            #expect(work["Remove tracking from links you open for Gmail"] != nil)
+            #expect(personal["Remove tracking from links you open for iCloud"] != nil)
         }
     }
 

@@ -200,8 +200,8 @@ Filing persists per Space. Selection and undo history last until you quit. Each 
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 
 Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
-When sending is paused for a connected account, **Enable Sending…** opens the account settings.
-You can keep writing without enabling delivery.
+Connected preview accounts can’t send mail. On a real account with delivery paused,
+**Enable Sending…** opens account settings. You can keep writing while delivery is paused.
 
 Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
@@ -258,7 +258,8 @@ Selection displays a thread immediately. Return confirms a palette choice or ins
 writing. Click the section name above the list to jump with the pointer.
 
 Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
-search takes a moment. Press Escape to close the search.
+search takes a moment. Press Return to leave the field and keep the results. Press Escape
+in the search field to close it without folding an open draft.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.
