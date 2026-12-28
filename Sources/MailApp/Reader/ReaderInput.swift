@@ -102,7 +102,7 @@ nonisolated struct ReaderInput: Equatable {
             const box = content.getBoundingClientRect();
             const height = Math.ceil(box.height);
             const tops = landmarks.map(element => element.getBoundingClientRect().top - box.top);
-            const layout = [height, ...tops].join();
+            const layout = [box.width, height, ...tops].join();
             if (layout !== previous) send({height, tops});
             previous = layout;
           };

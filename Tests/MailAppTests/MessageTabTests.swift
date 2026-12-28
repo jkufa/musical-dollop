@@ -11,6 +11,8 @@ extension HotkeyTests {
         <div style="visibility:hidden"><a href="https://example.org/b">Unseen</a></div>
         <a href="https://example.org/c"></a><p>&lt;a href="https://example.org/d"&gt;</p>
         <div style="opacity:0"><a href="https://example.org/e">Transparent</a></div>
+        <div style="max-height:0; overflow:hidden"><p><a href="https://example.org/f">Preview</a></p></div>
+        <div style="height:12px; overflow:hidden"><br><a href="https://example.org/g">Clipped</a></div>
         """
 
     @Test(arguments: ["<p>No links</p>", hiddenLinks], [false, true])
@@ -29,6 +31,25 @@ extension HotkeyTests {
         }
         try #require(app.window.makeFirstResponder(body))
         #expect(app.window.firstResponder === body)
+    }
+
+    @Test func tabFollowsLinkVisibilityWhenOnlyTheReaderWidthChanges() async throws {
+        guard NSApplication.shared.isFullKeyboardAccessEnabled else { return }
+        let app = try TestWindow.showing(
+            """
+            <style>@media (max-width: 500px) { .wide { visibility: hidden; } }</style>
+            <a class="wide" href="https://example.org">Report</a>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.bounds.width > 500 && body.canBecomeKeyView }
+        let height = body.bounds.height
+        for width in [910, 1220] {
+            app.window.setContentSize(NSSize(width: width, height: 720))
+            let wide = width == 1220
+            try await app.until { (body.bounds.width > 500) == wide && body.canBecomeKeyView == wide }
+            #expect(body.bounds.height == height)
+        }
     }
 
     @Test(arguments: [false, true])

@@ -93,9 +93,38 @@ final class MessageWebView: WKWebView {
 
     func findVisibleLink() {
         let script = """
+            // A preheader may have a full-size link inside a zero-height container.
+            // Keep links in scrollable tables reachable, even outside the current viewport.
+            const clips = new Map([[document.body, {
+              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity
+            }]]);
+            const clipsAxis = overflow => overflow === 'hidden' || overflow === 'clip';
+            function clipFor(parent) {
+              if (clips.has(parent)) return clips.get(parent);
+              let clip = clipFor(parent.parentElement);
+              const style = getComputedStyle(parent);
+              const x = clipsAxis(style.overflowX), y = clipsAxis(style.overflowY);
+              if ((x || y) && style.display !== 'inline' && style.display !== 'contents') {
+                const box = parent.getBoundingClientRect();
+                const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
+                clip = {
+                  left: x ? Math.max(clip.left, left) : clip.left,
+                  right: x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
+                  top: y ? Math.max(clip.top, top) : clip.top,
+                  bottom: y ? Math.min(clip.bottom, top + parent.clientHeight) : clip.bottom
+                };
+              }
+              clips.set(parent, clip);
+              return clip;
+            }
             const links = [...document.links];
-            const visible = links.map(link => link.checkVisibility({visibilityProperty: true, opacityProperty: true})
-              && [...link.getClientRects()].some(box => box.width > 0 && box.height > 0));
+            const visible = links.map(link => {
+              if (!link.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
+              const clip = clipFor(link.parentElement);
+              return [...link.getClientRects()].some(box =>
+                Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
+                Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
+            });
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;
