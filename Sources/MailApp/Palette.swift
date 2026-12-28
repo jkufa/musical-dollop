@@ -34,13 +34,13 @@ struct Palette: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close commands")
             VStack(spacing: 0) {
+                let options = workspace.paletteOptions
                 header
                 Divider()
                 if let preview = workspace.suggestionPreview {
-                    suggestionHeader(preview)
+                    suggestionHeader(preview, hasMatches: !options.isEmpty)
                 }
                 ScrollViewReader { reader in
-                    let options = workspace.paletteOptions
                     let index = workspace.highlight
                     let highlighted = options.indices.contains(index) ? options[index] : nil
                     let selected = highlighted?.id
@@ -169,13 +169,16 @@ struct Palette: View {
     }
 
     private var emptyMessage: String {
-        if workspace.step == .suggestions && workspace.suggestionPreview == nil {
-            return "Suggestions for this email are no longer available."
+        if workspace.step == .suggestions {
+            guard let preview = workspace.suggestionPreview else {
+                return "Suggestions for this email are no longer available."
+            }
+            if !preview.actions.isEmpty { return "No matches. Clear the filter to see all actions." }
         }
         return workspace.step == nil ? "No matching commands" : "No matches"
     }
 
-    private func suggestionHeader(_ preview: SuggestionPreview) -> some View {
+    private func suggestionHeader(_ preview: SuggestionPreview, hasMatches: Bool) -> some View {
         let detail = theme.colors.floating.detail
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
@@ -188,7 +191,7 @@ struct Palette: View {
             if let notice = preview.notice {
                 Text(verbatim: notice).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
             }
-            if preview.requiresSelection {
+            if preview.requiresSelection && hasMatches {
                 Text("Select an action with ↑ or ↓, then press Return.").foregroundStyle(detail)
             }
         }

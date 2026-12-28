@@ -206,6 +206,8 @@ struct PaletteFeedbackTests {
                 announcements: Announcements(), dark: dark)
             defer { surface.close() }
             #expect(surface.overflow(withScrollBars: style) == .zero)
+            #expect(surface.accessibleText.contains("Asking Delight…"))
+            #expect(surface.accessibleText.contains("Esc closes this menu. The request continues."))
         }
     }
 
@@ -227,15 +229,24 @@ struct PaletteFeedbackTests {
         let surface = FeedbackSurface(Palette(workspace: workspace), announcements: Announcements())
         defer { surface.close() }
         let field = try #require(surface.paletteField)
+        let window = try #require(field.window)
+        try #require(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor())
         let overflow = surface.overflow(withScrollBars: style)
         #expect(overflow.height > 0 && overflow.width == 0)
+        let initialList = try #require(surface.scrollViews.first)
+        initialList.contentView.scroll(to: CGPoint(x: 0, y: overflow.height))
+        initialList.reflectScrolledClipView(initialList.contentView)
+        try #require(initialList.contentView.bounds.minY > 0)
         workspace.query = "qq"
         #expect(surface.overflow(withScrollBars: style) == .zero)
+        #expect(window.firstResponder === editor)
         workspace.query = ""
         #expect(surface.overflow(withScrollBars: style) == overflow)
         let list = try #require(surface.scrollViews.first)
         #expect(list.frame.height == 316 && list.contentView.bounds.minY == 0)
         #expect(surface.paletteField === field)
+        #expect(window.firstResponder === editor && field.currentEditor() === editor)
     }
 
     @Test func resultsAreAnnouncedOnceAndNeverReplayed() {
@@ -447,6 +458,18 @@ struct PaletteFeedbackTests {
             workspace.moveHighlight(by: 1)
             try await surface.settle()
             #expect(announcements.messages == [intro, "Ask Delight Again", "Ask Delight Again"])
+            let guidance = "Select an action with ↑ or ↓, then press Return."
+            #expect(surface.accessibleText.contains(guidance))
+            workspace.query = "qq"
+            try await surface.settle()
+            let empty = "No matches. Clear the filter to see all actions."
+            #expect(announcements.messages.last == empty)
+            #expect(surface.accessibleText.contains(empty))
+            #expect(!surface.accessibleText.contains(guidance))
+            workspace.query = ""
+            try await surface.settle()
+            #expect(surface.accessibleText.contains(guidance))
+            #expect(workspace.highlight == -1)
         }
     }
 }
@@ -504,6 +527,7 @@ private final class Announcements {
 @MainActor
 private struct FeedbackSurface {
     struct Control {
+        let role: String?
         let name: String
         let value: String?
         let selected: Bool
@@ -581,7 +605,12 @@ private struct FeedbackSurface {
 
     var buttons: [Control] {
         layout()
-        return controls(in: host)
+        return controls(in: host).filter { $0.role == NSAccessibility.Role.button.rawValue }
+    }
+
+    var accessibleText: String {
+        layout()
+        return controls(in: host).flatMap { [$0.name, $0.value ?? ""] }.joined(separator: " ")
     }
 
     func layout() {
@@ -618,9 +647,7 @@ private struct FeedbackSurface {
             element.responds(to: #selector(NSAccessibilityProtocol.isAccessibilitySelected))
             && element.value(forKey: "accessibilitySelected") as? Bool == true
         let children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
-        let own =
-            role == NSAccessibility.Role.button.rawValue
-            ? [Control(name: name ?? "", value: value, selected: selected)] : []
+        let own = [Control(role: role, name: name ?? "", value: value, selected: selected)]
         return own + children.flatMap(controls)
     }
 }
