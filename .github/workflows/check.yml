@@ -55,13 +55,14 @@ jobs:
       - name: Check
         run: ${{ matrix.check }}
       - name: Keep build log
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.log }}
           path: |
             .local/logs/build.log
             .local/logs/test-*.log
+            .local/logs/test-*-stuck.txt
             .local/logs/analyze-build.log
             .local/logs/privacy-*.log
             .local/image-gateway/host/*.log

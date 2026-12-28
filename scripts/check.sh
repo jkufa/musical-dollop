@@ -88,11 +88,30 @@ compile() {
 }
 
 # Run one process of already built tests: a name for its log, then swift test arguments.
+# A stuck test would keep the turn and block every worktree, so stop it after ten minutes.
+test_limit="${DELIGHT_TEST_LIMIT:-600}"
 run_tests() {
-    local name="$1" start=$SECONDS log="$logs/test-$1.log" summary
+    local name="$1" start=$SECONDS log="$logs/test-$1.log" summary tests helper
     shift
     # The caller has the turn and has finished building, so these processes can share .build.
-    swift test --skip-build --ignore-lock "${swift_flags[@]}" "$@" >"$log" 2>&1 || {
+    swift test --skip-build --ignore-lock "${swift_flags[@]}" "$@" >"$log" 2>&1 &
+    tests=$!
+    while kill -0 "$tests" 2>/dev/null; do
+        if ((SECONDS - start >= test_limit)); then
+            helper="$(pgrep -P "$tests" || true)"
+            sample "${helper:-$tests}" 2 -file "$logs/test-$name-stuck.txt" >/dev/null 2>&1 || true
+            # shellcheck disable=SC2086
+            kill -KILL $helper "$tests" 2>/dev/null || true
+            wait "$tests" 2>/dev/null || true
+            # The log can end early, because the stopped process never wrote its last lines.
+            echo "$name tests were still running after ${test_limit}s, so they were stopped at:" >&2
+            grep -oE '[^ /]+\.swift:[0-9]+' "$logs/test-$name-stuck.txt" | uniq | tail -8 >&2 || true
+            echo "Full stack: $logs/test-$name-stuck.txt" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    wait "$tests" || {
         fail_with_log "$log"
         return 1
     }
@@ -126,6 +145,7 @@ run_all_tests() {
 
 if want build || want hotkeys || want test; then
     mkdir -p "$logs"
+    rm -f "$logs"/test-*-stuck.txt
     take_turn
     if [[ ! -d Tests ]]; then
         step "swift build" swift build "${swift_flags[@]}"

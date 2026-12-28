@@ -465,7 +465,8 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 Builds and tests take turns across every worktree on the same Mac, so agents working in parallel don’t
 compete for the CPU. A command that has to wait says which process it’s waiting for. The turn ends when
 that process and anything it started have exited. Each build runs up to four jobs at a time, although the
-compiler can briefly start more. Test logs are in `.local/logs/test-*.log`.
+compiler can briefly start more. Test logs are in `.local/logs/test-*.log`. `scripts/check.sh` stops app
+tests that are still running after ten minutes, so a stuck test can’t block the queue, and prints where they were.
 
 To run the fast checks before each commit, enable the hook in `.githooks/` once per clone:
 
