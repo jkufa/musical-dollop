@@ -91,11 +91,20 @@ extension HotkeyTests {
             }
             let shown = try #require(ring())
             #expect(app.window.firstResponder === reader && scroll.isAccessibilityFocused())
-            #expect(shown.frame == scroll.bounds.insetBy(dx: 6, dy: 6))
+            func checkClearance() {
+                let view = scroll.contentView.frame
+                let frame = shown.frame
+                #expect(frame.minX == view.minX + 6 && frame.maxX == scroll.bounds.maxX - 6)
+                #expect(frame.minY + shown.borderWidth < view.minY)
+                #expect(frame.maxY - shown.borderWidth > view.maxY)
+                #expect(app.host.convert(frame, from: scroll).minY == 55)
+                #expect(app.host.convert(frame, from: scroll).maxY == app.host.bounds.maxY - 6)
+            }
+            checkClearance()
             app.window.setContentSize(CGSize(width: backward ? 1000 : 1220, height: backward ? 600 : 720))
             await app.settle()
             let frame = shown.frame
-            #expect(frame == scroll.bounds.insetBy(dx: 6, dy: 6))
+            checkClearance()
             #expect(try app.scroll(" ", 49, in: scroll) > 0)
             #expect(ring()?.frame == frame && shown.hitTest(CGPoint(x: frame.midX, y: frame.midY)) == nil)
             _ = try app.scroll("\u{f729}", 115, .function, in: scroll)

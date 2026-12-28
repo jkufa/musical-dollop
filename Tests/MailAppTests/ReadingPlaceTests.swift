@@ -300,12 +300,14 @@ struct ReadingPlaceTests {
         defer { app.close() }
         try await app.settle { app.end > 3_000 }
         app.scroll(to: try await app.markTopFromPage() + 1)
-        let height = app.end + (try app.scroll.bounds.height)
+        let end = app.end
+        let height = try app.webPage.bounds.height
         for command in [MailCommand.zen, .zen, .zen] {
             let before = app.offset
             app.workspace.run(command)
             try await app.settle { app.offset != before }
-            #expect(app.end + (try app.scroll.bounds.height) == height)
+            #expect(app.end == end)
+            #expect(try app.webPage.bounds.height == height)
             #expect(abs(try await app.markTopFromPage() + 1) <= 1, "Zen \(app.workspace.zen), offset \(app.offset)")
         }
     }
@@ -574,7 +576,7 @@ private final class ReadingWindow {
     let app: TestWindow
     var workspace: Workspace { app.workspace }
     private let size: CGSize
-    private let toolbar: CGFloat = 49
+    private var viewportTop: CGFloat { 49 + (workspace.reading ? FocusRing.clearance : 0) }
 
     init(size: CGSize, reduceMotion: Bool = false, threads: [MailThread]? = nil) async throws {
         self.size = size
@@ -597,7 +599,7 @@ private final class ReadingWindow {
             return try #require(
                 scrolls(in: app.host).first { scroll in
                     let frame = app.host.convert(scroll.bounds, from: scroll)
-                    return frame.minY == toolbar && abs(frame.maxX - size.width) < 1
+                    return frame.minY == viewportTop && abs(frame.maxX - size.width) < 1
                 })
         }
     }
@@ -701,19 +703,25 @@ private final class ReadingWindow {
         let scroll = try scroll
         let pane = app.host.convert(scroll.bounds, from: scroll)
         let text = pane.minX + max(0, (pane.width - 736) / 2) + 28
-        let area = CGRect(x: (text - 20).rounded(), y: toolbar, width: 240, height: height)
+        let area = CGRect(x: (text - 20).rounded(), y: viewportTop, width: 240, height: height)
         return Strip(image: try SurfaceImage(app.host, in: area), height: height)
     }
 
-    func markTopFromPage() async throws -> CGFloat {
-        func webView(in view: NSView) -> WKWebView? {
-            (view as? WKWebView) ?? view.subviews.lazy.compactMap { webView(in: $0) }.first
+    var webPage: WKWebView {
+        get throws {
+            func webView(in view: NSView) -> WKWebView? {
+                (view as? WKWebView) ?? view.subviews.lazy.compactMap { webView(in: $0) }.first
+            }
+            return try #require(webView(in: scroll))
         }
-        let page = try #require(webView(in: scroll))
+    }
+
+    func markTopFromPage() async throws -> CGFloat {
+        let page = try webPage
         let script = "document.getElementById('mark').getBoundingClientRect().top"
         let value = try await page.evaluateJavaScript(script, contentWorld: .defaultClient)
         let top = try #require(value as? Double)
-        return app.host.convert(page.bounds, from: page).minY + top - toolbar
+        return app.host.convert(page.bounds, from: page).minY + top - viewportTop
     }
 
     func bringMarkIntoView() throws -> CGFloat {

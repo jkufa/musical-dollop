@@ -41,7 +41,8 @@ struct ReadingFocus: NSViewRepresentable {
         @objc private func showRing() {
             ring.isHidden = !reachedByTab || window?.isKeyWindow != true
             guard !ring.isHidden, let scroll = enclosingScrollView else { return }
-            ring.frame = scroll.bounds.insetBy(dx: 6, dy: 6)
+            scroll.clipsToBounds = false
+            ring.frame = scroll.bounds.insetBy(dx: FocusRing.inset, dy: FocusRing.inset - FocusRing.clearance)
             if ring.superview !== scroll { scroll.addSubview(ring) }
         }
 
@@ -85,6 +86,9 @@ struct ReadingFocus: NSViewRepresentable {
 }
 
 final class FocusRing: NSBox {
+    static let inset: CGFloat = 6
+    static let clearance: CGFloat = 12
+
     convenience init() {
         self.init(frame: .zero)
         boxType = .custom

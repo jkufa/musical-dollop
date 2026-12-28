@@ -138,7 +138,7 @@ email from Focus.
 **Esc** closes the menu and keeps any choice you’ve made. If you’re still waiting, the request
 continues in the background. Look for the result on the email or press **⇧⌘A** to return to it.
 For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
-suggestions under that header.
+suggestions under that header. In narrow readers, Approve and Dismiss move below each suggestion.
 
 See [how Delight suggests changes](docs/focus.md#how-delight-suggests-changes) for eligibility, failures
 and the limits of this trial.
@@ -292,7 +292,8 @@ view when it’s still available.
 
 With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
 list toolbar and the reader. Tab visits visible links in HTML mail, skips hidden preview text
-and follows changes to the layout as you resize the window.
+and follows changes to the layout as you resize the window. In Zen Mode, tabbing to the reader
+shows a focus ring outside the scrolling text.
 The sidebar scrolls a focused category into view. When changing a category’s
 appearance, the emoji picker starts at the current symbol.
 

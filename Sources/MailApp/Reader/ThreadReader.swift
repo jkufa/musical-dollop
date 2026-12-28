@@ -11,6 +11,8 @@ struct ThreadReader: View {
     @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
 
+    private var focusMargin: CGFloat { reading ? FocusRing.clearance : 0 }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -31,9 +33,10 @@ struct ThreadReader: View {
                     MessageBodyView(message: thread.latest, workspace: workspace)
                         .id(thread.latest.id)
                 }
-                .padding(.bottom, theme.readerInset)
+                .padding(.bottom, theme.readerInset - focusMargin)
                 .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
+            .padding(.vertical, focusMargin)
             .environment(\.readingPosition, position)
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
@@ -109,7 +112,7 @@ struct ThreadReader: View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .frame(maxWidth: theme.readerWidth, alignment: .leading)
             .padding(.horizontal, theme.readerInset)
-            .padding(.top, theme.readerInset)
+            .padding(.top, theme.readerInset - focusMargin)
             .frame(maxWidth: .infinity)
     }
 }

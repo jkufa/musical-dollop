@@ -240,6 +240,7 @@ struct CollectionReader: View {
 
     var body: some View {
         if let item = workspace.selectedItem {
+            let focusMargin: CGFloat = workspace.reading ? FocusRing.clearance : 0
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: item.subject).font(theme.subjectFont).textSelection(.enabled)
@@ -257,10 +258,12 @@ struct CollectionReader: View {
                     }
                 }
                 .frame(maxWidth: theme.readerWidth, alignment: .leading)
-                .padding(theme.readerInset)
+                .padding(.horizontal, theme.readerInset)
+                .padding(.vertical, theme.readerInset - focusMargin)
                 .frame(maxWidth: .infinity)
                 .background { ReadingFocus(reading: workspace.reading, workspace: workspace) }
             }
+            .padding(.vertical, focusMargin)
             .id(item.id)
         } else if workspace.session.collectionSearch?.isEmpty == false {
             EmptyReader(title: "No matches", symbol: "magnifyingglass")
