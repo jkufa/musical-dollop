@@ -49,7 +49,7 @@ esac
 
 identifier="com.jkufa.${name// /}.development"
 if [[ "$mode" == --privacy ]]; then identifier=com.jkufa.Delight.privacy-preview; fi
-swift build "${build[@]}" --product "$product"
+scripts/queue.sh swift build -j 4 "${build[@]}" --product "$product"
 executable="$(swift build "${build[@]}" --show-bin-path)/$product"
 if [[ -n "$relay" ]]; then "$executable" validate-relay "$relay"; fi
 destination="$PWD/.local/$name.app"

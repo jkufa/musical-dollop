@@ -2,7 +2,13 @@
 
 ## Before finishing
 
-- Run `scripts/check.sh` and fix failures. Use `scripts/check.sh --no-build` for a quick pass while editing.
+- While editing, run only the tests you need with `scripts/check.sh test <filter>`, and use
+  `scripts/check.sh --no-build` for formatting and lint. Run the full `scripts/check.sh` once at the end and fix failures.
+- Builds and tests share one queue across all worktrees. A “wait” line means another agent has the turn,
+  so let the command wait. Prefix any other `swift build` or `swift test` with `scripts/queue.sh`.
+- Open pull requests as drafts. Mark one ready for review once the full `scripts/check.sh` passes locally and
+  you don’t expect more pushes, because every push to a ready pull request starts the costly macOS jobs.
+- Use the worktree’s own `.build`. A new `--scratch-path` or different compiler flags rebuild everything.
 - After removing or renaming Swift code, also run `scripts/check.sh analyze`. CI runs this on a clean build.
 - Run `scripts/swift-style.sh format` to apply formatting. Keep enforceable rules in `.swiftlint.yml` and `.swift-format`.
 - Update the README alongside changes to user-visible behavior or developer commands.

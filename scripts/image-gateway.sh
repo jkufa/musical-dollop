@@ -120,7 +120,10 @@ rehearse() {
         command+=(-gateway "$products/image-gateway" -evidence "$evidence/host")
     fi
     if ((swift)); then
-        swift build --build-tests "${lab[@]}"
+        # Keep the turn after the build, because the rehearsal runs Swift tests.
+        source scripts/queue.sh
+        take_turn
+        swift build -j 4 --build-tests "${lab[@]}"
         command+=(-- swift test --skip-build "${lab[@]}" --filter GatewayRehearsal)
     fi
     exec "${command[@]}"

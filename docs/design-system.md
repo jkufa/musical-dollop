@@ -157,7 +157,7 @@ The seed lives in memory and disappears when the lab quits. Delight has no palet
 To write every page as a PNG at two window sizes, compact with simulated contrast, and with several seeds, run
 
 ```sh
-PLAYGROUND_RENDERS="$PWD/.local/playground" swift test --filter PlaygroundRenders
+PLAYGROUND_RENDERS="$PWD/.local/playground" scripts/check.sh test PlaygroundRenders
 ```
 
 Offscreen images show only what fits in the window. Materials are approximate.

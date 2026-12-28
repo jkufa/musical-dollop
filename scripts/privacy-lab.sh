@@ -18,7 +18,7 @@ while IFS= read -r -d '' file; do files+=("$file"); done < <(
 if [[ "${1:-}" != analyze ]]; then files+=("$lab/Package.swift"); fi
 
 run_lab() {
-    swift build "${package[@]}" --product PrivacyLab
+    scripts/queue.sh swift build -j 4 "${package[@]}" --product PrivacyLab
     "$(swift build "${package[@]}" --show-bin-path)/PrivacyLab" "$@"
 }
 
@@ -31,7 +31,7 @@ demo)
 app-demo)
     mkdir -p "$evidence"
     log="$evidence/app-demo.log"
-    if ! PRIVACY_APP_REPORT="$evidence" swift test "${package[@]}" --filter PrivacyPreviewTests >"$log" 2>&1 ||
+    if ! PRIVACY_APP_REPORT="$evidence" scripts/queue.sh swift test -j 4 "${package[@]}" --filter PrivacyPreviewTests >"$log" 2>&1 ||
         ! grep -q '^Evidence in ' "$log"; then
         cat "$log" >&2
         exit 1
@@ -53,17 +53,21 @@ check)
         exit 1
     fi
     swiftlint lint --strict --quiet --config .swiftlint.yml "${files[@]}"
-    swift test "${package[@]}"
+    scripts/queue.sh swift test -j 4 "${package[@]}"
     ;;
 analyze)
+    source scripts/queue.sh
+    take_turn
     mkdir -p .local/logs
     log="$PWD/.local/logs/privacy-analyze-build.log"
     scratch="$(mktemp -d "$PWD/.local/privacy-analyze.XXXXXX")"
     trap 'rm -rf "$scratch"' EXIT
-    if ! swift build --package-path "$lab" --build-tests --scratch-path "$scratch" -v >"$log" 2>&1; then
+    if ! swift build --package-path "$lab" --build-tests --scratch-path "$scratch" -j 4 -v >"$log" 2>&1; then
         tail -60 "$log" >&2
         exit 1
     fi
+    # SwiftLint analyzes for several minutes on one core. Let other builds go ahead.
+    release_turn
     sed 's/ -v / /g' "$log" >"$scratch/compiler.log"
     report="$scratch/analysis.log"
     if ! swiftlint analyze --strict --config .swiftlint.yml --compiler-log-path "$scratch/compiler.log" \

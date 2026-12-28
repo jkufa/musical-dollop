@@ -552,9 +552,16 @@ private final class MovingList {
         #expect(state.threads == workspace.inbox.threads[visibleRows].map(\.id), sourceLocation: location)
     }
 
+    private var exactHeight: CGFloat {
+        max(state.rowsEnd, table.enclosingScrollView?.contentSize.height ?? 0)
+    }
+
+    private var hasFinishedMovingAndResizing: Bool {
+        rowsInMotion.isEmpty && table.frame.height == exactHeight
+    }
+
     func expectExactHeight(_ location: SourceLocation = #_sourceLocation) {
-        let viewport = table.enclosingScrollView?.contentSize.height ?? 0
-        #expect(table.frame.height == max(state.rowsEnd, viewport), sourceLocation: location)
+        #expect(table.frame.height == exactHeight, sourceLocation: location)
     }
 
     func expectFinalState(_ location: SourceLocation = #_sourceLocation) {
@@ -576,12 +583,15 @@ private final class MovingList {
         CATransaction.flush()
         let deadline = ContinuousClock.now + .seconds(3)
         var turns = 0
-        while !rowsInMotion.isEmpty, turns < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline {
+        while !hasFinishedMovingAndResizing,
+            turns < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline
+        {
             try await Task.sleep(for: .milliseconds(5))
             RunLoop.letSwiftUIApplyPendingState()
             turns += 1
         }
         #expect(rowsInMotion.isEmpty, sourceLocation: location)
+        expectExactHeight(location)
         expectContent(location)
     }
 

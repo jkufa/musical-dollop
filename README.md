@@ -167,7 +167,7 @@ All Mail includes settled conversations and messages without a category.
    **Review**, then **Add Mail → Urgent Reply to This Conversation**. That conversation drops out
    of the cleanup list and stays in Focus. Remove the remaining suggestions, then try Undo.
 
-Run `DELIGHT_BENCHMARK=1 swift test -c release --filter FocusPerformanceTests` to exercise
+Run `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter FocusPerformanceTests` to exercise
 individual arrivals, a burst, an outage, recovery and a timeout. The report in
 `.local/focus-performance.json` measures the local queue and database with synthetic responses.
 See [Focus decisions and testing](docs/focus.md) for the timing targets and limits of this trial.
@@ -478,13 +478,15 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 
 | Command | What it does |
 | --- | --- |
-| `scripts/check.sh` | Check scripts, formatting and lint, then run the SwiftPM tests in sequence so offscreen windows can share the macOS event loop. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
+| `scripts/check.sh` | Check scripts, formatting and lint, then build and run every test. Tests run in several processes. Within each process, tests that open windows run in sequence so they can share the macOS event loop. |
+| `scripts/check.sh test <filter>...` | Build and run only the matching tests, such as `RowMoveTests`. Use this while editing. |
+| `scripts/queue.sh <command>` | Run another heavy command, such as `swift build -c release`, when its turn comes. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
-| `swift test --filter RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
-| `swift test --filter MailCoreTests` | Run only the headless core tests. |
+| `scripts/check.sh test RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
+| `scripts/check.sh test MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Git pre-commit hook uses the equivalent `--lint-only` option. |
 | `scripts/swift-style.sh format` | Format the package manifest and Swift files in Sources and Tests. |
 | `scripts/check.sh privacy` | Format-check, lint and test the separate Privacy Lab package. CI runs it as its own job. The default check skips it. |
@@ -498,6 +500,15 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/privacy-lab.sh analyze` | Check the Privacy Lab package for unused code, on a clean build. |
 | `scripts/check.sh swift build analyze` | Run the app’s pull request job locally. |
 | `scripts/check.sh privacy && scripts/privacy-lab.sh analyze && scripts/image-gateway.sh rehearse` | Run the Privacy Lab’s pull request job locally. |
+
+On GitHub, the macOS jobs skip draft pull requests and start when one is marked ready for review. After
+that, each push runs them again. The Linux gateway job runs on drafts too.
+
+Builds and tests take turns across every worktree on the same Mac, so agents working in parallel don’t
+compete for the CPU. A command that has to wait says which process it’s waiting for. The turn ends when
+that process and anything it started have exited. Each build runs up to four jobs at a time, although the
+compiler can briefly start more. Test logs are in `.local/logs/test-*.log`. `scripts/check.sh` stops app
+tests that are still running after ten minutes, so a stuck test can’t block the queue, and prints where they were.
 
 To run the fast checks before each commit, enable the hook in `.githooks/` once per clone:
 

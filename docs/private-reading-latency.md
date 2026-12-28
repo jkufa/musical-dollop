@@ -19,7 +19,7 @@ M1 Pro with macOS 15.7.9, the first selection was ready in a median **249 ms**. 
 remaining 30 selections took a median **125 ms**, including a 4.7 ms median synchronous
 update. The body grew from 159 to 182 points at a width of 320 points and returned
 to 159 when widened in each run. To repeat it, run
-`DELIGHT_BENCHMARK=1 swift test -j 4 -c release --filter HTMLPerformanceTests`.
+`DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -j 4 -c release --filter HTMLPerformanceTests`.
 
 Those timings include polling for layout and embedded images. They measure the reader
 separately from remote delivery. In `scripts/privacy-lab.sh app-demo`, the first private
