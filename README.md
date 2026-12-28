@@ -457,7 +457,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/image-gateway.sh rehearse --linux` | Run the gateway in local Linux containers. Set `IMAGE_GATEWAY_HOST_ADDRESS` to the [verified loopback mapping](Services/ImageGateway/README.md#rehearse-in-linux-containers) for this Docker setup. |
 | `scripts/check.sh gateway` | Format-check, vet and test the image gateway, and build it for Linux. The default check skips it. |
 | `scripts/run.sh --privacy --build-only` | Build Delight Privacy Preview without opening it. |
-| `scripts/check.sh analyze` | Build from scratch and check for unused declarations and imports. |
+| `scripts/check.sh analyze` | Build from scratch and check for unused declarations and imports. It takes several minutes and three cores, so leave it to CI unless you’re reproducing a failure. |
 | `scripts/privacy-lab.sh analyze` | Check the Privacy Lab package for unused code, on a clean build. |
 | `scripts/check.sh swift build analyze` | Run the app’s pull request job locally. |
 | `scripts/check.sh privacy && scripts/privacy-lab.sh analyze && scripts/image-gateway.sh rehearse` | Run the Privacy Lab’s pull request job locally. |
