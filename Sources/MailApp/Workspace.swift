@@ -16,6 +16,7 @@ final class SpaceSession {
     var ruleDraft: RuleDraft?
     var searching = false
     var searchRequest = 0
+    @ObservationIgnored weak var draftBeforeSearch: DraftEditor?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
     var searchText: String { pendingSearch ?? mail.search }
@@ -54,6 +55,10 @@ final class SpaceSession {
 
     func finishClearing() {
         move?.clearsFocus = false
+    }
+
+    func foldReplyWithoutItsSource() {
+        if editor?.threadID != mail.inbox.selected?.id { editor = nil }
     }
 
     func cancelSearch() {
@@ -174,11 +179,12 @@ final class Workspace {
         let session = session
         guard text != session.searchText else { return }
         session.cancelSearch()
-        session.editor = nil
+        if session.editor?.threadID == nil { session.editor = nil }
         clearNotice()
         guard text != session.mail.search else { return }
         guard !text.isEmpty, session.mail.threadCount > 256 else {
             session.mail.filter(text)
+            session.foldReplyWithoutItsSource()
             return
         }
         session.pendingSearch = text
@@ -188,6 +194,7 @@ final class Workspace {
             session.searchTask = nil
             guard session.mail.search == mail.search else { return }
             session.mail.apply(result)
+            session.foldReplyWithoutItsSource()
         }
     }
 

@@ -258,8 +258,10 @@ Selection displays a thread immediately. Return confirms a palette choice or ins
 writing. Click the section name above the list to jump with the pointer.
 
 Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
-search takes a moment. Press Return to leave the field and keep the results. Press Escape
-in the search field to close it. If a reply is open, it stays open until you press Escape again.
+search takes a moment. Press Return to leave the field and keep the results. A reply stays
+open while its conversation stays selected. Press Escape in the search field to clear the
+query and close search. If you were writing, you can continue at the same insertion point.
+Press Escape again to fold the reply.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.

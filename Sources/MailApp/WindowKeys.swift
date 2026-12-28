@@ -19,6 +19,7 @@ struct WindowKeys: NSViewRepresentable {
         private var previousSelection: NSRange?
         private var showingPalette = false
         private var wasZen = false
+        private var searchBeforePalette = 0
         private var opening: OpeningField?
 
         func updatePaletteFocus(visible: Bool, zen: Bool) {
@@ -26,11 +27,16 @@ struct WindowKeys: NSViewRepresentable {
             showingPalette = visible
             if visible {
                 wasZen = zen
+                searchBeforePalette = workspace.session.searchRequest
                 let text = window.firstResponder as? NSTextView
                 let owner: AnyObject? = text?.isFieldEditor == true ? text?.delegate : window.firstResponder
                 previousFocus = owner as? NSView
                 previousSelection = text?.selectedRange()
             } else {
+                if searchBeforePalette != workspace.session.searchRequest, !(previousFocus is NSTextField) {
+                    let draft = workspace.editor
+                    workspace.session.draftBeforeSearch = previousFocus === draft?.bodyView ? draft : nil
+                }
                 if opening != nil, previousFocus is ConversationTable { previousFocus = nil }
                 if wasZen == zen, let previousFocus, previousFocus.window === window {
                     window.makeFirstResponder(previousFocus)
@@ -134,7 +140,7 @@ struct WindowKeys: NSViewRepresentable {
                     }
                 }
                 if event.isEscape, !event.isARepeat, !workspace.sheetPresented, searchHasFocus(in: window) {
-                    workspace.closeSearch()
+                    workspace.closeSearch(returningFocus: true)
                     return nil
                 }
                 let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true

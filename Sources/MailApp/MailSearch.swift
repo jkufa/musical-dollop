@@ -16,9 +16,11 @@ struct SearchBar: View {
         HStack(spacing: 2) {
             field(for: workspace.searchScope)
             if !workspace.mailbox.isCollection { RecipientFilter(workspace: workspace) }
-            Button("Close search", systemImage: "xmark.circle.fill", action: workspace.closeSearch)
-                .buttonStyle(ToolbarIconStyle())
-                .help("Close search (Esc)")
+            Button("Close search", systemImage: "xmark.circle.fill") {
+                workspace.closeSearch(returningFocus: focus == workspace.searchScope)
+            }
+            .buttonStyle(ToolbarIconStyle())
+            .help("Close search (Esc)")
         }
         .padding(.leading, 6)
         .padding(.trailing, 10)
@@ -32,8 +34,8 @@ struct SearchBar: View {
     }
 
     private func commit(_ text: String, from scope: SearchScope) {
-        let wasReplaced = scope != workspace.searchScope
-        if !wasReplaced { workspace.search(for: text) }
+        guard workspace.searchOpen, scope == workspace.searchScope else { return }
+        workspace.search(for: text)
     }
 
     private var pending: Bool { !workspace.mailbox.isCollection && workspace.session.pendingSearch != nil }
@@ -60,7 +62,7 @@ struct SearchBar: View {
                         resting: nil, focus: $focus)
                 )
                 .onSubmit { focus = nil }
-                .onExitCommand(perform: workspace.closeSearch)
+                .onExitCommand { workspace.closeSearch(returningFocus: true) }
                 .id(scope)
                 .padding(.trailing, 6)
         }
