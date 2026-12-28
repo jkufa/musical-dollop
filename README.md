@@ -226,7 +226,7 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | ⌥⌘Z | Toggle Zen Mode for reading or writing |
 | ⌘J | Jump to a section by name |
 | Control-Tab / Control-Shift-Tab | Cycle forward or backward through the current Space’s mailboxes |
-| Escape | Go back a palette step, close the palette, fold a draft or leave Zen Mode |
+| Escape | Go back a palette step, close the palette or a focused search, fold a draft or leave Zen Mode |
 | ⌘1 / ⌘2 | Switch to Work or Personal |
 | ⌘, | Open Accounts |
 | ⌥⌘R | Refresh the current connected inbox |
@@ -259,7 +259,7 @@ writing. Click the section name above the list to jump with the pointer.
 
 Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. Press Escape
-in the search field to close it without folding an open draft.
+in the search field to close it. If a reply is open, it stays open until you press Escape again.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.

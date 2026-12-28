@@ -65,9 +65,7 @@ struct WindowKeys: NSViewRepresentable {
             self.opening = nil
             switch opening {
             case .search(let request):
-                guard request == workspace.session.searchRequest, !workspace.zen,
-                    workspace.mailbox.isCollection
-                        ? workspace.session.collectionSearch != nil : workspace.session.searching
+                guard request == workspace.session.searchRequest, !workspace.zen, workspace.searchOpen
                 else { return false }
             case .draft(let id):
                 guard let editor = workspace.editor, editor.id == id else { return false }
@@ -87,6 +85,14 @@ struct WindowKeys: NSViewRepresentable {
             }
             self.opening = opening
             return true
+        }
+
+        private func searchHasFocus(in window: NSWindow) -> Bool {
+            let request = OpeningField.search(workspace.session.searchRequest)
+            guard workspace.searchOpen, !workspace.palette, let root = window.contentView,
+                let (field, waiting) = FieldAnchor.field(for: request, in: root)
+            else { return false }
+            return field.currentEditor() != nil || waiting && opening == request
         }
 
         init(workspace: Workspace) {
@@ -127,6 +133,10 @@ struct WindowKeys: NSViewRepresentable {
                         return nil
                     }
                 }
+                if event.isEscape, !event.isARepeat, !workspace.sheetPresented, searchHasFocus(in: window) {
+                    workspace.closeSearch()
+                    return nil
+                }
                 let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true
                 let composing = editor is DraftText.BodyView || workspace.editor?.editingHeader == true
                 let handled = handle(event, editing: editing, composing: composing)
@@ -156,6 +166,12 @@ struct WindowKeys: NSViewRepresentable {
             }
             return true
         }
+    }
+}
+
+extension NSEvent {
+    fileprivate var isEscape: Bool {
+        keyCode == 53 && modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
     }
 }
 

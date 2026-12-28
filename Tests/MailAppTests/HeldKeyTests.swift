@@ -563,13 +563,6 @@ extension TestWindow {
         host.layoutSubtreeIfNeeded()
     }
 
-    fileprivate func settle() async {
-        for _ in 0..<20 {
-            await Task.yield()
-            layOut()
-        }
-    }
-
     fileprivate func pressAndLayOut(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
         try press(key, code, flags)
     }

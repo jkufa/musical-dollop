@@ -147,16 +147,31 @@ extension Workspace {
             session.searching = true
         }
     }
+
+    var searchScope: SearchScope { SearchScope(space: space, collection: session.collection) }
+
+    var searchOpen: Bool { mailbox.isCollection ? session.collectionSearch != nil : session.searching }
+
+    var searchText: String { mailbox.isCollection ? session.collectionSearch ?? "" : session.searchText }
+
+    func search(for text: String) {
+        if mailbox.isCollection { session.collectionSearch = text } else { filter(text) }
+    }
+
+    func closeSearch() {
+        if mailbox.isCollection {
+            session.collectionSearch = nil
+        } else {
+            let editor = session.editor
+            filter("")
+            session.editor = editor
+            session.searching = false
+        }
+    }
 }
 
 struct CollectionList: View {
     let workspace: Workspace
-
-    private var query: Binding<String> {
-        Binding(
-            get: { workspace.session.collectionSearch ?? "" },
-            set: { workspace.session.collectionSearch = $0 })
-    }
 
     private var selection: Binding<String?> {
         Binding(
@@ -167,12 +182,6 @@ struct CollectionList: View {
     }
 
     var body: some View {
-        if workspace.session.collectionSearch != nil {
-            SearchBar(workspace: workspace, text: query) {
-                workspace.session.collectionSearch = nil
-            }
-            Divider()
-        }
         ScrollViewReader { proxy in
             List(workspace.collectionItems, selection: selection) { item in
                 CollectionRow(item: item)

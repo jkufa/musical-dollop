@@ -460,8 +460,8 @@ private struct ConversationList: View {
                 FocusSetupOffer(workspace: workspace)
                 Divider()
             }
-            if workspace.session.searching && !workspace.mailbox.isCollection {
-                MailSearch(workspace: workspace).id(workspace.space)
+            if workspace.searchOpen {
+                SearchBar(workspace: workspace)
                 Divider()
             }
             ZStack {
@@ -477,9 +477,7 @@ private struct ConversationList: View {
                 .allowsHitTesting(!workspace.mailbox.isCollection)
                 .accessibilityHidden(workspace.mailbox.isCollection)
                 if workspace.mailbox.isCollection {
-                    VStack(spacing: 0) {
-                        CollectionList(workspace: workspace).id(workspace.mailbox)
-                    }.id(workspace.space)
+                    CollectionList(workspace: workspace).id(workspace.mailbox).id(workspace.space)
                 }
             }
         }

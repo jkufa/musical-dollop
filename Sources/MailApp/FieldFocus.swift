@@ -19,9 +19,9 @@ struct FieldFocus<Value: Hashable>: ViewModifier {
         content
             .onChange(of: trigger, initial: true) { request() }
             .onChange(of: focus.wrappedValue) {
-                if focus.wrappedValue != resting { pending = nil }
+                if focus.wrappedValue != resting { pending = nil } else { reconcilePendingFocus() }
             }
-            .onChange(of: workspace.palette) { yield() }
+            .onChange(of: workspace.palette) { reconcilePendingFocus() }
             .onChange(of: workspace.session.searchRequest) {
                 if case .draft = trigger { cancel() }
             }
@@ -45,7 +45,7 @@ struct FieldFocus<Value: Hashable>: ViewModifier {
         if !workspace.palette { focus.wrappedValue = value }
     }
 
-    private func yield() {
+    private func reconcilePendingFocus() {
         guard let pending else { return }
         if workspace.palette {
             focus.wrappedValue = resting

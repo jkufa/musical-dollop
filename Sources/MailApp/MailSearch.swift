@@ -1,52 +1,22 @@
 import MailCore
 import SwiftUI
 
-struct MailSearch: View {
-    let workspace: Workspace
-
-    private var query: Binding<String> {
-        Binding(get: { workspace.session.searchText }, set: { workspace.filter($0) })
-    }
-
-    private var recipients: [String] {
-        let senders = workspace.senderChoices
-        return senders + workspace.session.mail.aliases.filter { !senders.contains($0) }
-    }
-
-    var body: some View {
-        SearchBar(workspace: workspace, text: query, pending: workspace.session.pendingSearch != nil) {
-            workspace.filter("")
-            workspace.session.searching = false
-        } filter: {
-            Menu("Filter by recipient", systemImage: "line.3.horizontal.decrease.circle") {
-                ForEach(recipients, id: \.self) { address in
-                    Button(address) { workspace.filter("to:" + address) }
-                }
-            }
-            .menuStyle(.button)
-            .buttonStyle(ToolbarIconStyle())
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Filter by recipient")
-        }
-    }
+struct SearchScope: Hashable {
+    let space: MailSpace
+    let collection: Mailbox?
 }
 
-struct SearchBar<Filter: View>: View {
+struct SearchBar: View {
     let workspace: Workspace
-    @Binding var text: String
-    var pending = false
-    let close: () -> Void
-    @ViewBuilder let filter: Filter
-    @FocusState private var focused: Bool
+    @FocusState private var focus: SearchScope?
     @Environment(\.appearsActive) private var active
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         HStack(spacing: 2) {
-            field
-            filter
-            Button("Close search", systemImage: "xmark.circle.fill", action: close)
+            field(for: workspace.searchScope)
+            if !workspace.mailbox.isCollection { RecipientFilter(workspace: workspace) }
+            Button("Close search", systemImage: "xmark.circle.fill", action: workspace.closeSearch)
                 .buttonStyle(ToolbarIconStyle())
                 .help("Close search (Esc)")
         }
@@ -55,7 +25,20 @@ struct SearchBar<Filter: View>: View {
         .padding(.vertical, 6)
     }
 
-    private var field: some View {
+    private func query(in scope: SearchScope) -> Binding<String> {
+        Binding(
+            get: { workspace.searchText },
+            set: { commit($0, from: scope) })
+    }
+
+    private func commit(_ text: String, from scope: SearchScope) {
+        let wasReplaced = scope != workspace.searchScope
+        if !wasReplaced { workspace.search(for: text) }
+    }
+
+    private var pending: Bool { !workspace.mailbox.isCollection && workspace.session.pendingSearch != nil }
+
+    private func field(for scope: SearchScope) -> some View {
         HStack(spacing: 0) {
             SearchCue(pending: pending)
                 .frame(width: theme.iconColumn)
@@ -63,25 +46,26 @@ struct SearchBar<Filter: View>: View {
                 .overlay {
                     Color.clear
                         .contentShape(.rect)
-                        .onTapGesture { focused = true }
+                        .onTapGesture { focus = scope }
                         .pointerStyle(.horizontalText)
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHidden(true)
                 }
-            TextField("Search this section", text: $text)
+            TextField("Search this section", text: query(in: scope))
                 .textFieldStyle(.plain)
-                .focused($focused)
+                .focused($focus, equals: scope)
                 .modifier(
                     FieldFocus(
-                        workspace: workspace, value: true, trigger: .search(workspace.session.searchRequest),
-                        resting: false, focus: $focused)
+                        workspace: workspace, value: scope, trigger: .search(workspace.session.searchRequest),
+                        resting: nil, focus: $focus)
                 )
-                .onSubmit { focused = false }
-                .onExitCommand(perform: close)
+                .onSubmit { focus = nil }
+                .onExitCommand(perform: workspace.closeSearch)
+                .id(scope)
                 .padding(.trailing, 6)
         }
         .overlay {
-            if focused && active {
+            if focus == scope && active {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(theme.colors.commandSelection.outline, lineWidth: 1.5)
                     .allowsHitTesting(false)
@@ -90,9 +74,25 @@ struct SearchBar<Filter: View>: View {
     }
 }
 
-extension SearchBar where Filter == EmptyView {
-    init(workspace: Workspace, text: Binding<String>, close: @escaping () -> Void) {
-        self.init(workspace: workspace, text: text, close: close) { EmptyView() }
+private struct RecipientFilter: View {
+    let workspace: Workspace
+
+    private var recipients: [String] {
+        let senders = workspace.senderChoices
+        return senders + workspace.session.mail.aliases.filter { !senders.contains($0) }
+    }
+
+    var body: some View {
+        Menu("Filter by recipient", systemImage: "line.3.horizontal.decrease.circle") {
+            ForEach(recipients, id: \.self) { address in
+                Button(address) { workspace.filter("to:" + address) }
+            }
+        }
+        .menuStyle(.button)
+        .buttonStyle(ToolbarIconStyle())
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Filter by recipient")
     }
 }
 
