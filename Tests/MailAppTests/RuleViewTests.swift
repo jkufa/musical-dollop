@@ -6,12 +6,28 @@ import Testing
 
 @MainActor
 struct RuleSheetWindow {
+    enum Shortcut: String {
+        case `return` = "\r"
+        case escape = "\u{1b}"
+        case undo = "z"
+
+        var code: UInt16 {
+            switch self {
+            case .return: 36
+            case .escape: 53
+            case .undo: 6
+            }
+        }
+    }
+
     let window: NSWindow
     let host: NSView
 
     init(_ content: some View) {
         _ = NSApplication.shared
-        host = NSHostingView(rootView: content.background(Color(nsColor: .windowBackgroundColor)))
+        host = NSHostingView(
+            rootView: content.background(Color(nsColor: .windowBackgroundColor))
+                .environment(\.accessibilityEnabled, true))
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .titled, backing: .buffered,
             defer: false)
@@ -20,15 +36,67 @@ struct RuleSheetWindow {
         host.layoutSubtreeIfNeeded()
     }
 
-    var controls: [NSControl] {
-        @MainActor func collect(_ view: NSView) -> [NSControl] {
-            [view as? NSControl].compactMap(\.self) + view.subviews.flatMap { collect($0) }
+    private var elementsUnderPointer: [SheetControl] {
+        let step = NSSize(width: 20, height: 10)
+        let columns = Array(stride(from: step.width / 2, to: host.bounds.width, by: step.width))
+        let rows = Array(stride(from: step.height / 2, to: host.bounds.height, by: step.height))
+        let points = rows.flatMap { row in columns.map { NSPoint(x: $0, y: row) } }
+        return points.reduce(into: []) { found, point in
+            let location = window.convertPoint(toScreen: host.convert(point, to: nil))
+            guard let element = host.accessibilityHitTest(location) as? NSObject else { return }
+            let control = SheetControl(element)
+            if !found.contains(where: control.matches) { found.append(control) }
+        }
+    }
+
+    var checkboxes: [SheetControl] { elementsUnderPointer.filter { $0.role == .checkBox && !$0.isSwitch } }
+    var switches: [SheetControl] { elementsUnderPointer.filter(\.isSwitch) }
+
+    func button(_ name: String) -> SheetControl? {
+        elementsUnderPointer.first { $0.role == .button && !$0.isSwitch && $0.name == name }
+    }
+
+    func press(_ name: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let control = try #require(
+            self.button(name), "No “\(name)” in \(summary)", sourceLocation: sourceLocation)
+        try control.press(sourceLocation: sourceLocation)
+    }
+
+    func send(_ shortcut: Shortcut, _ modifiers: NSEvent.ModifierFlags = []) throws -> Bool {
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                characters: shortcut.rawValue, charactersIgnoringModifiers: shortcut.rawValue, isARepeat: false,
+                keyCode: shortcut.code))
+        return window.performKeyEquivalent(with: event)
+    }
+
+    func frame(of control: SheetControl) -> NSRect {
+        host.convert(window.convertFromScreen(control.frame), from: nil)
+    }
+
+    func scrollToEnd() {
+        guard let scroll = views(NSScrollView.self).first, let document = scroll.documentView else { return }
+        document.scroll(NSPoint(x: 0, y: document.isFlipped ? document.bounds.maxY : document.bounds.minY))
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func button(drawing control: SheetControl) -> NSButton? {
+        let frame = frame(of: control).insetBy(dx: -2, dy: -2)
+        return views(NSButton.self).first { frame.contains($0.convert($0.bounds, to: host)) }
+    }
+
+    private func views<View: NSView>(_: View.Type) -> [View] {
+        func collect(_ view: NSView) -> [View] {
+            [view as? View].compactMap(\.self) + view.subviews.flatMap(collect)
         }
         return collect(host)
     }
 
-    func button(_ key: String) -> NSButton? {
-        controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == key }
+    var summary: String {
+        let version = ProcessInfo.processInfo.operatingSystemVersionString
+        let drawn = views(NSControl.self).map { "\(type(of: $0))" }
+        return "\(version): \(elementsUnderPointer.map(\.summary)), drawn by \(drawn)"
     }
 
     func layout() async {
@@ -62,7 +130,8 @@ struct RuleViewTests {
         return host.fittingSize
     }
 
-    @Test func undoInRulesTargetsTheChosenAccountEvenWhenTheMailWindowShowsAnother() async throws {
+    @Test(arguments: [false, true])
+    func undoInRulesTargetsTheChosenAccountEvenWhenTheMailWindowShowsAnother(byKey: Bool) async throws {
         try await RuleTrial.run { trial in
             let personal = trial.workspace
             let work = trial.other
@@ -77,11 +146,10 @@ struct RuleViewTests {
             let pane = RulesPane(accounts: trial.center, draft: .constant(nil), chosen: .constant(.personal))
             let sheet = RuleSheetWindow(pane.frame(width: 500, height: 500))
             defer { sheet.close() }
-            try await trial.wait { sheet.button("z") != nil }
-            let undo = try #require(sheet.button("z"))
-            #expect(undo.keyEquivalentModifierMask.contains(.command))
-            undo.performClick(nil)
-            try await trial.wait { personal.session.rules.isEmpty }
+            let undo = "Undo rule change in Personal"
+            try await trial.wait(in: sheet) { sheet.button(undo) != nil }
+            if byKey { #expect(try sheet.send(.undo, .command)) } else { try sheet.press(undo) }
+            try await trial.wait(in: sheet) { personal.session.rules.isEmpty }
             #expect(try personal.inFocus(RuleTrial.first))
             #expect(try !work.inFocus(RuleTrial.first))
             #expect(trial.center.current === work)
@@ -105,8 +173,8 @@ struct RuleViewTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func applyingEarlierMatchesUsesTheBatchShownWhenSelected(include: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func applyingEarlierMatchesUsesTheBatchShownWhenSelected(include: Bool, byKey: Bool) async throws {
         try await RuleTrial.run { trial in
             let workspace = trial.workspace
             var draft = RuleDraft()
@@ -117,15 +185,17 @@ struct RuleViewTests {
             let editor = RuleEditor(workspace: workspace, draft: draft) { workspace.ruleDraft = nil }
             let sheet = RuleSheetWindow(editor.frame(width: 500, height: 500))
             defer { sheet.close() }
-            try await trial.wait { sheet.controls.contains { $0 is NSSwitch } }
-            let toggle = try #require(sheet.controls.first { $0 is NSSwitch } as? NSSwitch)
-            toggle.performClick(nil)
-            try await trial.wait { toggle.state == .on }
+            try await trial.wait(in: sheet) {
+                sheet.scrollToEnd()
+                return !sheet.switches.isEmpty
+            }
+            let toggle = try #require(sheet.switches.first)
+            try toggle.press()
+            try await trial.wait(in: sheet) { toggle.isOn }
             await trial.receive(RuleTrial.next)
             sheet.host.layoutSubtreeIfNeeded()
-            let save = try #require(sheet.button("\r"))
-            save.performClick(nil)
-            try await trial.wait { workspace.ruleDraft == nil }
+            if byKey { #expect(try sheet.send(.return)) } else { try sheet.press("Create Rule") }
+            try await trial.wait(in: sheet) { workspace.ruleDraft == nil }
             #expect(try workspace.inFocus(RuleTrial.first) == include)
             let target = try workspace.offer(RuleTrial.first).target
             #expect(workspace.session.mail.suggestionRequest(for: target, categories: []) == nil)

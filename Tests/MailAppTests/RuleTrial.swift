@@ -127,7 +127,10 @@ struct RuleTrial {
         await refresh()
     }
 
-    func wait(for condition: () async -> Bool) async throws {
+    func wait(
+        in sheet: RuleSheetWindow? = nil, sourceLocation: SourceLocation = #_sourceLocation,
+        for condition: () async -> Bool
+    ) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         var turns = 0
         while !(await condition()) && (turns < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline) {
@@ -135,7 +138,8 @@ struct RuleTrial {
             RunLoop.letSwiftUIApplyPendingState()
             turns += 1
         }
-        try #require(await condition())
+        let met = await condition()
+        try #require(met, "\(sheet?.summary ?? "Timed out")", sourceLocation: sourceLocation)
     }
 }
 

@@ -17,7 +17,9 @@ final class PreviewWindow {
             styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let base = ReaderServices(open: { _ in Issue.record("The preview called the system link opener.") })
-        let mail = NSHostingView(rootView: MailWindow(workspace: workspace).environment(\.readerServices, base))
+        let mail = NSHostingView(
+            rootView: MailWindow(workspace: workspace).environment(\.readerServices, base)
+                .environment(\.accessibilityEnabled, true))
         mail.sizingOptions = []
         host = mail
         window.contentView = host
@@ -83,9 +85,33 @@ final class PreviewWindow {
     func pressLoad() throws {
         let document = try #require(body(in: host)?.navigationDelegate as? ReaderDocument)
         try #require(document.remote == .blocked)
-        let controls = try readerButtons().filter { $0.controlSize == .small && $0.isBordered }
-        try #require(controls.count == 1)
-        controls[0].performClick(nil)
+        let buttons = try accessibleButtonsAroundMessage()
+        let load = buttons.filter { $0.accessibilityLabel?() == "Load Remote Images" }
+        let seen = buttons.map { "“\($0.accessibilityLabel?() ?? "")” \(type(of: $0))" }
+        let version = ProcessInfo.processInfo.operatingSystemVersionString
+        try #require(load.count == 1, "\(version): \(seen)")
+        try #require(load[0].isAccessibilityEnabled?() == true)
+        try #require(load[0].accessibilityPerformPress?() == true)
+    }
+
+    private func accessibleButtonsAroundMessage() throws -> [AnyObject] {
+        let web = try #require(body(in: host))
+        let scroller = try #require(web.enclosingScrollView)
+        let panes = Array(sequence(first: scroller as NSView, next: \.superview).prefix { $0 !== host }) + [host]
+        let visible = host.convert(scroller.contentView.bounds, from: scroller.contentView).intersection(host.bounds)
+        let message = host.convert(web.bounds, from: web)
+        let step = 10.0
+        let columns = Array(stride(from: visible.minX + step / 2, to: visible.maxX, by: step))
+        let rows = Array(stride(from: visible.minY + step / 2, to: visible.maxY, by: step))
+        let points = rows.flatMap { row in columns.map { NSPoint(x: $0, y: row) } }
+        return points.filter { !message.contains($0) }.reduce(into: []) { found, point in
+            let location = window.convertPoint(toScreen: host.convert(point, to: nil))
+            let hits = panes.lazy.compactMap { $0.accessibilityHitTest(location) as AnyObject? }
+            guard let element = hits.first(where: { $0.accessibilityRole?() == .button }),
+                !found.contains(where: { $0 === element })
+            else { return }
+            found.append(element)
+        }
     }
 
     func shield() async throws {

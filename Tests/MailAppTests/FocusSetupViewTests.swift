@@ -19,22 +19,24 @@ struct FocusSetupViewTests {
         return sheet
     }
 
-    private func checkboxes(_ sheet: RuleSheetWindow) -> [NSButton] {
-        sheet.controls.compactMap { $0 as? NSButton }.filter { button in
-            (button.cell as? NSButtonCell)?.showsStateBy.isEmpty == false
-        }
-    }
+    private func removal(_ setup: FocusSetup) -> String { "Remove \(setup.removalCount) from Focus" }
 
     private func waitForReview(_ sheet: RuleSheetWindow, in trial: RuleTrial) async throws {
-        try await trial.wait {
+        let setup = try #require(trial.center.focusSetup)
+        try await trial.wait(in: sheet) {
             sheet.host.layoutSubtreeIfNeeded()
-            return trial.center.focusSetup?.step == .reviewing
-                && sheet.button("\r")?.keyEquivalentModifierMask.contains(.command) == true
+            return setup.step == .reviewing && sheet.button(removal(setup)) != nil
         }
+        #expect(try !sheet.send(.return))
+        #expect(trial.center.focusSetup?.step == .reviewing)
     }
 
-    private func pressSpace(on control: NSView, in sheet: RuleSheetWindow) throws {
-        try #require(sheet.window.makeFirstResponder(control))
+    private func pressSpace(on control: SheetControl, in sheet: RuleSheetWindow) throws {
+        if let button = sheet.button(drawing: control) {
+            try #require(sheet.window.makeFirstResponder(button))
+        } else {
+            try control.focus()
+        }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             let event = try #require(
                 NSEvent.keyEvent(
@@ -52,10 +54,10 @@ struct FocusSetupViewTests {
                 eventNumber: count, clickCount: count, pressure: 0))
     }
 
-    private func returnKey(repeating: Bool, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+    private func returnKey(repeating: Bool) throws -> NSEvent {
         try #require(
             NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0, context: nil,
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                 characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36))
     }
 
@@ -66,13 +68,11 @@ struct FocusSetupViewTests {
             let setup = try #require(trial.center.focusSetup)
             for account in setup.accounts { account.skipped = [.kind(.linkedInJobs)] }
             await sheet.layout()
-            #expect(try sheet.window.performKeyEquivalent(with: returnKey(repeating: false)))
+            #expect(try sheet.send(.return))
             try await waitForReview(sheet, in: trial)
-            #expect(try !sheet.window.performKeyEquivalent(with: returnKey(repeating: false)))
             #expect(try trial.workspace.inFocus(RuleTrial.first) && trial.other.inFocus(RuleTrial.first))
-            let confirm = try returnKey(repeating: false, modifiers: .command)
-            #expect(sheet.window.performKeyEquivalent(with: confirm))
-            try await trial.wait { !trial.center.presented }
+            #expect(try sheet.send(.return, .command))
+            try await trial.wait(in: sheet) { !trial.center.presented }
             #expect(try !trial.workspace.inFocus(RuleTrial.first) && !trial.other.inFocus(RuleTrial.first))
         }
     }
@@ -115,13 +115,12 @@ struct FocusSetupViewTests {
         }
     }
 
-    private func capture(_ sheet: RuleSheetWindow, _ name: String) async throws {
+    private func capture(_ sheet: RuleSheetWindow, _ name: String, buttons: [String]) async throws {
         await sheet.layout()
         #expect(sheet.host.fittingSize.width <= 530 && sheet.host.fittingSize.height <= 520)
-        for key in ["\r", "\u{1b}"] {
-            let button = try #require(sheet.button(key))
-            let frame = button.convert(button.bounds, to: sheet.host)
-            #expect(sheet.host.bounds.contains(frame) && button.isEnabled)
+        for title in buttons {
+            let button = try #require(sheet.button(title), "No “\(title)” in \(sheet.summary)")
+            #expect(sheet.host.bounds.contains(sheet.frame(of: button)) && button.isEnabled)
         }
         try sheet.saveImage(name)
     }
@@ -134,21 +133,20 @@ struct FocusSetupViewTests {
             defer { sheet.close() }
             let setup = try #require(trial.center.focusSetup)
             for account in setup.accounts { account.skipped = [.kind(.linkedInJobs)] }
-            try await capture(sheet, "setup" + suffix)
-            let switches = sheet.controls.compactMap { $0 as? NSSwitch }
-            #expect(switches.count == 2)
+            try await capture(sheet, "setup" + suffix, buttons: ["Save", setup.closeTitle])
+            let switches = sheet.switches
+            #expect(switches.count == 2, "\(sheet.summary)")
             for toggle in switches {
-                let frame = toggle.convert(toggle.bounds, to: sheet.host)
-                #expect(sheet.host.bounds.contains(frame) && toggle.state == .on)
+                #expect(sheet.host.bounds.contains(sheet.frame(of: toggle)) && toggle.isOn)
             }
-            sheet.button("\r")?.performClick(nil)
+            try sheet.press("Save")
             try await waitForReview(sheet, in: trial)
             setup.accounts.first { $0.id == .work }?.kept = [try trial.other.offer(RuleTrial.next).target]
-            try await trial.wait { checkboxes(sheet).count { $0.state == .off } == 1 }
-            try await capture(sheet, "review" + suffix)
+            try await trial.wait(in: sheet) { sheet.checkboxes.count { !$0.isOn } == 1 }
+            try await capture(sheet, "review" + suffix, buttons: [removal(setup), setup.closeTitle])
             #expect(trial.workspace.inbox.threads.count == mail.count)
-            sheet.button("\r")?.performClick(nil)
-            try await trial.wait { !trial.center.presented }
+            try sheet.press(removal(setup))
+            try await trial.wait(in: sheet) { !trial.center.presented }
             #expect(try !trial.workspace.inFocus(RuleTrial.first) && !trial.other.inFocus(RuleTrial.first))
             #expect(try !trial.workspace.inFocus(RuleTrial.next) && trial.other.inFocus(RuleTrial.next))
         }
@@ -159,25 +157,33 @@ struct FocusSetupViewTests {
             let sheet = open(trial)
             defer { sheet.close() }
             await sheet.layout()
-            try await trial.wait { checkboxes(sheet).count == 4 }
-            let boxes = checkboxes(sheet)
-            #expect(boxes.allSatisfy { $0.state == .on })
+            try await trial.wait(in: sheet) { sheet.checkboxes.count == 4 }
+            let boxes = sheet.checkboxes
+            let unchecked = boxes.filter { !$0.isOn }
+            #expect(unchecked.isEmpty)
             let setup = try #require(trial.center.focusSetup)
             try pressSpace(on: try #require(boxes.first), in: sheet)
-            try await trial.wait { setup.accounts.flatMap(\.skipped).count == 1 }
+            try await trial.wait(in: sheet) { setup.accounts.flatMap(\.skipped).count == 1 }
             let skipped = setup.accounts.flatMap(\.skipped)
-            sheet.button("\r")?.performClick(nil)
+            try sheet.press("Save")
             try await waitForReview(sheet, in: trial)
             let rules = trial.workspace.session.rules + trial.other.session.rules
             #expect(rules.count == 4 && rules.filter { $0.include == false }.map(\.match) == skipped)
         }
     }
 
-    @Test func escapeSkipsSetupAndKeepsEverythingDuringReview() async throws {
+    private func dismiss(_ sheet: RuleSheetWindow, _ title: String, byKey: Bool) throws {
+        _ = try #require(sheet.button(title), "No “\(title)” in \(sheet.summary)")
+        guard byKey else { return try sheet.press(title) }
+        #expect(try sheet.send(.escape))
+    }
+
+    @Test(arguments: [false, true])
+    func escapeSkipsSetupAndKeepsEverythingDuringReview(byKey: Bool) async throws {
         try await RuleTrial.run { trial in
             let first = open(trial)
-            first.button("\u{1b}")?.performClick(nil)
-            try await trial.wait { !trial.center.presented }
+            try dismiss(first, "Not Now", byKey: byKey)
+            try await trial.wait(in: first) { !trial.center.presented }
             first.close()
             #expect(trial.workspace.session.rules.isEmpty && !trial.workspace.offersFocusSetup)
 
@@ -185,25 +191,27 @@ struct FocusSetupViewTests {
             defer { sheet.close() }
             let setup = try #require(trial.center.focusSetup)
             for account in setup.accounts { account.skipped = [.kind(.linkedInJobs)] }
-            sheet.button("\r")?.performClick(nil)
+            try sheet.press("Save")
             try await waitForReview(sheet, in: trial)
-            sheet.button("\u{1b}")?.performClick(nil)
-            try await trial.wait { !trial.center.presented }
+            try dismiss(sheet, "Keep All", byKey: byKey)
+            try await trial.wait(in: sheet) { !trial.center.presented }
             #expect(try trial.workspace.inFocus(RuleTrial.first) && trial.workspace.session.rules.count == 1)
             await trial.receive(RuleTrial.next)
             #expect(try !trial.workspace.inFocus(RuleTrial.next))
         }
     }
 
-    @Test func anEmptySetupExplainsItselfAndReturnsToAccounts() async throws {
+    @Test(arguments: [false, true])
+    func anEmptySetupExplainsItselfAndReturnsToAccounts(byKey: Bool) async throws {
         try await RuleTrial.run([]) { trial in
             trial.center.openFocusSetup(fromAccounts: true)
             let sheet = RuleSheetWindow(AccountsView(accounts: trial.center))
             defer { sheet.close() }
             await sheet.layout()
-            #expect(sheet.button("\r") == nil)
-            sheet.button("\u{1b}")?.performClick(nil)
-            try await trial.wait { trial.center.focusSetup == nil }
+            #expect(sheet.button("Save") == nil)
+            #expect(try !sheet.send(.return))
+            try dismiss(sheet, "Done", byKey: byKey)
+            try await trial.wait(in: sheet) { trial.center.focusSetup == nil }
             #expect(trial.center.presented)
         }
     }
