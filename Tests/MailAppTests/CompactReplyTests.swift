@@ -25,7 +25,7 @@ struct CompactReplyTests {
         let messageLine = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .title3))
         let visibleText = try reader.maxY - app.message.minY
         #expect(visibleText >= 2 * messageLine + PlainMessage.lineSpacing)
-        #expect((220...230).contains(reader.height + 2 * FocusRing.clearance))
+        #expect(reader.height >= 220)
         let editorLine = NSLayoutManager().defaultLineHeight(for: MailTheme(density: .comfortable).editorFont)
         #expect(try app.editor.height >= 4 * editorLine)
         try app.expectEverythingFits()
@@ -50,8 +50,23 @@ struct CompactReplyTests {
         try app.expectEverythingFits()
     }
 
-    @Test func pausingSendingAtTheSmallestHeightOnlyShortensTheEditor() throws {
-        let app = CompactWindow(height: 550, workspace: Self.paused())
+    @Test(arguments: compactHeights)
+    func aReplyLeavesTheLatestMessageReadableBelowAnEarlierPreview(height: CGFloat) throws {
+        let app = CompactWindow(height: height)
+        defer { app.close() }
+        app.workspace.select(6)
+        app.layOut()
+        try #require(app.workspace.inbox.selected?.messages.count == 2)
+        app.run(.reply)
+        let line = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .title3))
+        let visible = try app.reader.maxY - app.message.minY
+        #expect(visible >= 2 * line + PlainMessage.lineSpacing)
+        try app.expectEverythingFits()
+    }
+
+    @Test(arguments: compactHeights)
+    func pausingSendingOnlyShortensTheEditor(height: CGFloat) throws {
+        let app = CompactWindow(height: height, workspace: Self.paused())
         defer { app.close() }
         app.workspace.connection?.sendingEnabled = true
         app.run(.reply)

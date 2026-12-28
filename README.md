@@ -272,7 +272,8 @@ Press **⌘F** or click Search and start typing or paste with ⌘V to search the
 While Search has focus, ⌘Return leaves any open draft unsent. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. A reply stays
 open while its conversation stays selected. Press Escape in the search field to clear the
-query and close search. If you were writing, you can continue at the same insertion point.
+query and close search. If you were writing, you can continue in the same field with the
+same selection, even if the search found no messages.
 Press Escape again to fold the reply.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
@@ -361,9 +362,10 @@ The same motion follows a category or Focus change that removes a row. Clear the
 conversation in unfiltered Focus and the checkmark bounces once. Undo brings the
 conversation straight back.
 
-The command palette and toasts ease into place. The reader makes room as you open a reply
-and fills the space as you fold it back to a single line. Reopen the draft and your cursor
-returns to where you left it.
+The command palette and toasts ease into place. In a short window, the reply editor
+gets shorter so you can still read the conversation. Adding recipients or attachments
+can leave less space for the message. Scroll the reader to see more, or press Escape
+to fold the reply to a single line. Reopen it and your cursor returns to where you left it.
 
 Showing up to six collapsed messages fades in their headers. Expand one and its arrow
 turns as the message opens. If you’re watching

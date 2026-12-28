@@ -3,6 +3,7 @@ import SwiftUI
 
 struct Composer: View {
     static let replyBodyHeight: CGFloat = 170
+    private static let minimumBodyHeight: CGFloat = 68
 
     let workspace: Workspace
     @Bindable var editor: DraftEditor
@@ -14,12 +15,14 @@ struct Composer: View {
         VStack(alignment: .leading, spacing: Self.spacing) {
             header
             Divider()
-            DraftText(editor: editor, covered: workspace.palette)
-                .frame(
-                    minHeight: 68, idealHeight: bodyHeight(128),
-                    maxHeight: isReply ? bodyHeight(Self.replyBodyHeight) : .infinity)
-            AttachmentStrip(editor: editor)
-            if !workspace.sendingAllowed { sendingStatus }
+            VStack(alignment: .leading, spacing: Self.spacing) {
+                DraftText(editor: editor, covered: workspace.palette).frame(minHeight: Self.minimumBodyHeight)
+                AttachmentStrip(editor: editor)
+                if !workspace.sendingAllowed { sendingStatus }
+            }
+            .frame(
+                minHeight: replyMinimum,
+                idealHeight: 128, maxHeight: isReply ? Self.replyBodyHeight : .infinity)
             actions
         }
         .padding(16)
@@ -34,12 +37,13 @@ struct Composer: View {
 
     private var isReply: Bool { editor.draft.threadID != nil }
 
-    private var openingHeader: String? {
-        !isReply && editor.draft.recipient.isEmpty ? "To" : nil
+    private var replyMinimum: CGFloat? {
+        guard isReply, workspace.connection != nil else { return nil }
+        return Self.minimumBodyHeight + theme.toolTarget + Self.spacing
     }
 
-    private func bodyHeight(_ height: CGFloat) -> CGFloat {
-        workspace.sendingAllowed ? height : height - theme.toolTarget - Self.spacing
+    private var openingHeader: String? {
+        !isReply && editor.draft.recipient.isEmpty ? "To" : nil
     }
 
     private var header: some View {

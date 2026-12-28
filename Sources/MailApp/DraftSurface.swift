@@ -148,7 +148,7 @@ private nonisolated struct DraftOutline: InsettableShape {
 
 private nonisolated struct DraftLayout: Layout {
     static let gap: CGFloat = 12
-    static let visibleConversation: CGFloat = 198
+    static let visibleConversation: CGFloat = 222
     let extent: DraftExtent
     let editing: Bool
     let otherHeight: CGFloat
