@@ -235,8 +235,15 @@ public final class PrivateImages: Sendable {
     @concurrent
     @_spi(Pacing)
     public func receive(_ html: ReaderHTML) async {
+        await receive([html])
+    }
+
+    @concurrent
+    @_spi(Pacing)
+    public func receive(_ delivery: [ReaderHTML]) async {
         let (policy, epoch) = shelf.rules
-        await fetch(wanted(in: html, policy: policy), for: nil, epoch: epoch)
+        let images = delivery.flatMap { wanted(in: $0, policy: policy) }
+        await fetch(images, for: nil, epoch: epoch)
         await dispatcher.resume(epoch: epoch)
     }
 

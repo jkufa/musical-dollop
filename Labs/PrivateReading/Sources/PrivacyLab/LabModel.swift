@@ -124,9 +124,7 @@ final class LabModel {
         ].compactMap(Self.prepare)
         messages = Array((arrivals + messages).prefix(Self.messageLimit))
         guard protection == .background else { return }
-        Task { [images] in
-            for item in arrivals { await images?.receive(item.html) }
-        }
+        Task { [images] in await images?.receive(arrivals.map(\.html)) }
     }
 
     func open(_ id: String?) {
