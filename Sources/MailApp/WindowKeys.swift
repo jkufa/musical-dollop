@@ -113,10 +113,7 @@ struct WindowKeys: NSViewRepresentable {
                     return event
                 }
                 let searching = (window.firstResponder as? NSTextView)?.delegate is PaletteField
-                if workspace.palette != searching, let content = window.contentView {
-                    content.needsLayout = true
-                    content.layoutSubtreeIfNeeded()
-                }
+                if workspace.palette != searching { finishFocusTransfer() }
                 let awaitsField = awaitsOpeningField(for: event, in: window)
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
@@ -138,11 +135,13 @@ struct WindowKeys: NSViewRepresentable {
             let session = workspace.session
             let search = session.searchRequest
             let draft = session.editor?.id
+            let listHadFocus = !session.zen && window?.firstResponder is ConversationTable
             guard workspace.handleKey(event, editing: editing, composing: composing) else { return false }
             guard workspace.session === session else {
                 opening = nil
                 return true
             }
+            if listHadFocus, session.zen { finishFocusTransfer() }
             if search != session.searchRequest {
                 opening = .search(session.searchRequest)
             } else if draft != session.editor?.id {
@@ -150,11 +149,14 @@ struct WindowKeys: NSViewRepresentable {
             } else {
                 return true
             }
-            if opening != nil, !workspace.palette, let root = window?.contentView {
-                root.needsLayout = true
-                root.layoutSubtreeIfNeeded()
-            }
+            if opening != nil, !workspace.palette { finishFocusTransfer() }
             return true
+        }
+
+        private func finishFocusTransfer() {
+            guard let root = window?.contentView else { return }
+            root.needsLayout = true
+            root.layoutSubtreeIfNeeded()
         }
     }
 }

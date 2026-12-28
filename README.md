@@ -263,7 +263,8 @@ Opening a conversation clears its unread dot. A new unread reply from someone el
 The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
 listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
-Closing the palette returns focus to the previous view when it’s still available.
+You can press ⌘K and start typing immediately after entering Zen Mode. Closing the palette returns focus
+to the previous view when it’s still available.
 
 ## Reading HTML mail
 
