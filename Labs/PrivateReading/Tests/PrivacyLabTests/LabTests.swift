@@ -146,6 +146,28 @@ struct LabTests {
         await running.value
     }
 
+    @Test func cancellingAsTheFirstMessagesArriveStopsTheLab() async {
+        let model = LabModel(executable: built, protection: .strict)
+        let running = Task { await model.start() }
+        withObservationTracking {
+            _ = model.messages
+        } onChange: {
+            running.cancel()
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(20))
+            Issue.record("The lab never delivered its first messages.")
+            running.cancel()
+        }
+        defer { timeout.cancel() }
+        await running.value
+        #expect(running.isCancelled)
+        #expect(model.phase == .starting)
+        #expect(model.messages.isEmpty)
+        #expect(!model.relayRunning)
+        await model.stop()
+    }
+
     @Test func reopeningTheLabKeepsStrictProtectionAndStartsClean() async throws {
         let model = LabModel(
             executable: built, schedule: FetchSchedule(delay: .zero...(.zero), spacing: .zero...(.zero)))
