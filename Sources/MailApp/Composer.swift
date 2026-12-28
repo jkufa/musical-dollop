@@ -16,13 +16,11 @@ struct Composer: View {
             header
             Divider()
             VStack(alignment: .leading, spacing: Self.spacing) {
-                DraftText(editor: editor, covered: workspace.palette).frame(minHeight: Self.minimumBodyHeight)
+                DraftText(editor: editor, covered: workspace.palette).frame(minHeight: editorMinimum)
                 AttachmentStrip(editor: editor)
                 if !workspace.sendingAllowed { sendingStatus }
             }
-            .frame(
-                minHeight: replyMinimum,
-                idealHeight: 128, maxHeight: isReply ? Self.replyBodyHeight : .infinity)
+            .frame(idealHeight: 128, maxHeight: isReply ? Self.replyBodyHeight : .infinity)
             actions
         }
         .padding(16)
@@ -37,9 +35,10 @@ struct Composer: View {
 
     private var isReply: Bool { editor.draft.threadID != nil }
 
-    private var replyMinimum: CGFloat? {
-        guard isReply, workspace.connection != nil else { return nil }
-        return Self.minimumBodyHeight + theme.toolTarget + Self.spacing
+    private var editorMinimum: CGFloat {
+        guard isReply, workspace.connection?.sendingEnabled == true else { return Self.minimumBodyHeight }
+        let pausedStatusHeight = theme.toolTarget + Self.spacing
+        return Self.minimumBodyHeight + pausedStatusHeight
     }
 
     private var openingHeader: String? {

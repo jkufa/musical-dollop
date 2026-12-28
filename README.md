@@ -362,8 +362,9 @@ The same motion follows a category or Focus change that removes a row. Clear the
 conversation in unfiltered Focus and the checkmark bounces once. Undo brings the
 conversation straight back.
 
-The command palette and toasts ease into place. In a short window, the reply editor
-gets shorter so you can still read the conversation. Adding recipients or attachments
+The command palette and toasts ease into place. When you open a reply, the message
+keeps its line breaks even if macOS adds a scroll bar. In a short window, the editor
+shrinks so you can still read the conversation. Adding recipients or attachments
 can leave less space for the message. Scroll the reader to see more, or press Escape
 to fold the reply to a single line. Reopen it and your cursor returns to where you left it.
 

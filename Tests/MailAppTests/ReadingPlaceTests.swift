@@ -399,7 +399,7 @@ struct ReadingPlaceTests {
         try await checkArrival(framesShown: framesShown, scrollBar: NSScroller.preferredScrollerStyle)
     }
 
-    @Test func scrollingOnArrivalContinuesAsTheScrollBarNarrowsTheText() async throws {
+    @Test func scrollingOnArrivalContinuesWithAlwaysVisibleScrollBars() async throws {
         try await checkArrival(framesShown: 0, scrollBar: .legacy)
     }
 

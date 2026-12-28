@@ -20,7 +20,9 @@ struct CompactReplyTests {
     func aReplyLeavesRoomToReadAndWrite(height: CGFloat) throws {
         let app = CompactWindow(height: height)
         defer { app.close() }
+        let original = try app.message
         app.run(.reply)
+        #expect(try app.message == original)
         let reader = try app.reader
         let messageLine = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .title3))
         let visibleText = try reader.maxY - app.message.minY
@@ -64,12 +66,18 @@ struct CompactReplyTests {
         try app.expectEverythingFits()
     }
 
-    @Test(arguments: compactHeights)
-    func pausingSendingOnlyShortensTheEditor(height: CGFloat) throws {
+    @Test(arguments: compactHeights, [false, true])
+    func pausingSendingOnlyShortensTheEditor(height: CGFloat, attached: Bool) throws {
         let app = CompactWindow(height: height, workspace: Self.paused())
         defer { app.close() }
         app.workspace.connection?.sendingEnabled = true
         app.run(.reply)
+        if attached {
+            let editor = try #require(app.workspace.editor)
+            try editor.draft.attach(name: "plan.txt", data: Data())
+            app.layOut()
+            #expect(try app.attachments != nil)
+        }
         let before = try (app.reader, app.fields, app.editor, app.control("Discard draft"))
         app.workspace.connection?.sendingEnabled = false
         app.layOut()
@@ -78,6 +86,7 @@ struct CompactReplyTests {
         #expect(try app.fields == before.1)
         #expect(try app.editor.minY == before.2.minY && app.editor.height < before.2.height)
         #expect(app.control("Discard draft") == before.3)
+        try app.expectEverythingFits()
     }
 
     @Test(arguments: [CGFloat(640), 780, 1_000])

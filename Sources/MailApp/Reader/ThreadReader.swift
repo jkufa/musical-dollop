@@ -13,8 +13,8 @@ struct ThreadReader: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                column {
+            ReaderScrollView(reading: reading, workspace: workspace) {
+                VStack(alignment: .leading, spacing: 0) {
                     subject
                     EarlierMessages(
                         thread: thread, workspace: workspace,
@@ -31,10 +31,7 @@ struct ThreadReader: View {
                     MessageBodyView(message: thread.latest, workspace: workspace)
                         .id(thread.latest.id)
                 }
-                .padding(.bottom, theme.readerInset - FocusRing.clearance)
-                .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
-            .padding(.vertical, FocusRing.clearance)
             .environment(\.readingPosition, position)
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
@@ -105,13 +102,27 @@ struct ThreadReader: View {
             }
         }
     }
+}
 
-    private func column(@ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .frame(maxWidth: theme.readerWidth, alignment: .leading)
-            .padding(.horizontal, theme.readerInset)
-            .padding(.top, theme.readerInset - FocusRing.clearance)
-            .frame(maxWidth: .infinity)
+struct ReaderScrollView<Content: View>: View {
+    let reading: Bool
+    let workspace: Workspace?
+    @ViewBuilder let content: Content
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        GeometryReader { pane in
+            let columnWidth = min(theme.readerWidth, max(0, pane.size.width - 2 * theme.readerInset))
+            ScrollView {
+                content
+                    .frame(width: columnWidth, alignment: .leading)
+                    .padding(.leading, (pane.size.width - columnWidth) / 2)
+                    .padding(.vertical, theme.readerInset - FocusRing.clearance)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background { ReadingFocus(reading: reading, workspace: workspace) }
+            }
+        }
+        .padding(.vertical, FocusRing.clearance)
     }
 }
 
