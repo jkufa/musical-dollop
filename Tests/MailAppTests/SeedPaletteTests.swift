@@ -29,9 +29,9 @@ struct SeedPaletteTests {
         Self.expectGeneratedPairsPass(try Self.palette(hex, neutrals))
     }
 
-    @Test(arguments: NeutralStyle.allCases, [MaterialEstimate.macOS15, .macOS26])
-    func aGridOfSeedsMeetsEveryGeneratedPair(_ neutrals: NeutralStyle, material: MaterialEstimate) async {
-        let system = PaletteTable.system(material: material)
+    @Test(arguments: NeutralStyle.allCases, [false, true])
+    func aGridOfSeedsMeetsEveryGeneratedPair(_ neutrals: NeutralStyle, reducesTransparency: Bool) async {
+        let system = PaletteTable.system(reducesTransparency: reducesTransparency)
         let steps = stride(from: UInt8.min, through: 255, by: 51)
         let seeds = steps.flatMap { red in
             steps.flatMap { green in steps.map { SRGB(red: red, green: green, blue: $0) } }

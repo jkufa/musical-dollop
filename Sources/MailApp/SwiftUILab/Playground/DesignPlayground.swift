@@ -12,6 +12,7 @@ struct DesignPlayground: View {
     @State private var pageWidth: CGFloat?
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.accessibilityReduceTransparency) private var reducesTransparency
     @FocusState private var sidebarFocused: Bool
 
     var body: some View {
@@ -49,6 +50,7 @@ struct DesignPlayground: View {
         .onAppear(perform: followSystemColors)
         .onChange(of: systemScheme, followSystemColors)
         .onChange(of: systemContrast, followSystemColors)
+        .onChange(of: reducesTransparency, followSystemColors)
         .onReceive(NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification)) { _ in
             followSystemColors()
         }

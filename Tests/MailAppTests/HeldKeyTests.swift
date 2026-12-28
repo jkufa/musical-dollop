@@ -470,15 +470,22 @@ extension HotkeyTests {
         #expect(app.window.firstResponder === search && search.hasMarkedText())
     }
 
-    @Test func thePaletteKeepsFocusWhenZenHidesTheFocusedList() async throws {
-        let app = TestWindow()
+    @Test(arguments: [false, true], [false, true])
+    func thePaletteKeepsFocusWhenZenHidesTheFocusedList(reduceMotion: Bool, searching: Bool) async throws {
+        let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
         app.window.activate()
-        try app.focus(ConversationTable.self)
+        if searching {
+            try app.press("f", 3, .command)
+            try app.focusPalette()
+        } else {
+            try app.focus(ConversationTable.self)
+        }
         try app.queue("z", 6, [.option, .command])
         try app.queue("k", 40, .command)
         for (letter, code) in [("z", UInt16(6)), ("e", 14), ("n", 45)] { try app.type(letter, code) }
         #expect(app.workspace.zen && app.workspace.query == "zen")
+        #expect((app.window.firstResponder as? NSTextView)?.delegate is PaletteField)
         try #require(app.window.makeFirstResponder(app.host))
         app.workspace.query = "mo"
         await app.settle()
@@ -619,6 +626,8 @@ extension TestWindow {
 
     fileprivate func backdrop() throws -> SampledColor {
         layOut()
-        return try SurfaceImage(host).color(at: CGPoint(x: 100, y: host.bounds.height - 90))
+        let sampleY = host.isFlipped ? host.bounds.height - 90 : 90
+        let sample = CGRect(x: 98, y: sampleY - 2, width: 4, height: 4)
+        return try SurfaceImage(host, in: sample).color(at: CGPoint(x: 2, y: 2))
     }
 }

@@ -206,16 +206,17 @@ struct SurfaceImage {
     private let height: Int
     private let scale: CGFloat
 
-    init(_ view: NSView) throws {
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+    init(_ view: NSView, in region: CGRect? = nil) throws {
+        let bounds = region ?? view.bounds
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: bounds))
+        view.cacheDisplay(in: bounds, to: bitmap)
         try #require(bitmap.bitsPerPixel == 32 && bitmap.samplesPerPixel == 4 && !bitmap.isPlanar)
         try #require(!bitmap.bitmapFormat.contains(.alphaFirst))
         bytesPerRow = bitmap.bytesPerRow
         width = bitmap.pixelsWide
         height = bitmap.pixelsHigh
         bytes = Array(UnsafeBufferPointer(start: try #require(bitmap.bitmapData), count: bytesPerRow * height))
-        scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        scale = CGFloat(bitmap.pixelsWide) / bounds.width
     }
 
     func color(at point: CGPoint) -> SampledColor { color(x: Int(point.x * scale), y: Int(point.y * scale)) }

@@ -43,15 +43,18 @@ package nonisolated struct PaletteTable: Hashable, Sendable {
         values[variant]?[token] ?? .clear
     }
 
-    @MainActor package static func system() -> PaletteTable { system(material: .current) }
+    @MainActor package static func system() -> PaletteTable {
+        system(reducesTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+    }
 
-    @MainActor static func system(material: MaterialEstimate) -> PaletteTable {
+    @MainActor static func system(reducesTransparency: Bool) -> PaletteTable {
+        let material = reducesTransparency ? MaterialEstimate.opaque : .translucent
         let variants = PaletteVariant.all.map { ($0, SystemColors.resolved(for: $0, material: material)) }
         return PaletteTable(Dictionary(uniqueKeysWithValues: variants))
     }
 }
 
-nonisolated struct MaterialEstimate: Sendable {
+private nonisolated struct MaterialEstimate: Sendable {
     private let grays: [PaletteVariant: UInt8]
 
     private init(light: UInt8, dark: UInt8, increasedLight: UInt8, increasedDark: UInt8) {
@@ -61,12 +64,8 @@ nonisolated struct MaterialEstimate: Sendable {
         ]
     }
 
-    static let macOS15 = Self(light: 241, dark: 36, increasedLight: 230, increasedDark: 20)
-    static let macOS26 = Self(light: 234, dark: 44, increasedLight: 230, increasedDark: 20)
-
-    static var current: Self {
-        if #available(macOS 26, *) { .macOS26 } else { .macOS15 }
-    }
+    static let translucent = Self(light: 241, dark: 36, increasedLight: 230, increasedDark: 20)
+    static let opaque = Self(light: 234, dark: 44, increasedLight: 230, increasedDark: 20)
 
     func color(for variant: PaletteVariant) -> PaletteColor {
         grays[variant].map { PaletteColor(SRGB(gray: $0)) } ?? .clear

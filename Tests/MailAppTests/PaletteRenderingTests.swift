@@ -47,7 +47,7 @@ struct PaletteRenderingTests {
         }
     }
 
-    @Test(arguments: PaletteScene.all)
+    @Test(arguments: PaletteScene.overMaterial)
     fileprivate func commandsStayReadableOverTheMaterial(_ scene: PaletteScene) throws {
         let palette = try scene.palette()
         let colors = MailColors(palette: palette)
@@ -114,7 +114,7 @@ struct PaletteRenderingTests {
         }
     }
 
-    @Test(arguments: PaletteScene.all)
+    @Test(arguments: PaletteScene.overMaterial)
     fileprivate func toastsStayReadableOverTheirMaterial(_ scene: PaletteScene) throws {
         let palette = try scene.palette()
         let colors = MailColors(palette: palette)
@@ -240,6 +240,7 @@ private struct PaletteScene: CustomTestStringConvertible, CustomStringConvertibl
     let seed: String
     let neutrals: NeutralStyle
     let variant: PaletteVariant
+    var reducesTransparency = false
 
     static let all = ["#808D76", "#FFE600", "#000000", "#FFFFFF", "#39FF14"].flatMap { seed in
         NeutralStyle.allCases.flatMap { neutrals in
@@ -247,12 +248,23 @@ private struct PaletteScene: CustomTestStringConvertible, CustomStringConvertibl
         }
     }
 
-    var description: String { "\(seed) \(neutrals) \(variant.scheme) \(variant.contrast)" }
+    static let overMaterial = [false, true].flatMap { reducesTransparency in
+        all.map { scene in
+            Self(
+                seed: scene.seed, neutrals: scene.neutrals, variant: scene.variant,
+                reducesTransparency: reducesTransparency)
+        }
+    }
+
+    var description: String {
+        "\(seed) \(neutrals) \(variant.scheme) \(variant.contrast)\(reducesTransparency ? " opaque" : "")"
+    }
     var testDescription: String { description }
     var usesSystemSecondaryInLight: Bool { neutrals == .native && variant.scheme == .light }
 
     @MainActor func palette() throws -> SeedPalette {
-        SeedPalette(seed: try SRGB(hex: seed), neutrals: neutrals, system: .system())
+        SeedPalette(
+            seed: try SRGB(hex: seed), neutrals: neutrals, system: .system(reducesTransparency: reducesTransparency))
     }
 
     @MainActor func image(of content: some View, palette: SeedPalette, size: CGSize) throws -> SurfaceImage {
@@ -262,6 +274,7 @@ private struct PaletteScene: CustomTestStringConvertible, CustomStringConvertibl
                 .paletteSurface()
                 .environment(\.designPalette, palette)
                 .environment(\._colorSchemeContrast, variant.contrast)
+                .environment(\._accessibilityReduceTransparency, reducesTransparency)
                 .transaction { $0.disablesAnimations = true },
             size: size, dark: variant.scheme == .dark)
         defer { surface.close() }
