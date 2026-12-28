@@ -9,7 +9,7 @@ commands with many drafts also interrupted typing.
 Run the optimized benchmark by itself on a Mac with a window server.
 
 ```sh
-DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests
+DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter MailPerformanceTests
 cat .local/performance.json
 ```
 
@@ -193,7 +193,7 @@ zero or no animation, and the Focus checkmark doesn’t bounce.
   chance to take focus before interpreting a letter as a mail command. It checks the search field
   in the current section, so an open search in Focus can’t block navigation in Drafts.
 
-To exercise the animation itself, run `swift test --filter RowMoveTests` on a Mac with
+To exercise the animation itself, run `scripts/check.sh test RowMoveTests` on a Mac with
 a window server. The tests use a transparent window so AppKit draws the rows. They check
 the row layers, pointer targets, selection and scroll position during filing, Undo and interruptions.
 The 10,000-thread benchmark above measures the command and first layout. It doesn’t

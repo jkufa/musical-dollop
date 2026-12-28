@@ -1,15 +1,32 @@
 #!/bin/bash
 set -euo pipefail
 cd -P "$(dirname "$0")/.."
+source scripts/queue.sh
 
+# Every build uses the same flags. Changing them makes SwiftPM rebuild nearly everything.
+# Four jobs leave room for other work on a Mac with more cores.
+swift_flags=(-j 4 -Xswiftc -warnings-as-errors -Xcc -Werror)
+logs=.local/logs
 groups=()
+filters=()
 no_build=0
+if [[ "${1:-}" == test ]]; then
+    shift
+    if ((!$#)) || [[ "$*" == -* ]]; then
+        echo "usage: $0 test <filter>..." >&2
+        exit 2
+    fi
+    groups=(test)
+    for filter in "$@"; do filters+=(--filter "$filter"); done
+    set --
+fi
 for arg in "$@"; do
     case "$arg" in
     swift | build | hotkeys | analyze | privacy | gateway) groups+=("$arg") ;;
     --no-build | --lint-only) no_build=1 ;;
     *)
         echo "usage: $0 [--no-build | --lint-only] [swift] [build] [hotkeys] [analyze] [privacy] [gateway]" >&2
+        echo "       $0 test <filter>..." >&2
         exit 2
         ;;
     esac
@@ -57,32 +74,92 @@ if [[ ! -f Package.swift ]]; then
     exit 0
 fi
 
-if want build || want hotkeys; then
-    mkdir -p .local/logs
-    if want hotkeys && ! want build; then
-        command=(swift test --filter HotkeyTests)
-    elif [[ -d Tests ]]; then
-        # Offscreen AppKit and WebKit tests share one main run loop. Competing
-        # windows can steal focus or delay layout past another suite’s deadline.
-        command=(swift test --no-parallel)
-    else
-        command=(swift build)
-    fi
-    if ! "${command[@]}" -Xswiftc -warnings-as-errors -Xcc -Werror >.local/logs/build.log 2>&1; then
-        tail -60 .local/logs/build.log >&2
-        echo "Full log: .local/logs/build.log" >&2
-        exit 1
-    fi
-    if want hotkeys && ! grep -q "Suite HotkeyTests passed" .local/logs/build.log; then
-        echo "Expected shortcut tests to run. See .local/logs/build.log" >&2
-        exit 1
-    fi
+# Show the failed tests, which can be far from the end of the log. For anything else, show the end.
+fail_with_log() {
+    grep -E ' (recorded an issue|failed after) ' "$1" >&2 || tail -60 "$1" >&2
+    echo "Full log: $1" >&2
+    return 1
+}
+
+compile() {
+    local start=$SECONDS
+    swift build --build-tests "${swift_flags[@]}" >"$logs/build.log" 2>&1 || fail_with_log "$logs/build.log"
+    printf 'ok    swift build (%ss)\n' $((SECONDS - start))
+}
+
+# Run one process of already built tests: a name for its log, then swift test arguments.
+# A stuck test would keep the turn and block every worktree, so stop it after ten minutes.
+test_limit="${DELIGHT_TEST_LIMIT:-600}"
+run_tests() {
+    local name="$1" start=$SECONDS log="$logs/test-$1.log" summary tests helper
+    shift
+    # The caller has the turn and has finished building, so these processes can share .build.
+    swift test --skip-build --ignore-lock "${swift_flags[@]}" "$@" >"$log" 2>&1 &
+    tests=$!
+    while kill -0 "$tests" 2>/dev/null; do
+        if ((SECONDS - start >= test_limit)); then
+            helper="$(pgrep -P "$tests" || true)"
+            sample "${helper:-$tests}" 2 -file "$logs/test-$name-stuck.txt" >/dev/null 2>&1 || true
+            # shellcheck disable=SC2086
+            kill -KILL $helper "$tests" 2>/dev/null || true
+            wait "$tests" 2>/dev/null || true
+            # The log can end early, because the stopped process never wrote its last lines.
+            echo "$name tests were still running after ${test_limit}s, so they were stopped at:" >&2
+            grep -oE '[^ /]+\.swift:[0-9]+' "$logs/test-$name-stuck.txt" | uniq | tail -8 >&2 || true
+            echo "Full stack: $logs/test-$name-stuck.txt" >&2
+            return 1
+        fi
+        sleep 1
+    done
+    wait "$tests" || {
+        fail_with_log "$log"
+        return 1
+    }
     # An AppKit test can terminate the process with status zero before the other suites finish.
-    if [[ "${command[1]}" == test ]] && ! grep -Eq 'Test run with [1-9][0-9]* tests?( in [1-9][0-9]* suites?)? passed' .local/logs/build.log; then
-        echo "Swift Testing didn’t report a complete test run. See .local/logs/build.log" >&2
-        exit 1
+    if ! summary="$(grep -Eo 'Test run with [1-9][0-9]* tests?( in [1-9][0-9]* suites?)? passed' "$log")"; then
+        echo "Swift Testing didn’t report a complete test run. See $log" >&2
+        return 1
     fi
-    echo "ok    ${command[*]}"
+    printf 'ok    %s: %s (%ss)\n' "$name" "$summary" $((SECONDS - start))
+}
+
+# Offscreen AppKit and WebKit tests share their process’s main run loop. Competing windows can
+# steal focus or delay layout past another suite’s deadline. Tests in one process run in sequence,
+# and the slowest suites get a process each. The core tests could run in parallel, but that uses
+# several more cores at once and the check would still wait for the window tests.
+# “rest” skips exactly what the other processes run, so new suites and targets are always included.
+run_all_tests() {
+    local core='^MailCoreTests\.' lab='^SwiftUILabTests\.' hotkeys='^MailAppTests\.HotkeyTests/'
+    local privacy='^MailAppTests\.PrivacyTests/' rows='^MailAppTests\.RowMoveTests/'
+    local pids=() pid status=0
+    run_tests core --no-parallel --filter "$core" & pids+=($!)
+    run_tests lab --no-parallel --filter "$lab" & pids+=($!)
+    run_tests hotkeys --no-parallel --filter "$hotkeys" & pids+=($!)
+    run_tests privacy --no-parallel --filter "$privacy" & pids+=($!)
+    run_tests rows --no-parallel --filter "$rows" & pids+=($!)
+    run_tests rest --no-parallel \
+        --skip "$core" --skip "$lab" --skip "$hotkeys" --skip "$privacy" --skip "$rows" & pids+=($!)
+    for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+    return "$status"
+}
+
+if want build || want hotkeys || want test; then
+    mkdir -p "$logs"
+    rm -f "$logs"/test-*-stuck.txt
+    take_turn
+    if [[ ! -d Tests ]]; then
+        step "swift build" swift build "${swift_flags[@]}"
+    else
+        compile
+        if want build; then
+            run_all_tests
+        elif want hotkeys; then
+            run_tests hotkeys --no-parallel --filter '^MailAppTests\.HotkeyTests/'
+        else
+            run_tests filtered --no-parallel "${filters[@]}"
+        fi
+    fi
+    release_turn
 fi
 
 if want analyze; then
@@ -94,5 +171,5 @@ if want privacy; then
 fi
 
 if want gateway; then
-    step "image gateway" scripts/image-gateway.sh check
+    step "image gateway" scripts/queue.sh scripts/image-gateway.sh check
 fi
