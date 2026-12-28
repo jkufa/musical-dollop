@@ -105,7 +105,7 @@ struct Composer: View {
         HStack(spacing: 8) {
             Label(blockedStatus, systemImage: isPreview ? "eye" : "pause.circle").foregroundStyle(.secondary)
             if !isPreview {
-                Button("Enable Sending…") { workspace.accounts?.presented = true }
+                Button("Enable Sending…") { workspace.accounts?.showSending(for: workspace) }
                     .controlSize(.small)
                     .help("Open account settings to enable sending")
             }

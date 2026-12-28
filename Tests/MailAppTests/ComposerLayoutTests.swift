@@ -94,6 +94,20 @@ struct ComposerLayoutTests {
         #expect(workspace.editor?.draft.body.isEmpty == true)
     }
 
+    @Test(arguments: [MailProvider.gmail, .iCloud])
+    func enableSendingAsksAccountsForThisDraftsAccount(provider: MailProvider) async throws {
+        try await RuleTrial.run { trial in
+            let workspace = try #require(trial.center.connected[provider.space])
+            workspace.run(.compose)
+            let surface = ComposerSurface(workspace, width: 380)
+            defer { surface.close() }
+            try surface.press("Enable Sending…")
+            #expect(trial.center.presented && trial.center.section == .accounts)
+            #expect(trial.center.requestedSending == provider)
+            #expect(workspace.connection?.sendingEnabled == false)
+        }
+    }
+
     @Test func previewAccountsSayTheyCannotSendWithoutOfferingToEnableIt() async throws {
         let suite = UUID().uuidString
         let root = URL.currentDirectory().appending(path: ".local/tests/" + suite)

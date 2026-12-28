@@ -47,6 +47,9 @@ struct AccountsView: View {
     @State private var ruleDraft: RuleDraft?
     @State private var ruleSpace: MailSpace?
     @State private var attempted: MailProvider?
+    @FocusState private var focused: SendingControl?
+
+    private struct SendingControl: Hashable { let provider: MailProvider }
 
     private var editing: Bool { editingAlias || editingJev != nil }
 
@@ -81,8 +84,16 @@ struct AccountsView: View {
                 ScrollViewReader { list in
                     ScrollView { accountList.padding(SettingsSection.inset) }
                         .onChange(of: accounts.problem, initial: true) {
-                            guard accounts.problem != nil, let needsAttention else { return }
-                            list.scrollTo(needsAttention)
+                            if let provider = accounts.requestedSending {
+                                list.scrollTo(SendingControl(provider: provider), anchor: .center)
+                            } else if accounts.problem != nil, let needsAttention {
+                                list.scrollTo(needsAttention)
+                            }
+                        }
+                        .onceSheetTakesKeyboard {
+                            guard let provider = accounts.requestedSending else { return }
+                            focused = SendingControl(provider: provider)
+                            accounts.finishShowingSending()
                         }
                 }
                 if let problem = accounts.problem { SettingsProblem(message: problem) }
@@ -133,7 +144,7 @@ struct AccountsView: View {
     }
 
     private var accountList: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if accounts.isPreview {
                 Text("This preview uses synthetic mail only. Sending and Delight suggestions are off.")
             } else {
@@ -249,7 +260,6 @@ struct AccountsView: View {
                     .accessibilityLabel("Disconnect \(provider.rawValue)")
                     .disabled(queued > 0 || mailbox.sending != nil)
             }.disabled(editing)
-            ImagePreferences(workspace: workspace)
             if !accounts.isPreview {
                 if provider == .iCloud {
                     AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
@@ -257,6 +267,8 @@ struct AccountsView: View {
                 }
                 Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
                     .accessibilityLabel("Enable real sending for this session from \(provider.rawValue)")
+                    .focused($focused, equals: SendingControl(provider: provider))
+                    .id(SendingControl(provider: provider))
                     .disabled(mailbox.sending != nil || editing)
                 if queued > 0 {
                     Text(
@@ -264,16 +276,17 @@ struct AccountsView: View {
                             + " Enabling sending resumes delivery."
                     ).font(.caption)
                 }
-                if let settings = workspace.jevSettings {
-                    Divider()
-                    JevConsent(
-                        settings: settings, provider: provider, problem: workspace.jevProblem,
-                        editing: Binding(
-                            get: { editingJev == provider },
-                            set: { editingJev = $0 ? provider : nil })
-                    )
-                    .disabled(editingAlias || (editingJev != nil && editingJev != provider))
-                }
+            }
+            ImagePreferences(workspace: workspace)
+            if let settings = workspace.jevSettings {
+                Divider()
+                JevConsent(
+                    settings: settings, provider: provider, problem: workspace.jevProblem,
+                    editing: Binding(
+                        get: { editingJev == provider },
+                        set: { editingJev = $0 ? provider : nil })
+                )
+                .disabled(editingAlias || (editingJev != nil && editingJev != provider))
             }
         }.disabled(task != nil)
     }

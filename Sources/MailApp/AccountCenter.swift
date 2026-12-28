@@ -48,10 +48,12 @@ final class AccountCenter {
             guard !presented else { return }
             section = .accounts
             focusSetup = nil
+            requestedSending = nil
         }
     }
     var focusSetup: FocusSetup?
     var section = SettingsSection.accounts
+    private(set) var requestedSending: MailProvider?
     var busy: MailProvider?
     var problem: String?
     var undoDelay = 10 {
@@ -271,6 +273,13 @@ final class AccountCenter {
         self.section = section
         presented = true
     }
+
+    func showSending(for workspace: Workspace) {
+        requestedSending = workspace.connection?.identity.provider
+        show(.accounts)
+    }
+
+    func finishShowingSending() { requestedSending = nil }
 
     func showSamples() {
         if let samples { select(samples) }

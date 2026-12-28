@@ -9,6 +9,10 @@ import Testing
 struct SettingsControlTests {
     private let footer = ["Use Sample Mail", "Done"]
 
+    private func sending(_ provider: MailProvider) -> String {
+        "Enable real sending for this session from \(provider.rawValue)"
+    }
+
     private func settings(_ trial: RuleTrial) async throws -> SettingsSurface {
         let surface = SettingsSurface(AccountsView(accounts: trial.center))
         try await surface.settle()
@@ -149,6 +153,68 @@ struct SettingsControlTests {
         #expect(appearance.emoji == next)
     }
 
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [("✈️", "Emoji ✈️"), ("🛍️", "Emoji 🛍️"), ("🧵", "Custom emoji")])
+    func theAppearanceSheetOpensOnItsSelectedEmoji(emoji: String, choice: String) async throws {
+        let workspace = Workspace()
+        let saved = CategoryAppearance(emoji: emoji, color: .blue)
+        try workspace.saveCategory("Trips", appearance: saved)
+        workspace.session.categorySettings.present("Trips")
+        let surface = SettingsSurface(CategorySettingsSheet(workspace: workspace))
+        defer { surface.close() }
+        try await surface.presentAsSheet()
+        #expect(try surface.isFocused(choice))
+        #expect(workspace.appearance(for: "Trips") == saved)
+    }
+
+    @Test(arguments: [MailProvider.gmail, .iCloud], [false, true])
+    func enableSendingOpensOnThatAccountsCheckbox(provider: MailProvider, failed: Bool) async throws {
+        try await RuleTrial.run { trial in
+            let workspace = try #require(trial.center.connected[provider.space])
+            if failed { trial.center.problem = "Couldn’t refresh mail. Check your connection." }
+            trial.center.showSending(for: workspace)
+            let surface = try await settings(trial)
+            defer { surface.close() }
+            try await surface.presentAsSheet()
+            let name = sending(provider)
+            #expect(surface.viewport.contains(try surface.find(name).frame))
+            #expect(try surface.isFocused(name))
+            #expect(trial.center.connected.values.allSatisfy { $0.connection?.sendingEnabled == false })
+            #expect(trial.center.requestedSending == nil)
+            for button in footer {
+                let frame = try surface.find(button).frame
+                #expect(surface.host.bounds.contains(frame) && frame.minY >= surface.viewport.maxY)
+            }
+            try surface.scroll(to: 0)
+            try await surface.settle()
+            #expect(surface.offset == 0)
+        }
+    }
+
+    @Test func closingAccountsForgetsTheSendingRequest() async throws {
+        try await RuleTrial.run { trial in
+            trial.center.showSending(for: trial.other)
+            trial.center.presented = false
+            trial.center.show(.accounts)
+            let surface = try await settings(trial)
+            defer { surface.close() }
+            try await surface.presentAsSheet()
+            #expect(try surface.offset == 0 && !surface.isFocused(sending(.gmail)))
+        }
+    }
+
+    @Test(arguments: [MailProvider.gmail, .iCloud])
+    func aSingleAccountShowsItsSendingControlWithoutScrolling(provider: MailProvider) async throws {
+        try await RuleTrial.run { trial in
+            try await trial.center.disconnect(provider == .gmail ? trial.workspace : trial.other)
+            let surface = try await settings(trial)
+            defer { surface.close() }
+            #expect(surface.offset == 0)
+            #expect(surface.viewport.contains(try surface.find(sending(provider)).frame))
+        }
+    }
+
     @Test func aRejectedCategoryNameDoesNotMoveTheButtons() async throws {
         let workspace = Workspace()
         workspace.session.categorySettings.present()
@@ -180,6 +246,9 @@ private struct SettingsSurface {
 
     let window: KeyTestWindow
     let host: NSView
+    private let parent = KeyTestWindow(
+        contentRect: NSRect(x: -9000, y: -9000, width: 910, height: 578), styleMask: .borderless, backing: .buffered,
+        defer: false)
 
     init(_ content: some View) {
         _ = NSApplication.shared
@@ -190,11 +259,24 @@ private struct SettingsSurface {
             contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
+        parent.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()
     }
 
+    func presentAsSheet() async throws {
+        try await settle()
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        parent.drawUnseen()
+        parent.beginSheet(window, completionHandler: nil)
+        window.activate()
+        try await settle()
+    }
+
     func close() {
+        if window.sheetParent != nil { parent.endSheet(window) }
+        parent.close()
         window.contentView = nil
         window.close()
     }
@@ -230,6 +312,8 @@ private struct SettingsSurface {
         return Element(node: node, frame: host.convert(window.convertFromScreen(screen), from: nil))
     }
 
+    func isFocused(_ label: String) throws -> Bool { SheetControl(try find(label).node).isFocused }
+
     func press(_ label: String) throws {
         let node = try find(label).node
         let action = #selector(NSAccessibilityProtocol.accessibilityPerformPress)
@@ -257,6 +341,8 @@ private struct SettingsSurface {
             .sorted { $0.convert($0.bounds, to: host).minY < $1.convert($1.bounds, to: host).minY }
             .map(\.stringValue)
     }
+
+    var offset: CGFloat { scroll?.contentView.bounds.minY ?? 0 }
 
     var viewport: CGRect { scroll.map { $0.convert($0.bounds, to: host) } ?? .null }
 

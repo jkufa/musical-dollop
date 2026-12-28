@@ -121,7 +121,7 @@ struct CategoryAppearancePicker: View {
                 }
             }
         }
-        .onAppear { if focusesSelection { focused = selectedEmoji } }
+        .onceSheetTakesKeyboard { if focusesSelection { focused = selectedEmoji } }
     }
 
     private var selectedEmoji: Choice {
