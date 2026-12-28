@@ -12,65 +12,51 @@ struct FieldFocus<Value: Hashable>: ViewModifier {
     let trigger: OpeningField
     let resting: Value
     let focus: FocusState<Value>.Binding
-    @State private var pending: Value?
-    @State private var search = 0
+    @State private var pending = false
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: trigger, initial: true) { request() }
-            .onChange(of: focus.wrappedValue) {
-                if focus.wrappedValue != resting { pending = nil } else { reconcilePendingFocus() }
+            .onChange(of: trigger, initial: true) {
+                if opens, focus.wrappedValue != value { pending = true }
             }
-            .onChange(of: workspace.palette) { reconcilePendingFocus() }
+            .onChange(of: focus.wrappedValue) {
+                if focus.wrappedValue != resting { pending = false }
+            }
             .onChange(of: workspace.session.searchRequest) {
-                if case .draft = trigger { cancel() }
+                if case .draft = trigger { pending = false }
             }
             .onChange(of: workspace.editor?.id) {
-                if case .search = trigger, workspace.editor != nil { cancel() }
+                if case .search = trigger, workspace.editor != nil { pending = false }
             }
             .background {
-                if opens { FieldAnchor(request: trigger) { pending != nil && !workspace.palette } }
+                if opens {
+                    FieldAnchor(
+                        request: trigger, covered: workspace.palette,
+                        waiting: Binding(get: { pending && !workspace.palette }, set: { pending = $0 }))
+                }
             }
-    }
-
-    private func cancel() {
-        pending = nil
-        focus.wrappedValue = resting
-    }
-
-    private func request() {
-        guard opens, focus.wrappedValue != value else { return }
-        pending = value
-        search = workspace.session.searchRequest
-        if !workspace.palette { focus.wrappedValue = value }
-    }
-
-    private func reconcilePendingFocus() {
-        guard let pending else { return }
-        if workspace.palette {
-            focus.wrappedValue = resting
-        } else if search == workspace.session.searchRequest {
-            focus.wrappedValue = pending
-        } else {
-            self.pending = nil
-        }
     }
 }
 
 struct FieldAnchor: NSViewRepresentable {
     let request: OpeningField
-    let waiting: () -> Bool
+    let covered: Bool
+    let waiting: Binding<Bool>
+
+    struct Target {
+        let control: NSTextField
+        @Binding var waiting: Bool
+    }
 
     func makeNSView(context _: Context) -> Mark { Mark() }
 
     func updateNSView(_ mark: Mark, context _: Context) {
-        mark.request = request
         mark.waiting = waiting
+        mark.request = request
+        mark.covered = covered
     }
 
-    static func field(for request: OpeningField, in root: NSView, layout: Bool = true) -> (
-        control: NSTextField, waiting: Bool
-    )? {
+    static func field(for request: OpeningField, in root: NSView, layout: Bool = true) -> Target? {
         var marks = [Mark]()
         var fields = [NSTextField]()
         func collect(_ view: NSView) {
@@ -96,31 +82,43 @@ struct FieldAnchor: NSViewRepresentable {
                     && field.bounds.contains(field.convert(center, from: mark))
             })
         else { return nil }
-        return (field, mark.waiting())
+        return Target(control: field, waiting: mark.waiting)
     }
 
     final class Mark: NSView {
         fileprivate var request: OpeningField? {
             didSet { if request != oldValue { claimFocusOnceInstalled() } }
         }
-        fileprivate var waiting = { false }
+        fileprivate var covered = false {
+            didSet { if oldValue && !covered { claimFocusOnceInstalled(evenIfMoved: true) } }
+        }
+        fileprivate var waiting = Binding.constant(false)
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             claimFocusOnceInstalled()
         }
 
-        private func claimFocusOnceInstalled() {
-            guard window != nil else { return }
-            Task { [weak self] in self?.claimDroppedFocus() }
+        private func claimFocusOnceInstalled(evenIfMoved: Bool = false) {
+            guard let window else { return }
+            let origin = window.focusOwner
+            Task { [weak self, weak origin] in self?.claimFocus(from: origin, evenIfMoved: evenIfMoved) }
         }
 
-        private func claimDroppedFocus() {
-            guard waiting(), let request, let window, let root = window.contentView,
-                let (field, stillWaiting) = FieldAnchor.field(for: request, in: root), stillWaiting,
-                !(window.firstResponder is NSTextView), !(window.firstResponder is ConversationTable)
+        private func claimFocus(from origin: NSResponder?, evenIfMoved: Bool) {
+            guard waiting.wrappedValue, let request, let window, let root = window.contentView,
+                let field = FieldAnchor.field(for: request, in: root), field.waiting
             else { return }
-            window.makeFirstResponder(field)
+            let owner = window.focusOwner
+            let moved = owner !== origin && (window.firstResponder is NSTextView || owner is ConversationTable)
+            if moved && !evenIfMoved || window.makeFirstResponder(field.control) { field.waiting = false }
         }
+    }
+}
+
+extension NSWindow {
+    fileprivate var focusOwner: NSResponder? {
+        guard let text = firstResponder as? NSTextView, text.isFieldEditor else { return firstResponder }
+        return text.delegate as? NSResponder
     }
 }

@@ -284,6 +284,66 @@ extension HotkeyTests {
         #expect(workspace.session.mail.lastFiled != nil)
     }
 
+    @Test(
+        arguments: [false, true],
+        [(false, 0), (false, 1), (false, 2), (true, 0), (true, 1), (true, 2), (true, 3), (true, 4)])
+    func laterTypingStaysWhereFastTabsLeftIt(
+        besideReply: Bool, stop: (copies: Bool, tabs: Int)
+    ) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        if besideReply { try app.queue("r", 15, .command) }
+        try app.queue("n", 45, .command)
+        let message = try #require(workspace.editor)
+        message.extraFields = stop.copies
+        for _ in 0..<stop.tabs { try app.type("\t", 48) }
+        try app.type("e", 14)
+        await app.settle()
+
+        let fields: [KeyPath<Draft, String>] =
+            [\.recipient] + (stop.copies ? [\.copies, \.blindCopies] : []) + [\.subject, \.body]
+        #expect(message.draft[keyPath: fields[stop.tabs]] == "e" && app.accessibilityFocusedText == "e")
+        try app.type("n", 45)
+        await app.settle()
+        #expect(fields.map { message.draft[keyPath: $0] } == fields.indices.map { $0 == stop.tabs ? "en" : "" })
+        #expect(app.accessibilityFocusedText == "en")
+        #expect(message.editingHeader == (stop.tabs < fields.count - 1))
+        #expect(workspace.editor === message && !workspace.palette)
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    @Test func laterTypingStaysInToAfterAFastShiftTab() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("n", 45, .command)
+        try app.type("\t", 48)
+        try app.type("s", 1)
+        try app.type("\u{19}", 48, .shift)
+        try app.type("e", 14)
+        await app.settle()
+        try app.type("n", 45)
+        #expect(app.workspace.editor?.draft.recipient == "en" && app.workspace.editor?.draft.subject == "s")
+        #expect(app.accessibilityFocusedText == "en")
+    }
+
+    @Test func anOpeningSearchLetsAFastTabLeave() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("f", 3, .command)
+        try app.type("\t", 48)
+        let reached = try #require(app.window.firstResponder)
+        await app.settle()
+        #expect(app.window.firstResponder === reached)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func searchKeepsItsKeysWhileTheFiledRowMoves(reduceMotion: Bool, beforeLayout: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)
@@ -589,6 +649,10 @@ extension TestWindow {
     fileprivate func layOut() {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
+    }
+
+    fileprivate var accessibilityFocusedText: String? {
+        (window.accessibilityFocusedUIElement as? any NSAccessibilityProtocol)?.accessibilityValue() as? String
     }
 
     fileprivate func pressAndLayOut(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {

@@ -565,6 +565,11 @@ struct HotkeyTests {
             #expect(app.window.firstResponder === app.table)
         }
         #expect(workspace.editor?.editingHeader == false)
+        guard palette else { return }
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        try app.type("e", 14)
+        #expect(workspace.editor?.draft.recipient == "e" && workspace.session.mail.lastFiled == nil)
     }
 
     enum Opening: CaseIterable {

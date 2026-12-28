@@ -123,11 +123,14 @@ struct WindowKeys: NSViewRepresentable {
                     return false
                 }
             }
-            if let (control, waiting) = field {
+            if let field {
                 let focusedElsewhere =
                     window.firstResponder is ConversationTable || window.firstResponder is NSTextView
-                if !waiting, event.dependsOnEditing || focusedElsewhere { return false }
-                if control.currentEditor() != nil || window.makeFirstResponder(control) { return false }
+                if !field.waiting, event.dependsOnEditing || focusedElsewhere { return false }
+                if field.control.currentEditor() != nil || window.makeFirstResponder(field.control) {
+                    field.waiting = false
+                    return false
+                }
             }
             self.opening = opening
             return true
@@ -136,9 +139,9 @@ struct WindowKeys: NSViewRepresentable {
         private func searchHasFocus(in window: NSWindow, layout: Bool = true) -> Bool {
             let request = OpeningField.search(workspace.session.searchRequest)
             guard workspace.searchOpen, !workspace.palette, let root = window.contentView,
-                let (field, waiting) = FieldAnchor.field(for: request, in: root, layout: layout)
+                let field = FieldAnchor.field(for: request, in: root, layout: layout)
             else { return false }
-            return field.currentEditor() != nil || waiting && opening == request
+            return field.control.currentEditor() != nil || field.waiting && opening == request
         }
 
         init(workspace: Workspace) {
