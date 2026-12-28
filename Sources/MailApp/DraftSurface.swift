@@ -23,7 +23,7 @@ struct DraftSurface: View {
                 Composer(workspace: workspace, editor: editor)
                     .compositingGroup()
                     .onGeometryChange(for: CGSize.self, of: \.size) { expandedSize = $0 }
-                    .id(editor.id)
+                    .id(ObjectIdentifier(editor))
             } else if let folded = workspace.surfacedDraft {
                 FoldedDraft(workspace: workspace, editor: folded)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { foldedHeight = $0 }
