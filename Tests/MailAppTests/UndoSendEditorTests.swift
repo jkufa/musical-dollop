@@ -1,6 +1,5 @@
 import AppKit
 import MailCore
-import SwiftUI
 import Testing
 
 @testable import MailApp
