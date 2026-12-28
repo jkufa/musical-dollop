@@ -15,7 +15,7 @@ struct Composer: View {
             DraftText(editor: editor, covered: workspace.palette)
                 .frame(minHeight: 68, idealHeight: bodyHeight(128), maxHeight: isReply ? bodyHeight(170) : .infinity)
             AttachmentStrip(editor: editor)
-            if !workspace.sendingAllowed { pausedStatus }
+            if !workspace.sendingAllowed { sendingStatus }
             actions
         }
         .padding(16)
@@ -101,12 +101,18 @@ struct Composer: View {
                     resting: nil, focus: $activeHeader))
     }
 
-    private var pausedStatus: some View {
+    private var isPreview: Bool { workspace.accounts?.isPreview == true }
+
+    private var blockedStatus: String { isPreview ? "Preview accounts can’t send mail" : "Sending is paused" }
+
+    private var sendingStatus: some View {
         HStack(spacing: 8) {
-            Label("Sending is paused", systemImage: "pause.circle").foregroundStyle(.secondary)
-            Button("Enable Sending…") { workspace.accounts?.presented = true }
-                .controlSize(.small)
-                .help("Open account settings to enable sending")
+            Label(blockedStatus, systemImage: isPreview ? "eye" : "pause.circle").foregroundStyle(.secondary)
+            if !isPreview {
+                Button("Enable Sending…") { workspace.accounts?.presented = true }
+                    .controlSize(.small)
+                    .help("Open account settings to enable sending")
+            }
         }
         .font(theme.metadataFont)
         .fixedSize()
@@ -151,7 +157,7 @@ struct Composer: View {
     }
 
     private var sendHelp: String {
-        guard workspace.sendingAllowed else { return "Sending is paused" }
+        guard workspace.sendingAllowed else { return blockedStatus }
         guard workspace.canSendDraft else { return "Choose a sender before sending" }
         return workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)"
     }

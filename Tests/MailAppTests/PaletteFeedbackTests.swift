@@ -223,6 +223,25 @@ struct PaletteFeedbackTests {
         #expect(announcements.messages == [start, "Sent · Simulation"])
     }
 
+    @Test func aRepeatedFilingAttemptReportsItsOwnFailure() {
+        let workspace = Workspace(
+            PreparedWorkspace(
+                work: AccountMail(space: .work, threads: SampleMail.work()),
+                personal: AccountMail(space: .personal, threads: []), file: nil, database: nil))
+        workspace.storageWarning = nil
+        let announcements = Announcements()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { toasts.close() }
+        let selected = workspace.inbox.selected
+        for _ in 0..<2 {
+            workspace.run(.settle)
+            toasts.layout()
+            #expect(workspace.inbox.selected == selected)
+        }
+        #expect(announcements.messages == Array(repeating: "Error: Couldn’t save this change. Try again.", count: 2))
+        #expect(announcements.urgent == [true, true])
+    }
+
     @Test func persistentErrorsAreUrgentAndSpokenOnce() {
         let workspace = Workspace()
         let announcements = Announcements()
@@ -260,6 +279,111 @@ struct PaletteFeedbackTests {
             toasts.layout()
         }
         #expect(announcements.messages == ["Error: Couldn’t send a message."])
+    }
+
+    @Test(arguments: [false, true])
+    func everyDeliveryAttemptAnnouncesItsFailure(showsSending: Bool) async throws {
+        try await FeedbackAccount.run { workspace in
+            let connection = try #require(workspace.connection)
+            connection.sendingEnabled = true
+            let announcements = Announcements()
+            let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+            defer { toasts.close() }
+            workspace.run(.reply)
+            workspace.editor?.draft.body = "Thanks"
+            workspace.send()
+            toasts.layout()
+            try #require(announcements.messages.count == 1)
+            let queued = try #require(workspace.session.outbox.first)
+            workspace.checkConnection(now: queued.due)
+            await connection.deliveryTask?.value
+            toasts.layout()
+            let error = "Message declined. Check the Outbox."
+            #expect(announcements.messages.dropFirst() == ["Error: " + error])
+            for attempt in 2...3 {
+                let failed = try #require(workspace.session.outbox.first)
+                try #require(failed.state == .failed)
+                workspace.retry(failed)
+                try #require(workspace.session.submitting == failed.id)
+                if showsSending { toasts.layout() }
+                await connection.deliveryTask?.value
+                for _ in 0..<3 { toasts.layout() }
+                #expect(announcements.messages.dropFirst() == Array(repeating: "Error: " + error, count: attempt)[...])
+            }
+            for _ in 0..<3 {
+                workspace.session.notice = MailNotice(error, isError: true)
+                toasts.layout()
+            }
+            #expect(announcements.messages.count == 4)
+            #expect(announcements.urgent == [false, true, true, true])
+        }
+    }
+
+    @Test func aSuggestionSelectedAgainAfterClearingTheFilterIsSpokenAgain() async throws {
+        try await FeedbackAccount.run { workspace in
+            try await #require(workspace.jevSettings).enable(key: UUID().uuidString)
+            let thread = try #require(workspace.inbox.selected)
+            let target = MailTarget(thread: thread.id, message: thread.latest.id)
+            workspace.askJev(target)
+            for _ in 0..<300 where workspace.jevState(for: target) != .unchanged {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            workspace.run(.suggestions)
+            try #require(workspace.step == .suggestions && workspace.highlight == -1)
+            let announcements = Announcements()
+            let surface = FeedbackSurface(Palette(workspace: workspace), announcements: announcements)
+            defer { surface.close() }
+            let intro = "Delight has no suggestions for this email."
+            try await surface.settle()
+            #expect(announcements.messages == [intro])
+            workspace.query = "ask"
+            try await surface.settle()
+            #expect(announcements.messages == [intro, "Ask Delight Again"])
+            workspace.query = ""
+            try await surface.settle()
+            #expect(workspace.highlight == -1)
+            #expect(announcements.messages == [intro, "Ask Delight Again"])
+            workspace.moveHighlight(by: 1)
+            try await surface.settle()
+            #expect(announcements.messages == [intro, "Ask Delight Again", "Ask Delight Again"])
+        }
+    }
+}
+
+private actor FeedbackServices: AccountSecrets, JevSecrets, MailProviderClient, FocusClassifier {
+    func load(_: MailProvider) -> AccountLogin? { nil }
+    func store(_: AccountLogin) throws { try Task.checkCancellation() }
+    func forget(_: MailProvider) throws { try Task.checkCancellation() }
+    func load(_: String) -> String? { nil }
+    func store(_: String, for _: String) throws { try Task.checkCancellation() }
+    func forget(_: String) throws { try Task.checkCancellation() }
+
+    func inbox(limit _: Int) -> [RemoteMessage] {
+        let raw = "From: them@example.org\nTo: reader@example.com\nSubject: Plans\n\nLunch tomorrow?"
+        return [RemoteMessage(id: "1", threadID: "plans", raw: Data(raw.utf8), unread: true)]
+    }
+
+    func submit(_: OutgoingMail) throws { throw ProviderError.refused }
+    func classify(_: FocusRequest) -> FocusPrediction { FocusPrediction(category: nil, importance: 1) }
+}
+
+@MainActor
+private enum FeedbackAccount {
+    static func run(_ operation: (Workspace) async throws -> Void) async throws {
+        let domain = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        let root = URL.currentDirectory().appending(path: ".local/tests/" + domain)
+        defer {
+            defaults.removePersistentDomain(forName: domain)
+            do { try FileManager.default.removeItem(at: root) } catch { Issue.record(error) }
+        }
+        let services = FeedbackServices()
+        let center = AccountCenter(
+            vault: services, defaults: defaults, root: root, jevVault: services, classifier: services)
+        try await center.install(
+            .apple(address: "reader@example.com", password: UUID().uuidString), connect: true, client: services)
+        try await operation(#require(center.current))
+        try #require(center.current != nil)
     }
 }
 

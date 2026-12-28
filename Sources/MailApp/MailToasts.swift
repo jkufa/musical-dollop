@@ -10,6 +10,7 @@ struct MailNotice {
     let rule: RuleOffer?
     let expiresAt: Date?
     private(set) var confirmsSend = false
+    private var reportsAttempt = false
     private let hearing = Hearing()
 
     private final class Hearing {
@@ -34,13 +35,20 @@ struct MailNotice {
         return notice
     }
 
+    static func failedAttempt(_ text: String) -> Self {
+        var notice = Self(text, isError: true)
+        notice.reportsAttempt = true
+        return notice
+    }
+
     func claimAnnouncement() -> Bool {
         defer { hearing.heard = true }
         return !hearing.heard
     }
 
     fileprivate func continues(_ earlier: MailNotice) -> Bool {
-        text == earlier.text && (isError && earlier.isError || delivery != nil && delivery == earlier.delivery)
+        !reportsAttempt && text == earlier.text
+            && (isError && earlier.isError || delivery != nil && delivery == earlier.delivery)
     }
 }
 

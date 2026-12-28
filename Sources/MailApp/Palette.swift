@@ -111,7 +111,10 @@ struct Palette: View {
     }
 
     private func speak(_ speech: PaletteSpeech?) async {
-        guard let speech else { return }
+        guard let speech else {
+            spoken = nil
+            return
+        }
         do { try await Task.sleep(for: PaletteSpeech.pause) } catch { return }
         guard speech != spoken else { return }
         let arrived = spokenStep != speech.step

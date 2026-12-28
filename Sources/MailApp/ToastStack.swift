@@ -90,7 +90,7 @@ struct ToastAction: View {
                 .frame(minHeight: theme.toolTarget)
                 .contentShape(.rect)
         }
-        .foregroundStyle(.tint)
+        .foregroundStyle(theme.colors.action)
         .fixedSize()
     }
 }

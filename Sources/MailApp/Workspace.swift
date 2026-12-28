@@ -473,7 +473,7 @@ final class Workspace {
             if let thread = saved.draft.threadID, thread != inbox.selected?.id { session.mail.reveal(thread) }
             session.editor = saved
         case .failure:
-            session.notice = MailNotice("Couldn’t schedule. Try again.", isError: true)
+            session.notice = .failedAttempt("Couldn’t schedule. Try again.")
             library.save()
         default: break
         }

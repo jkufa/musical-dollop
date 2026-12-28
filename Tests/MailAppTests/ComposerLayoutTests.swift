@@ -94,6 +94,40 @@ struct ComposerLayoutTests {
         #expect(workspace.editor?.draft.body.isEmpty == true)
     }
 
+    @Test func previewAccountsSayTheyCannotSendWithoutOfferingToEnableIt() async throws {
+        let suite = UUID().uuidString
+        let root = URL.currentDirectory().appending(path: ".local/tests/" + suite)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            do { try FileManager.default.removeItem(at: root) } catch { Issue.record(error) }
+        }
+        let identity = MailIdentity(provider: .gmail, address: longSender)
+        let account = PreviewAccount(identity: identity, client: IdleClient())
+        let center = AccountCenter(preview: MailPreview(accounts: [account], root: root, defaultsSuite: suite))
+        try await center.connectSynthetic(.gmail)
+        let workspace = try #require(center.connected[.work])
+        workspace.run(.compose)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let status = try #require(surface.elements.first { $0.value == "Preview accounts can’t send mail" })
+        #expect(status.frame.minX >= 32 && status.frame.maxX <= 348)
+        #expect(!surface.elements.contains { $0.value == "Sending is paused" })
+        #expect(surface.actions["Enable Sending…"] == nil)
+        #expect(surface.actions["Gmail"] != nil)
+        #expect(!workspace.canSendDraft)
+    }
+
+    @Test func localMailSimulatesSendingWithoutAStatus() throws {
+        let workspace = Workspace()
+        workspace.run(.compose)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let values = surface.elements.map(\.value)
+        #expect(values.contains("Simulation"))
+        #expect(!values.contains("Sending is paused") && !values.contains("Preview accounts can’t send mail"))
+        #expect(surface.actions["Enable Sending…"] == nil)
+    }
+
     @Test func emptyCopyFieldsOpenAndCloseWithoutMovingTheRecipient() async throws {
         let workspace = Workspace()
         workspace.run(.compose)
