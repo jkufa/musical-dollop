@@ -27,7 +27,8 @@ from the toolbar. Everything uses sample mail.
 
 Pick one seed color, type a hex value or choose a preset to recolor every example. **Tinted neutrals** also carries
 the seed into backgrounds, text and dividers. The **Contrast** page shows each color pair with its ratio and opens a
-matching example. **Use system colors** goes back to Delight’s own look, which never changes.
+matching example. Changing **Reduce Transparency** in macOS updates the playground’s palette and contrast
+ratios. **Use system colors** goes back to Delight’s own look, which never changes.
 [Delight’s SwiftUI design system](docs/design-system.md#browse-the-design-playground)
 explains what is simulated and how to add to it.
 
