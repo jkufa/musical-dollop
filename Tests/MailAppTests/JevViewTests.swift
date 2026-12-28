@@ -111,7 +111,14 @@ struct JevViewTests {
         app.show(Self.suggestion)
         #expect(app.spinners == 0)
         let fading = try app.pixels()
-        for button in app.buttons { button.performClick(nil) }
+        let buttons = app.buttons
+        #expect(
+            buttons.map(\.label) == [
+                "Approve. Categorize this conversation as Shopping",
+                "Dismiss. Categorize this conversation as Shopping",
+                "Approve. Remove this message from Focus", "Dismiss. Remove this message from Focus",
+            ])
+        for button in buttons { #expect(button.press()) }
         #expect(decisions == [.category, .category, .focus, .focus])
         #expect(try app.pixels() == fading)
     }
@@ -173,7 +180,17 @@ private struct SuggestionScene: View {
         JevSuggestionView(actions: actions, appearance: CategoryAppearance.suggested(for:))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(\._accessibilityReduceMotion, reduceMotion)
+            .environment(\.accessibilityEnabled, true)
     }
+}
+
+@MainActor
+private struct AccessibleButton {
+    let element: AnyObject
+
+    var label: String? { element.accessibilityLabel?() }
+
+    func press() -> Bool { element.accessibilityPerformPress?() == true }
 }
 
 @MainActor
@@ -199,7 +216,7 @@ private final class SuggestionWindow {
         return try app.pixels()
     }
 
-    var buttons: [NSButton] { views.compactMap { $0 as? NSButton } }
+    var buttons: [AccessibleButton] { Self.buttons(in: host) }
     var spinners: Int { views.count { $0 is NSProgressIndicator } }
     private var views: [NSView] { Self.views(in: host) }
 
@@ -232,6 +249,12 @@ private final class SuggestionWindow {
             turns += 1
         }
         #expect(try pixels() == still.pixels())
+    }
+
+    private static func buttons(in element: AnyObject) -> [AccessibleButton] {
+        let children = element.accessibilityChildren?() ?? []
+        let button = element.accessibilityRole?() == .button ? [AccessibleButton(element: element)] : []
+        return button + children.flatMap { buttons(in: $0 as AnyObject) }
     }
 
     private static func views(in view: NSView) -> [NSView] {

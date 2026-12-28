@@ -99,6 +99,7 @@ struct RowMoveTests {
         }
         for app in [moving, still] { app.select(script.start.row, offset: script.start.offset) }
         #expect(moving.state == still.state)
+        let originalHeight = moving.table.frame.height
         for key in script.keys {
             for app in [moving, still] {
                 switch key {
@@ -111,9 +112,12 @@ struct RowMoveTests {
             }
             #expect(moving.state == still.state)
             #expect(still.ghosts.isEmpty)
+            let heightWhileRowsLeave = still.table.frame.height...originalHeight
+            #expect(heightWhileRowsLeave.contains(moving.table.frame.height))
         }
         try await moving.expectRest()
         #expect(moving.state == still.state)
+        #expect(moving.table.frame.height == still.table.frame.height)
     }
 
     @Test(arguments: [Script.last, .bottom, .clipped, .offscreen])
@@ -461,16 +465,6 @@ struct RowMoveTests {
     }
 }
 
-extension KeyTestWindow {
-    fileprivate func drawUnseen() {
-        alphaValue = 0
-        ignoresMouseEvents = true
-        orderBack(nil)
-        displayIfNeeded()
-        CATransaction.flush()
-    }
-}
-
 @MainActor
 private final class MovingList {
     struct Ghost {
@@ -483,7 +477,7 @@ private final class MovingList {
         let threads: [Int]
         let selection: Int
         let top: CGFloat
-        let height: CGFloat
+        let rowsEnd: CGFloat
         let highlighted: [Int]
         let aboveSelection: [Int]
     }
@@ -526,7 +520,8 @@ private final class MovingList {
             .filter { visibleRows.contains($0.0) }
         return State(
             threads: rows.compactMap { $0.1?.thread.id }, selection: table.selectedRow, top: table.visibleRect.minY,
-            height: table.frame.height, highlighted: rows.filter { $0.1?.selected == true }.map(\.0),
+            rowsEnd: table.rect(ofRow: table.numberOfRows - 1).maxY,
+            highlighted: rows.filter { $0.1?.selected == true }.map(\.0),
             aboveSelection: rows.filter { $0.1?.aboveSelection == true }.map(\.0))
     }
 
@@ -673,13 +668,9 @@ private final class MovingList {
     }
 
     private func click(at point: NSPoint) throws {
-        let down = try event(.leftMouseDown, at: point)
-        let release = try event(.leftMouseUp, at: point)
-        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
-            NSApp.postEvent(release, atStart: true)
-            self.table.mouseDown(with: down)
-            _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .eventTracking, dequeue: true)
-        }
+        window.releaseForTracking = try event(.leftMouseUp, at: point)
+        table.mouseDown(with: try event(.leftMouseDown, at: point))
+        window.releaseForTracking = nil
         RunLoop.letSwiftUIApplyPendingState()
         layout()
     }

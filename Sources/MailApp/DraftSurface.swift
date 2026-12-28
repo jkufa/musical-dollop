@@ -179,7 +179,11 @@ private struct ClosingReply: View {
     }
 
     var body: some View {
-        if let image = capture.image { image.fixedSize().frame(maxWidth: .infinity) }
+        if let image = capture.image {
+            image.fixedSize().frame(maxWidth: .infinity)
+        } else {
+            Color.clear
+        }
     }
 
     private final class Capture {

@@ -378,7 +378,7 @@ extension HotkeyTests {
         app.window.activate()
         try app.focus(ConversationTable.self)
         try app.queue("f", 3, .command)
-        NSApp.sendEvent(try click(.leftMouseDown, at: NSPoint(x: 300, y: 300), in: app))
+        NSApp.sendEvent(try app.mouse(.leftMouseDown, at: NSPoint(x: 300, y: 300)))
         try app.type("e", 14)
         #expect(app.workspace.session.mail.lastFiled != nil && app.workspace.session.searchText.isEmpty)
     }
@@ -492,21 +492,24 @@ extension HotkeyTests {
     func theScrimCatchesAClickOnItsFirstFrame(reduceMotion: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
         let table = try #require(app.table)
         let row = table.convert(table.rect(ofRow: 3), to: app.host)
         let point = CGPoint(x: row.minX + 40, y: row.midY)
-        try #require(app.host.hitTest(point)?.isDescendant(of: table) == true)
+        try #require(app.view(at: point)?.isDescendant(of: table) == true)
         try app.press("k", 40, .command)
-        try #require(app.host.hitTest(point) === app.host)
-        app.host.mouseDown(with: try click(.leftMouseDown, at: point, in: app))
-        app.host.mouseUp(with: try click(.leftMouseUp, at: point, in: app))
+        try #require(app.view(at: point) === app.host)
+        try await app.click(at: point)
         #expect(!app.workspace.palette && app.workspace.inbox.selectedIndex == 0)
-        try await app.wait { app.host.hitTest(point)?.isDescendant(of: table) == true }
+        try await app.wait { app.view(at: point)?.isDescendant(of: table) == true }
     }
 
     @Test func aFoldingReplyReopensOnTheFirstClick() async throws {
         let app = TestWindow()
         defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
         let reader = try #require(app.host.hitTest(CGPoint(x: 900, y: 220))?.enclosingScrollView)
         let height = reader.bounds.height
         try app.press("r", 15, .command)
@@ -517,9 +520,7 @@ extension HotkeyTests {
         try app.press("\u{1b}", 53)
         try #require(app.workspace.folded === editor)
         let point = CGPoint(x: 900, y: app.host.bounds.maxY - 34)
-        let target = try #require(app.host.hitTest(app.host.convert(point, to: app.host.superview)))
-        target.mouseDown(with: try click(.leftMouseDown, at: point, in: app))
-        target.mouseUp(with: try click(.leftMouseUp, at: point, in: app))
+        try await app.click(at: point)
         try #require(app.workspace.editor === editor)
         try await app.waitForFocus(on: editor.bodyView)
         #expect(editor.bodyView.string == "See you soon.")
@@ -554,14 +555,6 @@ extension HotkeyTests {
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
                 characters: text, charactersIgnoringModifiers: text, isARepeat: repeating, keyCode: code))
     }
-
-    private func click(_ type: NSEvent.EventType, at point: CGPoint, in app: TestWindow) throws -> NSEvent {
-        try #require(
-            NSEvent.mouseEvent(
-                with: type, location: app.host.convert(point, to: nil), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: app.window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-    }
 }
 
 extension TestWindow {
@@ -583,6 +576,24 @@ extension TestWindow {
 
     fileprivate func queue(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
         NSApp.sendEvent(try event(key, code, flags))
+    }
+
+    fileprivate func view(at point: CGPoint) -> NSView? { host.hitTest(host.convert(point, to: host.superview)) }
+
+    fileprivate func click(at point: CGPoint) async throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(try mouse(type, at: point))
+            RunLoop.letSwiftUIApplyPendingState()
+        }
+        await settle()
+    }
+
+    fileprivate func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type, location: host.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
     }
 
     fileprivate func type(_ key: String, _ code: UInt16) throws {

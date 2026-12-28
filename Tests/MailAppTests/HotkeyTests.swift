@@ -702,6 +702,7 @@ struct HotkeyTests {
 
 final class KeyTestWindow: NSWindow {
     private var active: Bool?
+    var releaseForTracking: NSEvent?
 
     override var isKeyWindow: Bool { active ?? super.isKeyWindow }
     override var isVisible: Bool { active != nil || super.isVisible }
@@ -715,6 +716,26 @@ final class KeyTestWindow: NSWindow {
     func deactivate() {
         active = false
         resignKey()
+    }
+
+    func drawUnseen() {
+        alphaValue = 0
+        ignoresMouseEvents = true
+        orderBack(nil)
+        displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    override func trackEvents(
+        matching mask: NSEvent.EventTypeMask, timeout: TimeInterval, mode: RunLoop.Mode,
+        handler: (NSEvent?, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {
+        var stopped = ObjCBool(false)
+        if mask.contains(.leftMouseUp), let release = releaseForTracking {
+            releaseForTracking = nil
+            handler(release, &stopped)
+        }
+        if !stopped.boolValue { super.trackEvents(matching: mask, timeout: timeout, mode: mode, handler: handler) }
     }
 
     override func close() {
