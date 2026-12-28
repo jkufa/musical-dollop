@@ -462,6 +462,9 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/check.sh swift build analyze` | Run the app’s pull request job locally. |
 | `scripts/check.sh privacy && scripts/privacy-lab.sh analyze && scripts/image-gateway.sh rehearse` | Run the Privacy Lab’s pull request job locally. |
 
+On GitHub, the macOS jobs skip draft pull requests and start when one is marked ready for review. After
+that, each push runs them again. The Linux gateway job runs on drafts too.
+
 Builds and tests take turns across every worktree on the same Mac, so agents working in parallel don’t
 compete for the CPU. A command that has to wait says which process it’s waiting for. The turn ends when
 that process and anything it started have exited. Each build runs up to four jobs at a time, although the
