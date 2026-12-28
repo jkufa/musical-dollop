@@ -249,6 +249,9 @@ struct ToastTests {
             #expect(arriving == resting.offsetBy(dx: 0, dy: -4))
             #expect(moving.shape.contains(arriving))
         }
+        let undo = try #require(still.frame(of: "Undo settle"))
+        let recall = try #require(still.frame(of: "Undo Send"))
+        #expect(abs(undo.minX - still.shape.minX - 14) <= 1 && abs(still.shape.maxX - recall.maxX - 14) <= 1)
         workspace.session.submitting = item.id
         #expect(moving.controls == ["Undo settle"])
         #expect(try moving.shape.contains(#require(moving.frame(of: "Undo settle"))))
@@ -357,6 +360,8 @@ struct ToastTests {
     func expiringToastLetsClicksThrough(reduceMotion: Bool) throws {
         let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
         let source = app.workspace.inbox.selected
         #expect(app.toastButton(at: .undo) == nil)
         app.workspace.run(.settle)
@@ -366,8 +371,38 @@ struct ToastTests {
         app.workspace.run(.settle)
         #expect(app.toastButton(at: .undo) != nil)
         app.workspace.session.expireNotice(at: .distantFuture)
-        let hits = (0..<5).map { _ in app.toastButton(at: .undo) }
+        let hits = (0..<5).map { _ in
+            RunLoop.letSwiftUIApplyPendingState()
+            return app.toastButton(at: .undo)
+        }
         #expect(hits.last == .some(nil))
+    }
+
+    @Test(arguments: ["Undo settle", "Dismiss"])
+    func clicksReachWhatIsUnderAFadingToast(title: String) throws {
+        let workspace = Workspace()
+        let below = ClickCounter()
+        let toasts = ToastSurface(workspace, reduceMotion: false, above: below)
+        defer { toasts.close() }
+        toasts.receiveClicks()
+        func clickLandedWhileFading() throws -> Bool {
+            workspace.run(.settle)
+            let settled = workspace.inbox.selected
+            let control = try #require(toasts.frame(of: title))
+            #expect(toasts.target(at: control) !== below)
+            workspace.session.expireNotice(at: .distantFuture)
+            for _ in 0..<3 {
+                RunLoop.letSwiftUIApplyPendingState()
+                toasts.layout()
+            }
+            let clicks = below.clicks
+            try toasts.click(control)
+            #expect(below.clicks == clicks + 1, "\(String(describing: toasts.target(at: control))) took the click")
+            #expect(workspace.inbox.selected == settled && workspace.session.noticeExpired)
+            return !toasts.shape.isEmpty
+        }
+        let landed = try (0..<5).contains { _ in try clickLandedWhileFading() }
+        #expect(landed, "Every toast finished fading before its click")
     }
 
     @Test(arguments: [false, true])
@@ -456,6 +491,19 @@ extension SpaceSession {
     fileprivate var toastPhases: [Toast.Phase] { toastsFromBottom.map(\.phase) }
 }
 
+private final class ClickCounter: NSView {
+    private(set) var clicks = 0
+
+    override func mouseDown(with _: NSEvent) { clicks += 1 }
+}
+
+private struct Underlay: NSViewRepresentable {
+    let view: NSView
+
+    func makeNSView(context _: Context) -> NSView { view }
+    func updateNSView(_ view: NSView, context _: Context) { view.needsDisplay = true }
+}
+
 @MainActor
 private struct ToastSurface {
     private struct Control {
@@ -463,20 +511,25 @@ private struct ToastSurface {
         let frame: CGRect
     }
 
-    private let window: NSWindow
+    private static let backdropWithoutGreen = Color(cgColor: CGColor(srgbRed: 1, green: 0, blue: 1, alpha: 1))
+    private let window: KeyTestWindow
     private let host: NSView
 
-    init(_ workspace: Workspace, reduceMotion: Bool) {
+    init(_ workspace: Workspace, reduceMotion: Bool, above view: NSView = NSView()) {
         _ = NSApplication.shared
         host = NSHostingView(
             rootView: MailToasts(workspace: workspace)
                 .environment(\._accessibilityReduceMotion, reduceMotion)
                 .environment(\.accessibilityEnabled, true)
-                .frame(width: 600, height: 300))
-        window = NSWindow(
+                .frame(width: 600, height: 300)
+                .background { Underlay(view: view) }
+                .background(Self.backdropWithoutGreen))
+        window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: .borderless, backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.colorSpace = .sRGB
         window.contentView = host
         layout()
     }
@@ -487,11 +540,49 @@ private struct ToastSurface {
 
     var shape: CGRect {
         layout()
-        func frames(in view: NSView) -> [CGRect] {
-            view.subviews.flatMap { [$0.convert($0.bounds, to: nil)] + frames(in: $0) }
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return .zero }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        func greenMaterial(across pixels: [(x: Int, y: Int)]) -> ClosedRange<Int>? {
+            let green = pixels.map { bitmap.colorAt(x: $0.x, y: $0.y)?.greenComponent ?? 0 }
+            guard let strongest = green.max(), strongest > 0.1 else { return nil }
+            let covered = green.indices.filter { green[$0] > strongest / 2 }
+            return covered.first.flatMap { first in covered.last.map { first...$0 } }
         }
-        let largest = frames(in: host).filter { $0.width < host.bounds.width }.max { $0.width < $1.width }
-        return window.convertToScreen(largest ?? .zero)
+        guard let rows = greenMaterial(across: (0..<bitmap.pixelsHigh).map { (bitmap.pixelsWide / 2, $0) }),
+            let columns = greenMaterial(
+                across: (0..<bitmap.pixelsWide).map { ($0, (rows.lowerBound + rows.upperBound) / 2) })
+        else { return .zero }
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let drawn = CGRect(
+            x: CGFloat(columns.lowerBound) / scale, y: CGFloat(bitmap.pixelsHigh - 1 - rows.upperBound) / scale,
+            width: CGFloat(columns.count) / scale, height: CGFloat(rows.count) / scale)
+        return window.convertToScreen(drawn)
+    }
+
+    func receiveClicks() {
+        window.drawUnseen()
+        window.activate()
+    }
+
+    func target(at control: CGRect) -> NSView? {
+        layout()
+        return host.hitTest(host.superview?.convert(center(of: control), from: nil) ?? .zero)
+    }
+
+    func click(_ control: CGRect) throws {
+        layout()
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: center(of: control), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            NSApp.sendEvent(event)
+        }
+    }
+
+    private func center(of control: CGRect) -> CGPoint {
+        window.convertPoint(fromScreen: CGPoint(x: control.midX, y: control.midY))
     }
 
     private var buttons: [Control] {
@@ -499,7 +590,7 @@ private struct ToastSurface {
         return buttons(in: host)
     }
 
-    private func layout() {
+    func layout() {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
     }
