@@ -91,12 +91,23 @@ struct WindowKeys: NSViewRepresentable {
             workspace.editor.flatMap { $0.bodyView.awaitsFocus ? .draft($0.id) : nil }
         }
 
+        private var unfocusedSearch: OpeningField? {
+            guard workspace.searchOpen, let root = window?.contentView else { return nil }
+            finishFocusTransfer()
+            let request = OpeningField.search(workspace.session.searchRequest)
+            return FieldAnchor.field(for: request, in: root)?.waiting == true ? request : nil
+        }
+
+        private func openingField(for event: NSEvent) -> OpeningField? {
+            guard !workspace.palette, event.keyCode != 53,
+                (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
+            else { return nil }
+            if event.changesHistory { return opening ?? pendingReply ?? unfocusedSearch }
+            return event.modifierFlags.isDisjoint(with: [.command, .control]) ? opening ?? pendingReply : nil
+        }
+
         private func awaitsOpeningField(for event: NSEvent, in window: NSWindow) -> Bool {
-            guard let opening = opening ?? pendingReply, !workspace.palette, event.keyCode != 53,
-                event.modifierFlags.isDisjoint(with: [.command, .control]),
-                (window.firstResponder as? NSTextView)?.hasMarkedText() != true,
-                let root = window.contentView
-            else { return false }
+            guard let opening = openingField(for: event), let root = window.contentView else { return false }
             let field = FieldAnchor.field(for: opening, in: root)
             self.opening = nil
             switch opening {
@@ -114,9 +125,9 @@ struct WindowKeys: NSViewRepresentable {
                 }
             }
             if let (control, waiting) = field {
-                if !waiting, window.firstResponder is ConversationTable || window.firstResponder is NSTextView {
-                    return false
-                }
+                let focusedElsewhere =
+                    window.firstResponder is ConversationTable || window.firstResponder is NSTextView
+                if !waiting, event.changesHistory || focusedElsewhere { return false }
                 if control.currentEditor() != nil || window.makeFirstResponder(control) { return false }
             }
             self.opening = opening
@@ -155,9 +166,9 @@ struct WindowKeys: NSViewRepresentable {
                     opening = nil
                     return event
                 }
-                let searching = (window.firstResponder as? NSTextView)?.delegate is PaletteField
-                if workspace.palette != searching { finishFocusTransfer() }
+                showPaletteField(in: window)
                 let awaitsField = awaitsOpeningField(for: event, in: window)
+                if awaitsField, event.changesHistory { return nil }
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
                 if let body = editor as? DraftText.BodyView, !workspace.palette {
@@ -177,6 +188,11 @@ struct WindowKeys: NSViewRepresentable {
                 let handled = handle(event, editing: editing, composing: composing)
                 return handled ? nil : event
             }
+        }
+
+        private func showPaletteField(in window: NSWindow) {
+            let searching = (window.firstResponder as? NSTextView)?.delegate is PaletteField
+            if workspace.palette != searching { finishFocusTransfer() }
         }
 
         private func handle(_ event: NSEvent, editing: Bool, composing: Bool) -> Bool {
@@ -212,6 +228,11 @@ struct WindowKeys: NSViewRepresentable {
 extension NSEvent {
     fileprivate var isEscape: Bool {
         keyCode == 53 && modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
+    }
+
+    fileprivate var changesHistory: Bool {
+        let modifiers = modifierFlags.intersection([.command, .control, .option, .shift])
+        return charactersIgnoringModifiers?.lowercased() == "z" && [.command, [.command, .shift]].contains(modifiers)
     }
 }
 
