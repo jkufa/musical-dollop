@@ -207,7 +207,9 @@ final class PlaygroundWindow {
         window.orderBack(nil)
     }
 
-    var panes: [NSView] { panes(in: host).sorted { origin($0) < origin($1) } }
+    var panes: [NSView] { host.appearancePanes }
+
+    var paneFrames: [CGRect] { panes.map(host.frame(of:)) }
 
     func close() {
         window.contentView = nil
@@ -253,14 +255,5 @@ final class PlaygroundWindow {
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
         window.sendEvent(event)
         host.layoutSubtreeIfNeeded()
-    }
-
-    private func panes(in view: NSView) -> [NSView] {
-        "\(type(of: view))".contains("Surface") ? [view] : view.subviews.flatMap(panes(in:))
-    }
-
-    private func origin(_ view: NSView) -> (CGFloat, CGFloat) {
-        let frame = view.convert(view.bounds, to: host)
-        return (frame.minY, frame.minX)
     }
 }

@@ -2,6 +2,8 @@ import MailCore
 import SwiftUI
 
 struct Composer: View {
+    static let replyBodyHeight: CGFloat = 170
+
     let workspace: Workspace
     @Bindable var editor: DraftEditor
     @Environment(\.mailTheme) private var theme
@@ -13,7 +15,9 @@ struct Composer: View {
             header
             Divider()
             DraftText(editor: editor, covered: workspace.palette)
-                .frame(minHeight: 68, idealHeight: bodyHeight(128), maxHeight: isReply ? bodyHeight(170) : .infinity)
+                .frame(
+                    minHeight: 68, idealHeight: bodyHeight(128),
+                    maxHeight: isReply ? bodyHeight(Self.replyBodyHeight) : .infinity)
             AttachmentStrip(editor: editor)
             if !workspace.sendingAllowed { sendingStatus }
             actions
@@ -40,35 +44,27 @@ struct Composer: View {
 
     private var header: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
-            row("From") {
+            ComposerRow(title: "From") {
                 SenderPicker(workspace: workspace, editor: editor)
                 Spacer(minLength: 0)
                 if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty { copiesToggle }
                 ToolButton(.fold, workspace: workspace).padding(.trailing, -Self.iconInset)
             }
-            row("To") {
+            ComposerRow(title: "To") {
                 field("To", text: $editor.draft.recipient)
             }
             if editor.extraFields {
-                row("Cc") { field("Cc", text: $editor.draft.copies) }
-                row("Bcc") { field("Bcc", text: $editor.draft.blindCopies) }
+                ComposerRow(title: "Cc") { field("Cc", text: $editor.draft.copies) }
+                ComposerRow(title: "Bcc") { field("Bcc", text: $editor.draft.blindCopies) }
             }
             if !isReply {
-                row("Subject") { field("Subject", text: $editor.draft.subject) }
+                ComposerRow(title: "Subject") { field("Subject", text: $editor.draft.subject) }
             } else if !workspace.showsConversation {
-                row("Subject") {
+                ComposerRow(title: "Subject") {
                     Text(verbatim: editor.draft.subject).fontWeight(.semibold).lineLimit(2)
                         .help(editor.draft.subject)
                 }
             }
-        }
-    }
-
-    private func row(_ label: String, @ViewBuilder value: () -> some View) -> some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
-            HStack(alignment: .firstTextBaseline, spacing: 8, content: value)
-                .frame(maxWidth: .infinity, minHeight: theme.toolTarget, alignment: .leading)
         }
     }
 
@@ -163,6 +159,20 @@ struct Composer: View {
     }
 }
 
+private struct ComposerRow<Value: View>: View {
+    let title: String
+    @ViewBuilder let value: Value
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 8) { value }
+                .frame(maxWidth: .infinity, minHeight: theme.toolTarget, alignment: .leading)
+        }
+    }
+}
+
 private struct SenderPicker: View {
     let workspace: Workspace
     let editor: DraftEditor
@@ -199,6 +209,46 @@ private struct SenderPicker: View {
         .truncationMode(.middle)
         .accessibilityLabel("From")
         .accessibilityValue(available ? sender : "Choose a sender")
+    }
+}
+
+struct WrittenReply: View {
+    let workspace: Workspace
+    let editor: DraftEditor
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let draft = editor.draft
+        VStack(alignment: .leading, spacing: 10) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
+                ComposerRow(title: "From") {
+                    Text(verbatim: draft.from ?? workspace.defaultSender)
+                        .font(theme.senderFont).lineLimit(1).truncationMode(.middle)
+                }
+                field("To", draft.recipient)
+                if editor.extraFields {
+                    field("Cc", draft.copies)
+                    field("Bcc", draft.blindCopies)
+                }
+                if !workspace.showsConversation {
+                    ComposerRow(title: "Subject") {
+                        Text(verbatim: draft.subject).fontWeight(.semibold).lineLimit(2)
+                    }
+                }
+            }
+            Divider()
+            Text(verbatim: draft.body).font(Font(theme.editorFont))
+                .frame(maxHeight: Composer.replyBodyHeight, alignment: .topLeading)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, theme.rowInset)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        ComposerRow(title: label) {
+            Text(verbatim: value).lineLimit(1)
+        }
     }
 }
 

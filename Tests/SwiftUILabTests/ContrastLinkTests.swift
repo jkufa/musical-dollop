@@ -52,10 +52,13 @@ struct ContrastLinkTests {
         let editor = scene.palette
         let pair = try #require(ContrastPair.all.first { $0.id == "text-window-secondary" })
         let panes = try specimen(pair, palette: editor.palette, increasedContrast: false)
+        try #require(panes.count == 2)
         for (scheme, pane) in zip([ColorScheme.light, .dark], panes) {
             let results = editor.report.results(PaletteVariant(scheme, .standard))
             let result = try #require(results.first { $0.pair == pair })
-            #expect(pane.count(near: result.foreground, within: 4) > blendedEdgePixels, "\(scheme)")
+            #expect(
+                pane.count(near: result.foreground, within: 4) > blendedEdgePixels,
+                "\(result.id): \(result.foreground.hex) in \(pane)")
         }
     }
 
@@ -90,7 +93,7 @@ struct ContrastLinkTests {
         .environment(\._colorSchemeContrast, increasedContrast ? .increased : .standard)
         .environment(\._accessibilityReduceMotion, true)
         let host = NSHostingView(rootView: content.frame(width: size.width, height: size.height, alignment: .top))
-        let window = NSWindow(
+        let window = RetinaWindow(
             contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
@@ -104,19 +107,20 @@ struct ContrastLinkTests {
             host.needsLayout = true
             host.layoutSubtreeIfNeeded()
         }
-        return try surfaces(in: host).map { pane in (pane: pane, left: pane.convert(CGPoint.zero, to: host).x) }
-            .sorted { $0.left < $1.left }
-            .map { try PanePixels($0.pane) }
-    }
-
-    private func surfaces(in view: NSView) -> [NSView] {
-        "\(type(of: view))".contains("Surface") ? [view] : view.subviews.flatMap(surfaces(in:))
+        return try host.appearancePanes.map(PanePixels.init)
     }
 }
 
+private final class RetinaWindow: NSWindow {
+    static let scale: CGFloat = 2
+
+    override var backingScaleFactor: CGFloat { Self.scale }
+}
+
 @MainActor
-private struct PanePixels {
+private struct PanePixels: @MainActor CustomStringConvertible {
     private let counts: [Int: Int]
+    private let size: CGSize
 
     init(_ view: NSView) throws {
         let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
@@ -124,6 +128,8 @@ private struct PanePixels {
         let data = try #require(bitmap.bitmapData)
         let samples = bitmap.samplesPerPixel
         try #require(bitmap.bitsPerSample == 8 && samples >= 3 && !bitmap.isPlanar)
+        try #require(CGFloat(bitmap.pixelsWide) == view.bounds.width * RetinaWindow.scale)
+        size = view.bounds.size
         let width = bitmap.pixelsWide
         let stride = bitmap.bytesPerRow
         counts = (0..<bitmap.pixelsHigh).reduce(into: [:]) { counts, row in
@@ -141,6 +147,13 @@ private struct PanePixels {
             }
             counts[previous, default: 0] += width - runStart
         }
+    }
+
+    var description: String {
+        let common = counts.sorted { $0.value > $1.value }.prefix(6).map { color, count in
+            "\(SRGB(red: UInt8(color >> 16), green: UInt8(color >> 8 & 255), blue: UInt8(color & 255)).hex) × \(count)"
+        }
+        return "\(size.width) × \(size.height) pt pane, mostly \(common.joined(separator: ", "))"
     }
 
     func count(near color: SRGB, within tolerance: Int) -> Int {

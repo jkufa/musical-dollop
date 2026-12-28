@@ -81,9 +81,34 @@ struct RuleSheetWindow {
         host.layoutSubtreeIfNeeded()
     }
 
-    func button(drawing control: SheetControl) -> NSButton? {
-        let frame = frame(of: control).insetBy(dx: -2, dy: -2)
-        return views(NSButton.self).first { frame.contains($0.convert($0.bounds, to: host)) }
+    func tab(to control: SheetControl) async throws -> Bool {
+        try #require(window.makeFirstResponder(host))
+        for _ in elementsUnderPointer where !control.isFocused {
+            try strike("\t", 48)
+            try await settle()
+        }
+        return control.isFocused
+    }
+
+    func pressSpace() throws { try strike(" ", 49) }
+
+    private func strike(_ key: String, _ code: UInt16) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                    isARepeat: false, keyCode: code))
+            window.sendEvent(event)
+        }
+    }
+
+    private func settle() async throws {
+        for _ in 0..<3 {
+            try await Task.sleep(for: .milliseconds(5))
+            RunLoop.letSwiftUIApplyPendingState()
+            host.layoutSubtreeIfNeeded()
+        }
     }
 
     private func views<View: NSView>(_: View.Type) -> [View] {
@@ -96,7 +121,10 @@ struct RuleSheetWindow {
     var summary: String {
         let version = ProcessInfo.processInfo.operatingSystemVersionString
         let drawn = views(NSControl.self).map { "\(type(of: $0))" }
-        return "\(version): \(elementsUnderPointer.map(\.summary)), drawn by \(drawn)"
+        let focus = window.firstResponder.map { "\(type(of: $0))" } ?? "nothing"
+        let access = NSApp.isFullKeyboardAccessEnabled ? "on" : "off"
+        return "\(version), Full Keyboard Access \(access), focus on \(focus): "
+            + "\(elementsUnderPointer.map(\.summary)), drawn by \(drawn)"
     }
 
     func layout() async {

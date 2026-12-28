@@ -37,7 +37,9 @@ struct PalettePlaygroundTests {
         window.showTransparentlyOffscreen()
         try await window.settle()
         let field = try window.hexField
-        let paneFrames = window.panes.map(\.frame)
+        let panes = window.panes
+        let paneFrames = window.paneFrames
+        try #require(panes.count == 4)
 
         try type("#808D76", in: field, of: window)
         #expect(window.model.state.palette.seed?.hex == "#808D76")
@@ -49,7 +51,8 @@ struct PalettePlaygroundTests {
         #expect(window.model.state.palette.problem == .format)
         #expect(window.model.state.palette.seed?.hex == "#808D76")
         #expect(field.stringValue == "#80Z")
-        #expect(window.panes.map(\.frame) == paneFrames)
+        #expect(window.panes == panes)
+        #expect(window.paneFrames == paneFrames)
 
         try type("#abc", in: field, of: window)
         #expect(window.model.state.palette.problem == nil)

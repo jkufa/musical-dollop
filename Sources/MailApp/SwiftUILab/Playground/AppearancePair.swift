@@ -1,6 +1,10 @@
 import MailApp
 import SwiftUI
 
+extension NSUserInterfaceItemIdentifier {
+    static let appearancePane = Self("appearancePane")
+}
+
 struct AppearancePair<Content: View>: View {
     let increasedContrast: Bool
     @ViewBuilder let content: Content
@@ -29,6 +33,7 @@ private struct AppearanceHost<Content: View>: NSViewControllerRepresentable {
         let host = NSHostingController(rootView: surface(in: context.environment))
         host.sizingOptions = [.intrinsicContentSize]
         host.safeAreaRegions = []
+        host.view.identifier = .appearancePane
         host.view.appearance = NSAppearance(named: appearance)
         return host
     }

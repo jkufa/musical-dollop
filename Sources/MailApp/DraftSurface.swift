@@ -34,7 +34,7 @@ struct DraftSurface: View {
         .modifier(
             DraftCard(
                 extent: moves ? shown.extent : target.extent, inset: theme.rowInset,
-                editing: editing, draft: workspace.surfacedDraft, expandedSize: expandedSize, foldedHeight: foldedHeight
+                editing: editing, workspace: workspace, expandedSize: expandedSize, foldedHeight: foldedHeight
             )
         )
         .onChange(of: target) { _, target in
@@ -83,7 +83,7 @@ private struct DraftCard: ViewModifier, Animatable {
     var extent: DraftExtent
     let inset: CGFloat
     let editing: Bool
-    let draft: DraftEditor?
+    let workspace: Workspace
     let expandedSize: CGSize
     let foldedHeight: CGFloat
 
@@ -101,14 +101,14 @@ private struct DraftCard: ViewModifier, Animatable {
             content.opacity(editing ? editorOpacity : 1)
         }
         .overlay(alignment: .bottom) {
-            if let draft {
+            if let draft = workspace.surfacedDraft {
                 Group {
                     if editing, previewOpacity > 0 {
                         DraftStrip(editor: draft)
                             .padding(.horizontal, inset)
                             .opacity(previewOpacity)
                     } else if !editing, previewOpacity < 1 {
-                        ClosingReply(editor: draft, size: expandedSize)
+                        ClosingReply(workspace: workspace, editor: draft, size: expandedSize)
                             .opacity(editorOpacity)
                             .background(.background.opacity(1 - previewOpacity))
                     }
@@ -172,9 +172,15 @@ private nonisolated struct DraftLayout: Layout {
 }
 
 private struct ClosingReply: View {
+    private let workspace: Workspace
+    private let editor: DraftEditor
+    private let size: CGSize
     @State private var capture: Capture
 
-    init(editor: DraftEditor, size: CGSize) {
+    init(workspace: Workspace, editor: DraftEditor, size: CGSize) {
+        self.workspace = workspace
+        self.editor = editor
+        self.size = size
         _capture = State(initialValue: Capture(editor: editor, size: size))
     }
 
@@ -182,7 +188,11 @@ private struct ClosingReply: View {
         if let image = capture.image {
             image.fixedSize().frame(maxWidth: .infinity)
         } else {
-            Color.clear
+            Color.clear.overlay(alignment: .top) {
+                WrittenReply(workspace: workspace, editor: editor)
+                    .frame(height: size.height > 0 ? size.height : nil, alignment: .top)
+                    .padding(.top, DraftLayout.gap)
+            }
         }
     }
 
