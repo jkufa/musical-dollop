@@ -10,6 +10,7 @@ final class ReaderDocument: NSObject {
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
 
+    @ObservationIgnored private(set) var landmarks: Landmarks?
     private weak var view: WKWebView?
     @ObservationIgnored private var services = ReaderServices()
     private var input: ReaderInput?
@@ -62,6 +63,7 @@ final class ReaderDocument: NSObject {
         expectingDocument = false
         prepared = nil
         displayed = false
+        landmarks = nil
         (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
@@ -174,6 +176,9 @@ extension ReaderDocument: WKScriptMessageHandler {
         }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }
+        if let tops = report["tops"] as? [Double], tops.count <= Landmarks.limit, tops.allSatisfy(\.isFinite) {
+            landmarks = Landmarks(tops: tops.map { CGFloat($0) }, height: measured)
+        }
         let proposed = max(1, ceil(measured))
         if height != proposed { height = proposed }
         view.alphaValue = 1

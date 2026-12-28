@@ -29,6 +29,7 @@ final class SpaceSession {
     var collectionSelections: [Mailbox: String] = [:]
     var collectionSearch: String?
     var zen = false
+    @ObservationIgnored var readingPlaces = ReadingPlaces()
     var editor: DraftEditor? {
         didSet {
             if editor != nil { cancelSearch() }

@@ -15,11 +15,13 @@ struct HTMLMessage: View {
         VStack(alignment: .leading, spacing: 12) {
             if let failure = document.failure, failure.input == input {
                 PlainMessage(text: failure.text)
+                    .background { ReadingMark(message: message.id, text: failure.text) }
             } else {
                 imageControls
                 ReaderCanvas(input: input, document: document)
                     .frame(maxWidth: .infinity)
                     .frame(height: document.height)
+                    .background { ReadingMark(message: message.id, page: document) }
             }
         }
     }

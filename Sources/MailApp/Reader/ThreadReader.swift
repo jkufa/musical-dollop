@@ -8,6 +8,7 @@ struct ThreadReader: View {
     var workspace: Workspace?
     var asks = 0
     @State private var history = ThreadHistory()
+    @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -15,7 +16,14 @@ struct ThreadReader: View {
             ScrollView {
                 column {
                     subject
-                    EarlierMessages(thread: thread, workspace: workspace, history: $history)
+                    EarlierMessages(
+                        thread: thread, workspace: workspace,
+                        history: Binding {
+                            history
+                        } set: { changed in
+                            position.stopHolding()
+                            history = changed
+                        })
                     VStack(alignment: .leading, spacing: 0) {
                         ReaderHeader(workspace: workspace, thread: thread, message: thread.latest, expanded: true)
                     }
@@ -24,24 +32,19 @@ struct ThreadReader: View {
                         .id(thread.latest.id)
                 }
                 .padding(.bottom, theme.readerInset)
-                .background {
-                    ReadingEnd(replying: replying)
-                        .frame(width: 0, height: 0)
-                        .allowsHitTesting(false)
-                }
                 .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
-            .onChange(of: focusTarget, initial: true) { _, target in
-                guard let target else { return }
-                history.reveal(target)
-                guard !replying else { return }
-                Task { proxy.scrollTo(target, anchor: .top) }
-            }
+            .environment(\.readingPosition, position)
+            .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
+            .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
+            .onAppear { reopen(with: proxy) }
+            .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {
                 guard let workspace else { return }
                 let message = workspace.session.mail.focusRow(for: thread).message.id
                 let latest = message == thread.latest.id
                 if !latest { history.reveal(message) }
+                position.forget()
                 proxy.scrollTo(latest ? AnyHashable(Self.latestHeader) : AnyHashable(message), anchor: .top)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -50,6 +53,34 @@ struct ThreadReader: View {
     }
 
     private static let latestHeader = "latest-header"
+
+    private var conversation: ReadingPlaces.Conversation {
+        ReadingPlaces.Conversation(thread: thread.id, latest: thread.latest.id, focusTarget: focusTarget)
+    }
+
+    private func recordPlaces(in conversation: ReadingPlaces.Conversation) {
+        position.onMove = { [weak session = workspace?.session, history = $history] place in
+            session?.readingPlaces.save(
+                .init(conversation: conversation, place: place, history: history.wrappedValue))
+        }
+    }
+
+    private func reopen(with proxy: ScrollViewProxy) {
+        position.bringIntoView = { proxy.scrollTo($0, anchor: .top) }
+        guard let saved = workspace?.session.readingPlaces.reopen(conversation, replying: replying) else {
+            return showFocusTarget(with: proxy)
+        }
+        history = saved.history.showingOnly(saved.place.message)
+        position.hold(saved.place)
+    }
+
+    private func showFocusTarget(with proxy: ScrollViewProxy) {
+        guard let focusTarget else { return }
+        history.reveal(focusTarget)
+        guard !replying else { return }
+        position.forget()
+        Task { proxy.scrollTo(focusTarget, anchor: .top) }
+    }
 
     var focusTarget: MailMessage.ID? {
         guard let workspace, workspace.mailbox.folder == .inbox else { return nil }
@@ -81,51 +112,6 @@ struct ThreadReader: View {
     }
 }
 
-private struct ReadingEnd: NSViewRepresentable {
-    let replying: Bool
-
-    func makeNSView(context _: Context) -> Marker { Marker() }
-
-    func updateNSView(_ view: Marker, context _: Context) { view.replying = replying }
-
-    final class Marker: NSView {
-        var replying = false
-        private var bottom: CGFloat?
-        private var offset: CGFloat = 0
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let center = NotificationCenter.default
-            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
-            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
-            bottom = nil
-            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
-            let clip = scroll.contentView
-            center.addObserver(self, selector: #selector(track), name: NSView.boundsDidChangeNotification, object: clip)
-            center.addObserver(self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: clip)
-            center.addObserver(
-                self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: document)
-            track()
-        }
-
-        @objc private func track(_: Notification? = nil) {
-            guard let scroll = enclosingScrollView else { return }
-            let clip = scroll.contentView
-            let previousBottom = bottom
-            let previousOffset = offset
-            offset = clip.bounds.minY
-            let target = clip.documentRect.maxY - clip.bounds.height
-            bottom = target
-
-            guard replying, let previousBottom, previousOffset >= previousBottom - 1,
-                offset >= previousOffset, target > previousBottom, target > offset
-            else { return }
-            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: target))
-            scroll.reflectScrolledClipView(clip)
-        }
-    }
-}
-
 struct ThreadHistory {
     private static let longestArrival = 6
     private(set) var arrives = false
@@ -148,6 +134,13 @@ struct ThreadHistory {
         arrives = false
         showingPreviews = true
         expanded.insert(id)
+    }
+
+    func showingOnly(_ id: MailMessage.ID) -> Self {
+        var history = self
+        history.arrives = false
+        history.expanded.formIntersection([id])
+        return history
     }
 
     mutating func toggle(_ id: MailMessage.ID) {
@@ -318,7 +311,7 @@ private struct MessageBodyView: View {
     @ViewBuilder private var content: some View {
         switch message.body {
         case .plain(let text):
-            PlainMessage(text: text)
+            PlainMessage(text: text).background { ReadingMark(message: message.id, text: text) }
         case .html(let markup):
             HTMLMessage(message: message, markup: markup)
         }

@@ -92,10 +92,16 @@ nonisolated struct ReaderInput: Equatable {
               if (available.has(key)) image.src = 'delight-image://asset/' + generation + '/' + key;
             }
           };
+          const elements = [...content.querySelectorAll('*')];
+          const interval = Math.ceil(elements.length / \(Landmarks.limit));
+          const landmarks = elements.filter((_, index) => index % interval === 0);
           let previous;
           const measure = () => {
-            const height = Math.ceil(content.getBoundingClientRect().height);
-            if (height !== previous) send({height});
+            const box = content.getBoundingClientRect();
+            const height = Math.ceil(box.height);
+            if (height !== previous) {
+              send({height, tops: landmarks.map(element => element.getBoundingClientRect().top - box.top)});
+            }
             previous = height;
           };
           new ResizeObserver(measure).observe(content);
