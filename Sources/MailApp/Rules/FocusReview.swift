@@ -55,7 +55,7 @@ private struct AccountReview: View {
                     .accessibilityAddTraits(.isHeader)
                     SetupRows(items: group.items) { item in
                         ReviewRow(
-                            item: item, removes: removes(item),
+                            item: item, space: account.id, removes: removes(item),
                             preview: { account.workspace.session.mail.previewText(of: item.id) })
                     }
                 }
@@ -75,6 +75,7 @@ private struct AccountReview: View {
 
 private struct ReviewRow: View {
     let item: FocusCleanup.Item
+    let space: MailSpace
     @Binding var removes: Bool
     let preview: () -> String
     @State private var expanded = false
@@ -90,6 +91,7 @@ private struct ReviewRow: View {
                         trailing: removes ? item.timestamp : "Stays in Focus")
                 }
                 .toggleStyle(.checkbox)
+                .accessibilityLabel(in: space)
                 .accessibilityHint("Checked mail leaves Focus")
                 Button {
                     withAnimation(theme.motion(reduceMotion: reduceMotion).disclosure) { expanded.toggle() }
@@ -104,7 +106,7 @@ private struct ReviewRow: View {
                 .help(expanded ? "Hide preview" : "Show preview")
                 .accessibilityLabel(
                     (expanded ? "Hide preview of " : "Show preview of ")
-                        + (item.subject.isEmpty ? "email with no subject" : item.subject))
+                        + (item.subject.isEmpty ? "email with no subject" : item.subject) + " in \(space.rawValue)")
             }
             if expanded {
                 let text = preview()

@@ -169,6 +169,15 @@ struct SetupRowLabel: View {
     }
 }
 
+extension View {
+    func accessibilityLabel(in space: MailSpace) -> some View {
+        accessibilityLabel { label in
+            label
+            Text(space.rawValue)
+        }
+    }
+}
+
 private struct AccountToggle: View {
     @Bindable var account: FocusSetup.Account
 
@@ -202,6 +211,7 @@ private struct AccountChoices: View {
                             scope: sample.scope)
                     }
                     .toggleStyle(.checkbox)
+                    .accessibilityLabel(in: account.id)
                 }
             }
         }
