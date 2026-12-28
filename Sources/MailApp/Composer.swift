@@ -2,6 +2,8 @@ import MailCore
 import SwiftUI
 
 struct Composer: View {
+    static let replyBodyHeight: CGFloat = 170
+
     let workspace: Workspace
     @Bindable var editor: DraftEditor
     @Environment(\.mailTheme) private var theme
@@ -24,7 +26,9 @@ struct Composer: View {
             }
             Divider()
             DraftText(editor: editor, covered: workspace.palette)
-                .frame(minHeight: 68, idealHeight: 128, maxHeight: editor.draft.threadID == nil ? .infinity : 170)
+                .frame(
+                    minHeight: 68, idealHeight: 128,
+                    maxHeight: editor.draft.threadID == nil ? .infinity : Self.replyBodyHeight)
             AttachmentStrip(editor: editor)
             actions
         }
@@ -108,6 +112,42 @@ struct Composer: View {
                 .confirmationDialog("Discard this draft?", isPresented: $confirming) {
                     Button("Discard draft", role: .destructive) { workspace.finishDraft(nil) }
                 }
+        }
+    }
+}
+
+struct WrittenReply: View {
+    let workspace: Workspace
+    let editor: DraftEditor
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let draft = editor.draft
+        VStack(alignment: .leading, spacing: 10) {
+            field("From", draft.from ?? workspace.defaultSender).font(theme.senderFont)
+                .frame(minHeight: 24)
+            Divider()
+            field("To", draft.recipient)
+            if editor.extraFields {
+                field("Cc", draft.copies)
+                field("Bcc", draft.blindCopies)
+            }
+            if !workspace.showsConversation {
+                Text(verbatim: draft.subject).font(.headline).lineLimit(2)
+            }
+            Divider()
+            Text(verbatim: draft.body).font(Font(theme.editorFont))
+                .frame(maxHeight: Composer.replyBodyHeight, alignment: .topLeading)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, theme.rowInset)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary).font(.body)
+            Text(verbatim: value).lineLimit(1)
         }
     }
 }

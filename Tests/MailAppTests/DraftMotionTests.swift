@@ -147,6 +147,68 @@ extension HotkeyTests {
         #expect(try showsPreview(reduceMotion: true))
     }
 
+    @Test(arguments: [0, 0.4, 0.8])
+    func aFoldingReplyShowsItsWordsWithoutASnapshot(progress: Double) async throws {
+        func folding(from sender: String = "one@example.com", _ text: String = "See you at ten.") async throws
+            -> [SampledColor]
+        {
+            let workspace = Workspace()
+            workspace.run(.reply)
+            let editor = try #require(workspace.editor)
+            editor.draft.from = sender
+            editor.draft.body = text
+            var heights: [CGFloat] = []
+            let view = OffscreenSurface(
+                DraftSurface(workspace: workspace)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { heights.append($0) }
+                    .frame(width: 700, height: 400, alignment: .bottom)
+                    .environment(\._accessibilityReduceMotion, false)
+                    .transaction { if $0.animation != nil { $0.animation = Animation(Held(progress: progress)) } }
+                    .background(.background),
+                size: CGSize(width: 700, height: 400), dark: false)
+            defer { view.close() }
+            _ = try view.image()
+            let expanded = try #require(heights.last)
+            try #require(editor.bodyView.enclosingScrollView).removeFromSuperview()
+            workspace.run(.fold)
+            var image = try view.image()
+            for _ in 0..<20 where progress > 0 && heights.last == expanded {
+                RunLoop.letSwiftUIApplyPendingState()
+                image = try await view.updatedImage()
+            }
+            try #require((heights.last == expanded) == (progress == 0))
+            return stride(from: 0, to: 400, by: 1).flatMap { row in
+                stride(from: 0, to: 700, by: 1).map { image.color(at: CGPoint(x: $0, y: row)) }
+            }
+        }
+        let shown = try await folding()
+        #expect(try await folding() == shown)
+        #expect(try await folding(from: "two@example.com") != shown)
+        let showsBody = try await folding("Lunch on Friday?") != shown
+        #expect(showsBody == (progress < 0.5))
+    }
+
+    @Test func foldingWithoutASnapshotKeepsTheCaretAndFocus() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("r", 15, .command)
+        let editor = try #require(app.workspace.editor)
+        let body = editor.bodyView
+        try await app.waitForFocus(on: body)
+        try app.insert("See you at ten.")
+        let caret = NSRange(location: 7, length: 0)
+        body.setSelectedRange(caret)
+        try #require(body.enclosingScrollView).removeFromSuperview()
+        try app.press("\u{1b}", 53)
+        try #require(app.workspace.folded === editor)
+        #expect(app.window.firstResponder !== body && body.window == nil)
+        try app.press("r", 15, .command)
+        #expect(editor.bodyView === body && body.selectedRange() == caret)
+        try await app.waitForFocus(on: body)
+        try app.insert(" there")
+        #expect(editor.draft.body == "See you there at ten.")
+    }
+
     @Test(arguments: [false, true])
     func paletteKeepsTypingAfterAReplyOpens(reopening: Bool) async throws {
         let app = TestWindow()
@@ -217,6 +279,14 @@ extension TestWindow {
             host.layoutSubtreeIfNeeded()
         }
         try #require(ready())
+    }
+}
+
+private nonisolated struct Held: CustomAnimation {
+    let progress: Double
+
+    func animate<V: VectorArithmetic>(value: V, time _: TimeInterval, context _: inout AnimationContext<V>) -> V? {
+        value.scaled(by: progress)
     }
 }
 

@@ -112,8 +112,13 @@ struct RowMoveTests {
             }
             #expect(moving.state == still.state)
             #expect(still.ghosts.isEmpty)
-            let heightWhileRowsLeave = still.table.frame.height...originalHeight
-            #expect(heightWhileRowsLeave.contains(moving.table.frame.height))
+            still.expectExactHeight()
+            if moving.rowsInMotion.isEmpty {
+                moving.expectExactHeight()
+            } else {
+                let heightWhileRowsLeave = still.table.frame.height...originalHeight
+                #expect(heightWhileRowsLeave.contains(moving.table.frame.height))
+            }
         }
         try await moving.expectRest()
         #expect(moving.state == still.state)
@@ -127,6 +132,7 @@ struct RowMoveTests {
         app.select(script.start.row, offset: script.start.offset)
         try app.press("e", 14)
         #expect(app.rowsInMotion.isEmpty)
+        app.expectExactHeight()
     }
 
     @Test func aRowUnderTheSelectionLeavesWithoutOverlappingText() throws {
@@ -303,6 +309,7 @@ struct RowMoveTests {
         }
         app.layout()
         #expect(app.rowsInMotion.isEmpty)
+        app.expectExactHeight()
         app.expectFinalState()
     }
 
@@ -543,6 +550,11 @@ private final class MovingList {
         #expect(table.numberOfRows == workspace.inbox.threads.count, sourceLocation: location)
         #expect(table.selectedRow == workspace.inbox.selectedIndex ?? -1, sourceLocation: location)
         #expect(state.threads == workspace.inbox.threads[visibleRows].map(\.id), sourceLocation: location)
+    }
+
+    func expectExactHeight(_ location: SourceLocation = #_sourceLocation) {
+        let viewport = table.enclosingScrollView?.contentSize.height ?? 0
+        #expect(table.frame.height == max(state.rowsEnd, viewport), sourceLocation: location)
     }
 
     func expectFinalState(_ location: SourceLocation = #_sourceLocation) {
