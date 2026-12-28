@@ -139,7 +139,7 @@ extension Workspace {
     }
 
     func startSearch() {
-        rememberDraftBeforeSearch()
+        session.placeBeforeSearch = draftPlace
         session.zen = false
         session.searchRequest += 1
         if mailbox.isCollection {
@@ -159,29 +159,18 @@ extension Workspace {
         if mailbox.isCollection { session.collectionSearch = text } else { filter(text) }
     }
 
-    private func rememberDraftBeforeSearch() {
-        let body = session.editor?.bodyView
-        let responder = body?.window?.firstResponder
-        if let body, responder === body || body.awaitsFocus {
-            session.draftBeforeSearch = session.editor
-        } else if (responder as? NSTextView)?.isFieldEditor != true {
-            session.draftBeforeSearch = nil
-        }
-    }
-
     func closeSearch(returningFocus: Bool) {
-        defer { session.draftBeforeSearch = nil }
+        defer { session.placeBeforeSearch = nil }
         if mailbox.isCollection {
             session.collectionSearch = nil
         } else {
-            let editor = session.editor
+            let (editor, opening) = (session.editor, session.openingField)
             filter("")
             session.editor = editor
+            session.openingField = opening
             session.searching = false
         }
-        if returningFocus, let draft = session.draftBeforeSearch, draft === session.editor {
-            draft.bodyView.window?.makeFirstResponder(draft.bodyView)
-        }
+        if returningFocus { session.placeBeforeSearch?.restoreFocus(in: session.editor) }
     }
 }
 

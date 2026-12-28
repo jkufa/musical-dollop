@@ -116,6 +116,36 @@ struct FieldAnchor: NSViewRepresentable {
     }
 }
 
+struct DraftPlace {
+    weak var draft: DraftEditor?
+    weak var view: NSView?
+    var selection = NSRange()
+
+    func restoreFocus(in editor: DraftEditor?) {
+        guard let editor, editor === draft, let view, let window = editor.bodyView.window, view.window === window,
+            window.makeFirstResponder(view), let text = (view as? NSTextField)?.currentEditor()
+        else { return }
+        text.selectedRange = selection
+    }
+}
+
+extension Workspace {
+    var draftPlace: DraftPlace? {
+        guard let draft = session.editor, let window = draft.bodyView.window, let root = window.contentView
+        else { return nil }
+        let body = draft.bodyView
+        if window.firstResponder === body || body.awaitsFocus { return DraftPlace(draft: draft, view: body) }
+        let recipient = FieldAnchor.field(for: .draft(draft.id), in: root, layout: false)
+        if let recipient, recipient.waiting { return DraftPlace(draft: draft, view: recipient.control) }
+        if window.firstResponder === window { return session.placeBeforeSearch }
+        guard let text = window.firstResponder as? NSTextView, text.isFieldEditor else { return nil }
+        let field = text.delegate as? NSTextField
+        let search = FieldAnchor.field(for: .search(session.searchRequest), in: root, layout: false)
+        if field is PaletteField || field === search?.control { return session.placeBeforeSearch }
+        return DraftPlace(draft: draft, view: field, selection: text.selectedRange())
+    }
+}
+
 extension NSWindow {
     fileprivate var focusOwner: NSResponder? {
         guard let text = firstResponder as? NSTextView, text.isFieldEditor else { return firstResponder }

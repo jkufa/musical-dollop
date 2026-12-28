@@ -19,7 +19,7 @@ final class SpaceSession {
         didSet { openingField = .search(searchRequest) }
     }
     @ObservationIgnored var openingField: OpeningField?
-    @ObservationIgnored weak var draftBeforeSearch: DraftEditor?
+    @ObservationIgnored var placeBeforeSearch: DraftPlace?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
     var searchText: String { pendingSearch ?? mail.search }
@@ -125,7 +125,9 @@ final class Workspace {
     var composingNew: Bool { editor != nil && editor?.threadID == nil }
     private(set) var sidebar = true
     private(set) var density = Density.comfortable
+    @ObservationIgnored private(set) var placeBeforePalette: DraftPlace?
     private(set) var palette = false {
+        willSet { if newValue && !palette { placeBeforePalette = draftPlace } }
         didSet {
             if palette { session.cancelSearch() }
             suggestionMenu = palette ? SuggestionPreview(self).map { (UUID(), $0) } : nil

@@ -35,7 +35,7 @@ struct WindowKeys: NSViewRepresentable {
             let origin = focusOutsideZen
             Task { [weak self, weak origin] in
                 guard let self, let window, let origin, origin.window === window, opening == nil,
-                    !workspace.zen, !workspace.palette,
+                    workspace.session.openingField == nil, !workspace.zen, !workspace.palette,
                     window.firstResponder === window || window.firstResponder is ReadingFocus.Target
                 else { return }
                 window.makeFirstResponder(origin)
@@ -64,9 +64,8 @@ struct WindowKeys: NSViewRepresentable {
                 previousFocus = owner as? NSView
                 previousSelection = text?.selectedRange()
             } else {
-                if searchBeforePalette != workspace.session.searchRequest, !(previousFocus is NSTextField) {
-                    let draft = workspace.editor
-                    workspace.session.draftBeforeSearch = previousFocus === draft?.bodyView ? draft : nil
+                if searchBeforePalette != workspace.session.searchRequest {
+                    workspace.session.placeBeforeSearch = workspace.placeBeforePalette
                 }
                 if opening != nil, previousFocus is ConversationTable { previousFocus = nil }
                 if wasZen == zen, let previousFocus, previousFocus.window === window {
@@ -172,6 +171,9 @@ struct WindowKeys: NSViewRepresentable {
             guard let window, window === event.window else { return event }
             trackOpeningField()
             guard event.type == .keyDown else {
+                if workspace.searchOpen, !workspace.palette {
+                    workspace.session.placeBeforeSearch = workspace.draftPlace
+                }
                 if let opening, !workspace.palette, let root = window.contentView {
                     FieldAnchor.field(for: opening, in: root, layout: false)?.waiting = false
                 }

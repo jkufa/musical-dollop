@@ -713,7 +713,7 @@ extension HotkeyTests {
 }
 
 extension TestWindow {
-    fileprivate func layOut() {
+    func layOut() {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
     }
@@ -732,7 +732,7 @@ extension TestWindow {
 
     fileprivate func view(at point: CGPoint) -> NSView? { host.hitTest(host.convert(point, to: host.superview)) }
 
-    fileprivate func click(at point: CGPoint) async throws {
+    func click(at point: CGPoint) async throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.sendEvent(try mouse(type, at: point))
             RunLoop.letSwiftUIApplyPendingState()
