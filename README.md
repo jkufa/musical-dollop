@@ -196,7 +196,8 @@ only. Local mail storage is unencrypted. The first successful save
 converts older draft JSON into an index at `.local/sample-drafts.json` and separate draft and
 attachment files under `.local/sample-drafts.json.files/`. Keep both together. Older builds
 cannot read this format. Attachment imports and automatic saves run in the background.
-Send and Send Later are unavailable until the selected file finishes loading.
+Send and Send Later require a recipient in To and some message text, even with an attachment.
+Hover over either disabled action to see what’s missing or whether a file is still loading.
 
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.

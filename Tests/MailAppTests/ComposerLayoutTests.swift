@@ -67,6 +67,35 @@ struct ComposerLayoutTests {
         workspace.editor?.draft.from = "retired@example.com"
         #expect(try await sender() == "Choose a sender")
         #expect(!workspace.canSendDraft)
+        #expect(surface.elements.first { $0.label == "Send & Settle" }?.help == "Choose a sender before sending")
+    }
+
+    @Test func disabledSendActionsExplainWhatTheDraftNeeds() async throws {
+        let workspace = Workspace()
+        workspace.run(.compose)
+        let editor = try #require(workspace.editor)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        func check(_ requirement: String) async throws {
+            await Task.yield()
+            #expect(!editor.ready && !workspace.enabled(.schedule))
+            for title in ["Send", "Send later…"] {
+                let action = try #require(surface.elements.first { $0.label == title })
+                #expect(action.help == requirement)
+            }
+        }
+        editor.draft.recipient = " \n"
+        editor.draft.copies = "sam@example.com"
+        try await check("Add a recipient in To")
+        editor.draft.recipient = "ari@example.com"
+        editor.draft.body = " \n"
+        try editor.draft.attach(name: "Labels.txt", data: Data("Proofs".utf8))
+        try await check("Write a message before sending")
+        editor.draft.body = "Here are the proofs."
+        await Task.yield()
+        #expect(editor.ready && workspace.enabled(.schedule))
+        #expect(surface.elements.first { $0.label == "Send" }?.help == "Simulate send (⌘↩)")
+        #expect(surface.elements.first { $0.label == "Send later…" }?.help == "Send later… (⇧⌘S)")
     }
 
     @Test(arguments: [false, true])
@@ -83,6 +112,7 @@ struct ComposerLayoutTests {
         await Task.yield()
         let after = (surface.fields, surface.frame(of: body.enclosingScrollView), surface.actions)
         #expect(surface.elements.contains { $0.value == "Sending is paused" })
+        #expect(surface.elements.first { $0.label == "Send later…" }?.help == "Sending is paused")
         #expect(after.0 == before.0)
         #expect(after.1.minY == before.1.minY)
         #expect(after.1.height < before.1.height)
@@ -125,6 +155,7 @@ struct ComposerLayoutTests {
         defer { surface.close() }
         let status = try #require(surface.elements.first { $0.value == "Preview accounts can’t send mail" })
         #expect(status.frame.minX >= 32 && status.frame.maxX <= 348)
+        #expect(surface.elements.first { $0.label == "Send" }?.help == "Preview accounts can’t send mail")
         #expect(!surface.elements.contains { $0.value == "Sending is paused" })
         #expect(surface.actions["Enable Sending…"] == nil)
         #expect(surface.actions["Gmail"] != nil)
@@ -224,6 +255,7 @@ private struct ComposerSurface {
         let role: String
         let label: String
         let value: String
+        let help: String?
         let frame: CGRect
     }
 
@@ -297,6 +329,7 @@ private struct ComposerSurface {
             role: attribute(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String ?? "",
             label: label ?? "",
             value: attribute(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String ?? "",
+            help: attribute(#selector(NSAccessibilityProtocol.accessibilityHelp)) as? String,
             frame: frame)
         let children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
         return [own] + children.flatMap(elements)

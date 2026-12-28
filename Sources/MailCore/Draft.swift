@@ -67,10 +67,15 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
         return copy
     }
 
-    public var ready: Bool {
-        !recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    package enum RequiredField { case recipient, body }
+
+    package var missingField: RequiredField? {
+        if recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .recipient }
+        if body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .body }
+        return nil
     }
+
+    public var ready: Bool { missingField == nil }
 
     public var preview: String {
         let words = body.split(maxSplits: 10, whereSeparator: \.isWhitespace).prefix(10)

@@ -125,7 +125,8 @@ struct Composer: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
+        let requirement = sendingRequirement
+        return HStack(spacing: 2) {
             Button {
                 workspace.send()
             } label: {
@@ -133,10 +134,10 @@ struct Composer: View {
             }
             .buttonStyle(.borderedProminent)
             .fixedSize()
-            .help(sendHelp)
-            .disabled(!editor.ready || !workspace.canSendDraft)
+            .help(requirement ?? (workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)"))
+            .disabled(requirement != nil)
             .padding(.trailing, 6)
-            ToolButton(.schedule, workspace: workspace)
+            ToolButton(.schedule, workspace: workspace, help: requirement)
             AttachButton(editor: editor)
             Spacer(minLength: 4)
             Group {
@@ -161,10 +162,15 @@ struct Composer: View {
         }
     }
 
-    private var sendHelp: String {
+    private var sendingRequirement: String? {
         guard workspace.sendingAllowed else { return blockedStatus }
         guard workspace.canSendDraft else { return "Choose a sender before sending" }
-        return workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)"
+        guard editor.importTask == nil else { return "Wait for the attachment to finish loading" }
+        switch editor.draft.missingField {
+        case .recipient: return "Add a recipient in To"
+        case .body: return "Write a message before sending"
+        case nil: return nil
+        }
     }
 }
 

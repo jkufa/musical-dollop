@@ -52,11 +52,13 @@ struct ToolButton: View {
     let command: MailCommand
     let workspace: Workspace
     let symbol: String
+    private let help: String?
 
-    init(_ command: MailCommand, workspace: Workspace, symbol: String? = nil) {
+    init(_ command: MailCommand, workspace: Workspace, symbol: String? = nil, help: String? = nil) {
         self.command = command
         self.workspace = workspace
         self.symbol = symbol ?? command.symbol
+        self.help = help
     }
 
     var body: some View {
@@ -65,6 +67,6 @@ struct ToolButton: View {
             .buttonStyle(ToolbarIconStyle())
             .accessibilityRemoveTraits(.isSelected)
             .disabled(!workspace.enabled(command))
-            .help("\(name) (\(command.shortcut))")
+            .help(help ?? "\(name) (\(command.shortcut))")
     }
 }
