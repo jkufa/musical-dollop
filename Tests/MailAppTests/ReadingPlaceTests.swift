@@ -126,6 +126,32 @@ struct ReadingPlaceTests {
         }
     }
 
+    @Test func repliesKeepTheirHeightWhenSpacesShareAThreadNumber() async throws {
+        let thread = MailThread.long(markedLine: 30, subject: "Paper samples for the gallery and the morning light")
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+        defer { app.close() }
+        let workspace = app.workspace
+        workspace.categorize(thread: thread.id, as: "Travel")
+        try await app.settle()
+        workspace.run(.reply)
+        try await app.settle()
+        let reply = try app.reply
+        for frames in [0, 1, 5] {
+            workspace.run(.space(.personal))
+            try #require(workspace.inbox.selected?.id == thread.id)
+            for _ in 0..<frames { try await app.nextFrame() }
+            workspace.run(.space(.work))
+            try await app.settle()
+            #expect(try app.reply == reply, "Returned after \(frames) frames")
+        }
+        workspace.select(2)
+        try await app.nextFrame()
+        workspace.select(thread.id)
+        workspace.run(.reply)
+        try await app.settle()
+        #expect(try app.reply == reply)
+    }
+
     @Test func scrollingAndSelectingAnotherConversationStartAfresh() async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30)])
         defer { app.close() }
