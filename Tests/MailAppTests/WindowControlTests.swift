@@ -9,6 +9,7 @@ import Testing
 @Suite(.serialized)
 struct WindowControlTests {
     private static let small = CGSize(width: 910, height: 550)
+    private static let longCategory = "Reservation changes and upcoming international journeys"
     private static let readerTools = [
         "Enter Zen Mode", "Reply", "Reply all", "Settle", "Change category…", "Ask Delight", "More Actions",
         "Commands", "Previous thread", "Next thread",
@@ -41,18 +42,106 @@ struct WindowControlTests {
         #expect(try names.map(app.frame) == resting)
     }
 
-    @Test func aLongTitleDropsOnlyDensityWhenTheSidebarIsHidden() throws {
+    @Test func densityStaysReachableBesideEveryTitleWhenTheSidebarIsHidden() throws {
         let app = ControlWindow(size: Self.small, list: 285)
         defer { app.close() }
+        try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
         app.workspace.run(.sidebar)
         app.setList(285)
-        let names = ["Show sidebar", "Search mail", "New message"]
+        let names = ["Show sidebar", "Use compact rows", "Search mail", "New message"]
         let resting = try names.map(app.frame)
-        #expect(app.control("Use compact rows") != nil)
-        app.workspace.choose(.newsletters)
-        #expect(app.control("Use compact rows") == nil)
-        #expect(app.control("Newsletters") != nil)
-        #expect(try names.map(app.frame) == resting)
+        #expect(resting.allSatisfy { $0.size == CGSize(width: 28, height: 28) && $0.maxX <= 285 })
+        func check(_ title: String) throws {
+            let heading = try app.frame(title)
+            #expect(try names.map(app.frame) == resting, "\(title)")
+            #expect(heading.minX >= resting[0].maxX && heading.maxX <= resting[1].minX, "\(title) at \(heading)")
+        }
+        try check("Focus")
+        for mailbox in [Mailbox.allMail, .reminders, .newsletters, .conversations] {
+            app.workspace.choose(mailbox)
+            try check(mailbox.displayName)
+        }
+        app.workspace.chooseCategory(Self.longCategory)
+        try check(Self.longCategory)
+        app.workspace.run(.density)
+        #expect(try app.frame("Use comfortable rows") == resting[1])
+    }
+
+    @Test(arguments: [550.0, 578, 582, 600])
+    func theSidebarDrawsOnlyWholeRows(height: Double) async throws {
+        let app = ControlWindow(size: CGSize(width: 910, height: height))
+        defer { app.close() }
+        try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
+        let scroll = try #require(app.sidebarScroll)
+        let document = try #require(scroll.documentView)
+        let viewport = try app.sidebarViewport
+        func rowsAreWhole() throws {
+            let rows = try app.sidebarRows
+            #expect(rows.count == 12)
+            let image = try app.image()
+            let cut = rows.filter { $0.intersects(viewport) && !viewport.insetBy(dx: 0, dy: -0.5).contains($0) }
+            let whole = rows.filter(viewport.insetBy(dx: 0, dy: -0.5).contains)
+            func draws(_ row: CGRect) -> Bool {
+                let shown = row.intersection(viewport).insetBy(dx: 9, dy: 0)
+                let background = image.color(at: CGPoint(x: 4, y: shown.midY))
+                return image.strongestColor(in: shown, on: background).contrast(with: background) > 1.3
+            }
+            #expect(!cut.contains(where: draws), "Cut rows \(cut) in \(viewport)")
+            #expect(whole.count >= 9)
+            #expect(whole.allSatisfy(draws), "Viewport \(viewport)")
+        }
+        try rowsAreWhole()
+        for offset in [12.0, 20, .infinity] {
+            let end = document.frame.height - viewport.height
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: min(offset, max(end, 0))))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await app.settle()
+            try rowsAreWhole()
+        }
+        let last = try #require(try app.sidebarRows.last)
+        #expect(viewport.contains(last))
+        #expect(try app.frame("Command guide, ⌘/").maxY + 13 <= height - last.maxY)
+    }
+
+    @Test func choosingACategoryPastTheEndScrollsItIntoView() async throws {
+        let app = ControlWindow(size: Self.small)
+        defer { app.close() }
+        try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
+        let scroll = try #require(app.sidebarScroll)
+        func showsLastRow() throws -> Bool { try app.sidebarViewport.contains(#require(try app.sidebarRows.last)) }
+        #expect(try !showsLastRow())
+        app.workspace.chooseCategory(Self.longCategory)
+        await app.settle()
+        #expect(try showsLastRow())
+        app.workspace.choose(.inbox)
+        await app.settle()
+        #expect(scroll.contentView.bounds.minY == 0)
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [1, 3], [true, false])
+    func tabVisitsEveryPaneInOrder(thread: Int, sidebar: Bool) async throws {
+        let app = ControlWindow(size: Self.small)
+        defer { app.close() }
+        try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
+        app.workspace.select(thread)
+        if !sidebar { app.workspace.run(.sidebar) }
+        app.activate()
+        await app.settle()
+        let list = ["Focus", "Use compact rows", "Search mail", "New message"]
+        let scrolled = Array(repeating: "", count: 13)
+        let expected =
+            sidebar
+            ? ["Hide sidebar", "Space", "Connect an account…"] + scrolled
+                + ["Command guide, ⌘/", "Commands, ⌘K"] + list
+            : ["Show sidebar"] + list
+        let forward = try await app.tabStops(backward: false)
+        #expect(forward.first == "Enter Zen Mode")
+        #expect(Array(forward.suffix(expected.count)) == expected)
+        if sidebar { #expect(try app.sidebarViewport.contains(#require(try app.sidebarRows.last))) }
+        #expect(try await app.tabStops(backward: true) == forward.reversed())
+        if sidebar { #expect(app.sidebarScroll?.contentView.bounds.minY == 0) }
     }
 
     @Test func aHiddenSidebarLeavesTheAccessibilityTree() {
@@ -229,18 +318,19 @@ private struct ControlWindow {
         let name: String
         let value: String
         let selected: Bool
+        let focused: Bool
         let frame: CGRect
     }
 
     let workspace: Workspace
-    private let window: NSWindow
+    private let window: KeyTestWindow
     private let host: NSView
 
     init(_ workspace: Workspace = Workspace(), size: CGSize, list: CGFloat? = nil) {
         _ = NSApplication.shared
         self.workspace = workspace
         host = NSHostingView(rootView: MailWindow(workspace: workspace).environment(\.accessibilityEnabled, true))
-        window = NSWindow(
+        window = KeyTestWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -262,6 +352,63 @@ private struct ControlWindow {
 
     func frame(_ name: String) throws -> CGRect { try #require(control(name), "\(name) is missing").frame }
 
+    var sidebarScroll: NSScrollView? {
+        layout()
+        return views(NSScrollView.self).first { $0.convert($0.bounds, to: host).minX == 0 }
+    }
+
+    var sidebarViewport: CGRect {
+        get throws {
+            let scroll = try #require(sidebarScroll)
+            return scroll.convert(scroll.bounds, to: host)
+        }
+    }
+
+    var sidebarRows: [CGRect] {
+        get throws {
+            let scroll = try #require(sidebarScroll)
+            let document = try #require(scroll.documentView)
+            let categories = workspace.categoryNames.count
+            let above = document.frame.height - 6 - CGFloat(categories) * 31
+            let edges = (0..<6).map { CGFloat($0) * 31 } + (0..<categories).map { above + CGFloat($0) * 31 }
+            return edges.map { document.convert(CGRect(x: 8, y: $0, width: 172, height: 31), to: host) }
+        }
+    }
+
+    func image() throws -> SurfaceImage {
+        layout()
+        return try SurfaceImage(host)
+    }
+
+    func activate() { window.activate() }
+
+    func settle() async {
+        for _ in 0..<2 {
+            await Task.yield()
+            layout()
+        }
+    }
+
+    func tabStops(backward: Bool) async throws -> [String] {
+        let table = try #require(views(ConversationTable.self).first)
+        try #require(window.makeFirstResponder(table))
+        var stops: [String] = []
+        for _ in 0..<50 {
+            let tab = backward ? "\u{19}" : "\t"
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: backward ? .shift : [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: tab,
+                    charactersIgnoringModifiers: tab, isARepeat: false, keyCode: 48))
+            window.sendEvent(event)
+            await settle()
+            if window.firstResponder === table { return stops }
+            stops.append(controls.last(where: \.focused)?.name ?? "")
+        }
+        Issue.record("Tab never returned to the list: \(stops)")
+        return stops
+    }
+
     func setList(_ width: CGFloat) {
         layout()
         split(in: host)?.setPosition(width, ofDividerAt: 0)
@@ -278,6 +425,13 @@ private struct ControlWindow {
         host.layoutSubtreeIfNeeded()
         RunLoop.letSwiftUIApplyPendingState()
         host.layoutSubtreeIfNeeded()
+    }
+
+    private func views<ViewType: NSView>(_: ViewType.Type) -> [ViewType] {
+        func collect(_ view: NSView) -> [ViewType] {
+            (view as? ViewType).map { [$0] } ?? view.subviews.flatMap(collect)
+        }
+        return collect(host)
     }
 
     private func split(in view: NSView) -> NSSplitView? {
@@ -301,6 +455,7 @@ private struct ControlWindow {
             name: label.isEmpty ? text(#selector(NSAccessibilityProtocol.accessibilityTitle)) : label,
             value: text(#selector(NSAccessibilityProtocol.accessibilityValue)),
             selected: (number("isAccessibilitySelected") as? NSNumber)?.boolValue ?? false,
+            focused: (number("isAccessibilityFocused") as? NSNumber)?.boolValue ?? false,
             frame: window.convertFromScreen(number("accessibilityFrame")?.rectValue ?? .zero))
         return [control] + children.flatMap(controls)
     }

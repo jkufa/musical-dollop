@@ -273,6 +273,7 @@ struct MailWindow: View {
             .accessibilityHidden(!showSidebar || workspace.palette)
             HSplitView {
                 ConversationList(workspace: workspace)
+                    .passesTabToNeighbors()
                     .frame(
                         minWidth: workspace.zen ? 0 : 285,
                         idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
@@ -283,6 +284,7 @@ struct MailWindow: View {
                     .layoutPriority(1)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
+                    .passesTabToNeighbors()
                     .frame(minWidth: 380, maxWidth: .infinity)
                     .ignoresSafeArea()
             }
@@ -313,7 +315,13 @@ struct MailWindow: View {
 
 private struct Sidebar: View {
     let workspace: Workspace
+    @FocusState private var focus: SidebarItem?
     @Environment(\.mailTheme) private var theme
+
+    private var selection: SidebarItem {
+        if workspace.mailFilters.contains(workspace.mailbox) { return .filters }
+        return workspace.mailbox == .category ? .category(workspace.sectionTitle) : .mailbox(workspace.mailbox)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -346,29 +354,37 @@ private struct Sidebar: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 18).padding(.bottom, 4)
             }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(workspace.mailSections) { folder in
-                        let selected = workspace.mailbox == folder
-                        NavigationRow(title: folder.displayName, selected: selected) {
-                            workspace.choose(folder)
-                        } icon: {
-                            Image(systemName: folder.symbol)
-                                .accessibilityHidden(true)
-                                .foregroundStyle(selected ? theme.colors.text : theme.colors.secondaryText)
-                        } detail: {
-                            if let count = workspace.collectionCount(folder), count > 0 {
-                                let due = folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
-                                Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
-                                    .foregroundStyle(due > 0 ? theme.colors.text : theme.colors.secondaryText)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(workspace.mailSections) { folder in
+                            let selected = workspace.mailbox == folder
+                            NavigationRow(title: folder.displayName, selected: selected) {
+                                workspace.choose(folder)
+                            } icon: {
+                                Image(systemName: folder.symbol)
+                                    .accessibilityHidden(true)
+                                    .foregroundStyle(selected ? theme.colors.text : theme.colors.secondaryText)
+                            } detail: {
+                                if let count = workspace.collectionCount(folder), count > 0 {
+                                    let due =
+                                        folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
+                                    Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
+                                        .foregroundStyle(due > 0 ? theme.colors.text : theme.colors.secondaryText)
+                                }
                             }
+                            .padding(.horizontal, 8)
+                            .sidebarItem(.mailbox(folder), focus: $focus)
                         }
-                        .padding(.horizontal, 8)
+                        MailFilters(workspace: workspace).sidebarItem(.filters, focus: $focus)
+                        CategorySidebar(workspace: workspace, focus: $focus)
+                        SenderRules(workspace: workspace).sidebarItem(.hiddenSenders, focus: $focus)
                     }
-                    MailFilters(workspace: workspace)
-                    CategorySidebar(workspace: workspace)
-                    SenderRules(workspace: workspace)
+                    .padding(.bottom, 6)
                 }
+                .focusSection()
+                .onChange(of: focus) { _, item in item.map { scroll.scrollTo($0) } }
+                .onChange(of: selection, initial: true) { _, item in scroll.scrollTo(item) }
             }
             Divider()
             VStack(spacing: 0) {
@@ -427,32 +443,31 @@ private struct ConversationList: View {
         }
     }
 
-    private func heading(density: Bool) -> some View {
+    private func heading(count: Bool = false, chevron: Bool = true) -> some View {
         HStack(spacing: 0) {
             Button {
                 workspace.run(.jump)
             } label: {
                 HStack(spacing: 4) {
                     Text(verbatim: workspace.sectionTitle).font(.headline).lineLimit(1)
-                    Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+                    if chevron {
+                        Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .frame(height: theme.toolTarget)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .help("\(workspace.sectionTitle)\nJump to section (\(MailCommand.jump.shortcut))")
-            if (workspace.mailbox == .inbox || workspace.mailbox.isCollection) && workspace.rowCount > 0 {
+            if count, workspace.mailbox == .inbox || workspace.mailbox.isCollection, workspace.rowCount > 0 {
                 Text(workspace.rowCount, format: .number)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                     .fixedSize()
                     .padding(.leading, 6)
             }
-            Spacer(minLength: 4)
-            if density {
-                ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
-            }
+            Spacer(minLength: 0)
         }
     }
 
@@ -463,13 +478,15 @@ private struct ConversationList: View {
                     ToolButton(.sidebar, workspace: workspace)
                 }
                 ViewThatFits(in: .horizontal) {
-                    heading(density: true)
-                    if !workspace.sidebar { heading(density: false) }
+                    heading(count: true)
+                    heading()
+                    if !workspace.sidebar { heading(chevron: false) }
                 }
+                ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
                 ToolButton(.search, workspace: workspace)
                 ToolButton(.compose, workspace: workspace)
             }
-            .padding(.leading, workspace.sidebar ? theme.textColumn : 78)
+            .padding(.leading, workspace.sidebar ? theme.textColumn : 72)
             .padding(.trailing, 10)
             .frame(height: theme.toolbarHeight)
             .background(.background)

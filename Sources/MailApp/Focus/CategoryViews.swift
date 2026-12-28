@@ -1,12 +1,38 @@
 import MailCore
 import SwiftUI
 
+private let nativeFocusRingWidth: CGFloat = 3.5
+
 struct NavigationSelection: View {
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         let colors = theme.colors.navigationSelection
         RoundedRectangle(cornerRadius: 6).fill(colors.fill).strokeBorder(colors.outline)
+    }
+}
+
+enum SidebarItem: Hashable {
+    case mailbox(Mailbox)
+    case filters, newCategory
+    case category(String)
+    case hiddenSenders
+}
+
+private struct HiddenWhileCutOff: ViewModifier {
+    @State private var whole = true
+
+    func body(content: Content) -> some View {
+        content
+            .visualEffect { [whole] row, _ in row.opacity(whole ? 1 : 0) }
+            .allowsHitTesting(whole)
+            .onScrollVisibilityChange(threshold: 0.99) { whole = $0 }
+    }
+}
+
+extension View {
+    func sidebarItem(_ item: SidebarItem, focus: FocusState<SidebarItem?>.Binding) -> some View {
+        self.focused(focus, equals: item).modifier(HiddenWhileCutOff()).id(item)
     }
 }
 
@@ -31,6 +57,7 @@ struct NavigationLabel<Icon: View, Detail: View>: View {
             if selected { NavigationSelection() }
         }
         .contentShape(.rect)
+        .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6).inset(by: nativeFocusRingWidth))
     }
 }
 
@@ -83,6 +110,7 @@ struct NavigationMenu<Items: View>: View {
 
 struct CategorySidebar: View {
     let workspace: Workspace
+    let focus: FocusState<SidebarItem?>.Binding
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -95,10 +123,13 @@ struct CategorySidebar: View {
                 }
                 .buttonStyle(ToolbarIconStyle())
                 .help("New category")
+                .focused(focus, equals: .newCategory)
             }
             .padding(.leading, 18)
             .padding(.trailing, 9)
             .padding(.top, 6)
+            .modifier(HiddenWhileCutOff())
+            .id(SidebarItem.newCategory)
             ForEach(workspace.categoryNames, id: \.self) { name in
                 let selected = workspace.mailbox == .category && workspace.session.mail.selectedCategory == name
                 NavigationRow(title: name, selected: selected) {
@@ -113,6 +144,7 @@ struct CategorySidebar: View {
                     Button("Edit Appearance…") { workspace.session.categorySettings.present(name) }
                 }
                 .padding(.horizontal, 8)
+                .sidebarItem(.category(name), focus: focus)
             }
         }
     }
