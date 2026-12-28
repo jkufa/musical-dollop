@@ -92,6 +92,42 @@ struct JevLayoutTests {
         #expect(visited == expected)
     }
 
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [[324, 680, 324], [680, 324, 680]] as [[CGFloat]], 0..<4)
+    func resizingKeepsFocusOnTheSameButton(widths: [CGFloat], stop: Int) async throws {
+        var decisions: [String] = []
+        let suggestion = MailSuggestion(category: "Shopping", removeFromFocus: true)
+        let actions = JevMessageActions(
+            state: .suggested(UUID(), suggestion), ask: { Issue.record("Unexpected request") },
+            review: { _, field, approve in decisions.append("\(field) \(approve)") })
+        let sheet = RuleSheetWindow(
+            JevSuggestionView(actions: actions, appearance: CategoryAppearance.suggested(for:))
+                .frame(minWidth: 260, maxWidth: .infinity, minHeight: 220, alignment: .topLeading))
+        defer { sheet.close() }
+        func buttons() -> [SheetControl] { SheetControl.all(in: sheet.host).filter { $0.role == .button } }
+        func resize(to width: CGFloat) async throws {
+            sheet.window.setContentSize(NSSize(width: width, height: 220))
+            for _ in 0..<5 {
+                sheet.host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(5))
+                RunLoop.letSwiftUIApplyPendingState()
+            }
+            try #require(sheet.host.bounds.width == width)
+        }
+
+        try await resize(to: widths[0])
+        let target = try #require(buttons().dropFirst(stop).first)
+        try #require(await sheet.tab(to: target), "\(sheet.summary)")
+        for width in widths {
+            try await resize(to: width)
+            #expect(try Row(Self.removal, in: sheet).stacked == (width == 324))
+            #expect(buttons().filter(\.isFocused).map(\.name) == [target.name], "\(width): \(sheet.summary)")
+        }
+        try sheet.pressSpace()
+        #expect(decisions == [["category true", "category false", "focus true", "focus false"][stop]])
+    }
+
     private func card(_ category: String, width: CGFloat) -> RuleSheetWindow {
         let suggestion = MailSuggestion(category: category, removeFromFocus: true)
         let actions = JevMessageActions(
