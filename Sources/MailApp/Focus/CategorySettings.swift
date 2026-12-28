@@ -104,8 +104,11 @@ struct CategorySettingsSheet: View {
             CategoryLabel(name: title.isEmpty ? "Preview" : title, appearance: appearance)
                 .lineLimit(1).font(.headline).help(title)
             CategoryAppearancePicker(appearance: $appearance, focusesSelection: editing != nil)
-            ProblemLabel(status ?? " ")
-                .lineLimit(1).opacity(status == nil ? 0 : 1).accessibilityHidden(status == nil)
+            ProblemLabel(" ").hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if let status { ProblemLabel(status).lineLimit(1) }
+                }
                 .padding(.vertical, -6)
             HStack {
                 Spacer()

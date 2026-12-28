@@ -217,23 +217,27 @@ struct SettingsControlTests {
         }
     }
 
-    @Test func aRejectedCategoryNameDoesNotMoveTheButtons() async throws {
+    @Test(arguments: [1, 2] as [CGFloat])
+    func aRejectedCategoryNameDoesNotMoveTheButtons(scale: CGFloat) async throws {
         let workspace = Workspace()
         workspace.session.categorySettings.present()
-        let surface = SettingsSurface(CategorySettingsSheet(workspace: workspace))
+        let surface = SettingsSurface(CategorySettingsSheet(workspace: workspace), scale: scale)
         defer { surface.close() }
         surface.window.activate()
         try await surface.settle()
         let size = surface.host.fittingSize
         let button = try surface.find("Create Category").frame
         #expect(surface.elements.keys.allSatisfy { !$0.hasPrefix("Error") })
+        let colors = try surface.find("Color gray").frame
+        let gap = CGRect(x: 0, y: colors.maxY, width: surface.host.bounds.width, height: button.minY - colors.maxY)
+        #expect(surface.names(in: gap).isEmpty)
         let fields = surface.controls.compactMap { $0 as? NSTextField }
         let name = fields.first { $0.isEditable && $0.stringValue.isEmpty }
         let field = try #require(name)
         try #require(surface.window.makeFirstResponder(field))
         field.currentEditor()?.insertText("Travel")
         try await surface.settle()
-        _ = try surface.find("Error: That name is already in use.")
+        #expect(gap.contains(try surface.find("Error: That name is already in use.").frame))
         #expect(surface.host.fittingSize == size)
         #expect(try surface.find("Create Category").frame == button)
     }
@@ -252,7 +256,7 @@ private struct SettingsSurface {
         contentRect: NSRect(x: -9000, y: -9000, width: 910, height: 578), styleMask: .borderless, backing: .buffered,
         defer: false)
 
-    init(_ content: some View) {
+    init(_ content: some View, scale: CGFloat? = nil) {
         _ = NSApplication.shared
         host = NSHostingView(
             rootView: content.background(Color(nsColor: .windowBackgroundColor))
@@ -260,6 +264,7 @@ private struct SettingsSurface {
         window = KeyTestWindow(
             contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered,
             defer: false)
+        window.scale = scale
         window.isReleasedWhenClosed = false
         parent.isReleasedWhenClosed = false
         window.contentView = host
@@ -301,6 +306,13 @@ private struct SettingsSurface {
     func find(_ label: String) throws -> Element {
         let node = points.lazy.compactMap(hit).first { text(of: $0) == label }
         return element(try #require(node, "Missing \(label) among \(elements.keys.sorted())"))
+    }
+
+    func names(in area: CGRect) -> Set<String> {
+        let points = stride(from: area.minY + 0.5, to: area.maxY, by: 1).flatMap { height in
+            stride(from: area.minX + 0.5, to: area.maxX, by: 1).map { CGPoint(x: $0, y: height) }
+        }
+        return Set(points.compactMap(hit).compactMap(text))
     }
 
     private var points: [CGPoint] {

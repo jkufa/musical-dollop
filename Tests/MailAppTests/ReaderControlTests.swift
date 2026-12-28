@@ -195,21 +195,21 @@ struct ReaderControlTests {
         #expect(disclosure.frame.maxX < expand.frame.minX)
     }
 
-    @Test func longSendersKeepTheAvatarAtTheTop() throws {
+    @Test(arguments: [1, 2] as [CGFloat])
+    func longSendersKeepTheAvatarAtTheTop(scale: CGFloat) throws {
         func avatarTop(_ sender: String) throws -> (top: CGFloat, height: CGFloat) {
             let message = MailMessage(
                 id: 1, sender: sender, address: "workshop@example.com", timestamp: "9:54 AM", body: .plain("Hello"))
             let thread = thread(latest: message)
-            let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: 380)
+            let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: 380, scale: scale)
             defer { app.close() }
             let name = try #require(app.element(sender))
             let image = try app.image()
             let background = image.color(at: CGPoint(x: 4, y: 4))
-            let column = CGRect(x: 45, y: name.frame.minY - 12, width: 0.5, height: 0.5)
+            let start = CGPoint(x: 45, y: name.frame.minY - 12)
             let top = try #require(
                 stride(from: CGFloat.zero, to: 80, by: 0.5).first { offset in
-                    image.strongestColor(in: column.offsetBy(dx: 0, dy: offset), on: background)
-                        .differs(from: background, by: 4)
+                    image.color(at: CGPoint(x: start.x, y: start.y + offset)).differs(from: background, by: 4)
                 })
             return (top - 12, name.frame.height)
         }
@@ -300,13 +300,15 @@ private final class HostedView {
     let window: NSWindow
     let host: NSView
 
-    init(_ view: some View, size: CGSize) {
+    init(_ view: some View, size: CGSize, scale: CGFloat? = nil) {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
         host.sizingOptions = []
         host.appearance = NSAppearance(named: .aqua)
-        window = NSWindow(
+        let window = KeyTestWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.scale = scale
+        self.window = window
         window.isReleasedWhenClosed = false
         window.contentView = host
         self.host = host
@@ -342,10 +344,10 @@ private final class HostedView {
 private struct ReaderSurface {
     private let surface: HostedView
 
-    init(_ thread: MailThread, in workspace: Workspace, width: CGFloat) {
+    init(_ thread: MailThread, in workspace: Workspace, width: CGFloat, scale: CGFloat? = nil) {
         surface = HostedView(
             ThreadReader(thread: thread, reading: false, replying: false, workspace: workspace),
-            size: CGSize(width: width, height: 500))
+            size: CGSize(width: width, height: 500), scale: scale)
     }
 
     func layout() { surface.layout() }
