@@ -175,6 +175,7 @@ extension ReaderDocument: WKScriptMessageHandler {
             guard extent.isFinite, extent > 0 else { return }
             let span = min(extent, view.enclosingScrollView?.contentSize.height ?? height)
             let top = view.isFlipped ? offset : height - offset - span
+            view.enclosingScrollView?.beginReaderNavigation()
             view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
         }
         guard let measured = report["height"] as? Double else { return }

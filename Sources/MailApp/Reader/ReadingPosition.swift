@@ -91,7 +91,7 @@ final class ReadingPosition: NSObject {
         Task { recordPlace() }
     }
 
-    private func stopHolding() {
+    @objc private func stopHolding() {
         holding = false
         lookup?.cancel()
         lookup = nil
@@ -114,6 +114,7 @@ final class ReadingPosition: NSObject {
             center.addObserver(self, selector: #selector(changed), name: name, object: view)
         }
         for (name, action) in [
+            (NSScrollView.willNavigateReader, #selector(stopHolding)),
             (NSScrollView.willStartLiveScrollNotification, #selector(scrollingBegan)),
             (NSScrollView.didEndLiveScrollNotification, #selector(scrollingEnded)),
         ] {

@@ -330,6 +330,31 @@ struct ReadingPlaceTests {
         #expect(try await abs(wheelToTheEarlierMark() - before) <= 1)
     }
 
+    @Test(arguments: [1, 2, 8], [MailCommand.zen, .space(.work)])
+    func aKeyOnArrivalScrollsAndStays(framesShown: Int, command: MailCommand) async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        if command != .zen { app.workspace.run(.zen) }
+        try await app.settle()
+        _ = try app.bringMarkIntoView()
+        if command != .zen { app.workspace.run(.space(.personal)) }
+        try await app.settle()
+        app.workspace.run(command)
+        app.layOut()
+        for _ in 0..<framesShown { try await app.nextFrame() }
+        let before = app.offset
+        let down = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
+        #expect(try app.scroll.scrollsReader(with: down))
+        let after = app.offset
+        try await app.settle()
+        #expect(after == before + 40 && abs(app.offset - after) <= 1, "\(before) \(after) \(app.offset)")
+    }
+
     @Test func zenDuringTheEndOfAScrollKeepsThePlace() async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30)])
         defer { app.close() }

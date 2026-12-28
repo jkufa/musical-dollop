@@ -1,6 +1,12 @@
 import AppKit
 
 extension NSScrollView {
+    static let willNavigateReader = Notification.Name("Delight.willNavigateReader")
+
+    func beginReaderNavigation() {
+        NotificationCenter.default.post(name: Self.willNavigateReader, object: self)
+    }
+
     func scrollsReader(with event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let clip = contentView
@@ -17,6 +23,7 @@ extension NSScrollView {
             default: nil
             }
         guard let distance else { return false }
+        beginReaderNavigation()
         clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: distance)).origin)
         reflectScrolledClipView(clip)
         return true
