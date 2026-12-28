@@ -164,7 +164,7 @@ struct ReaderCategory: View {
                 CategoryLabel(name: name, appearance: workspace.appearance(for: name))
                     .lineLimit(1)
             } else {
-                Image(systemName: "tag").accessibilityHidden(true)
+                Label("Category", systemImage: "tag").labelStyle(.iconOnly)
             }
         }
         .menuStyle(.button)
