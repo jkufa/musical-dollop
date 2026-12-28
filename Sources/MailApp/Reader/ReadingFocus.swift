@@ -17,10 +17,33 @@ struct ReadingFocus: NSViewRepresentable {
         private var covered = false
         private var pending = false
         private var available = { true }
+        private let ring = FocusRing()
+        private var reachedByTab = false {
+            didSet { if reachedByTab != oldValue { showRing() } }
+        }
 
         override var acceptsFirstResponder: Bool { reading }
 
         override func hitTest(_: NSPoint) -> NSView? { nil }
+
+        override func becomeFirstResponder() -> Bool {
+            reachedByTab = window?.keyViewSelectionDirection != .directSelection
+            enclosingScrollView?.setAccessibilityFocused(true)
+            return super.becomeFirstResponder()
+        }
+
+        override func resignFirstResponder() -> Bool {
+            reachedByTab = false
+            enclosingScrollView?.setAccessibilityFocused(false)
+            return super.resignFirstResponder()
+        }
+
+        @objc private func showRing() {
+            ring.isHidden = !reachedByTab || window?.isKeyWindow != true
+            guard !ring.isHidden, let scroll = enclosingScrollView else { return }
+            ring.frame = scroll.bounds.insetBy(dx: 6, dy: 6)
+            if ring.superview !== scroll { scroll.addSubview(ring) }
+        }
 
         override func keyDown(with event: NSEvent) {
             if enclosingScrollView?.scrollsReader(with: event) != true { super.keyDown(with: event) }
@@ -29,6 +52,7 @@ struct ReadingFocus: NSViewRepresentable {
         func update(reading: Bool, covered: Bool, available: @escaping () -> Bool) {
             if reading != self.reading { pending = reading }
             self.reading = reading
+            if !reading { reachedByTab = false }
             self.covered = covered
             self.available = available
             claimFocus()
@@ -36,6 +60,16 @@ struct ReadingFocus: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            guard let window, let scroll = enclosingScrollView else { return }
+            scroll.setAccessibilityLabel("Reader")
+            center.addObserver(
+                self, selector: #selector(showRing), name: NSWindow.didBecomeKeyNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(showRing), name: NSWindow.didResignKeyNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(showRing), name: NSView.frameDidChangeNotification, object: scroll)
             claimFocus()
         }
 
@@ -48,6 +82,21 @@ struct ReadingFocus: NSViewRepresentable {
             }
         }
     }
+}
+
+final class FocusRing: NSBox {
+    convenience init() {
+        self.init(frame: .zero)
+        boxType = .custom
+        titlePosition = .noTitle
+        borderColor = .keyboardFocusIndicatorColor
+        borderWidth = 3
+        cornerRadius = 12
+        fillColor = .clear
+        setAccessibilityElement(false)
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
 }
 
 extension NSScrollView {

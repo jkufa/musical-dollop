@@ -65,6 +65,55 @@ extension HotkeyTests {
         #expect(stops.contains { $0.minY > 49 && $0.height == 28 })
     }
 
+    @Test func theZenReaderShowsFocusOnlyWhenTabReachesIt() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        app.workspace.select(2)
+        app.host.layoutSubtreeIfNeeded()
+        try app.focus(ConversationTable.self)
+        try await app.enterZen()
+        let reader = try #require(app.reader)
+        let scroll = try #require(reader.enclosingScrollView)
+        try await app.until { scroll.documentView.map { $0.frame.height > scroll.contentSize.height } == true }
+        func ring() -> FocusRing? { scroll.subviews.lazy.compactMap { $0 as? FocusRing }.first { !$0.isHidden } }
+        #expect(ring() == nil && scroll.isAccessibilityFocused() && scroll.accessibilityLabel() == "Reader")
+        #expect(app.window.accessibilityFocusedUIElement as? NSView === scroll)
+
+        app.window.selectKeyView(following: reader)
+        await app.settle()
+        try #require(app.window.firstResponder !== reader)
+        #expect(!scroll.isAccessibilityFocused())
+        for backward in [true, false] {
+            for _ in 0..<12 where app.window.firstResponder !== reader {
+                if backward { app.window.selectPreviousKeyView(nil) } else { app.window.selectNextKeyView(nil) }
+                await app.settle()
+            }
+            let shown = try #require(ring())
+            #expect(app.window.firstResponder === reader && scroll.isAccessibilityFocused())
+            #expect(shown.frame == scroll.bounds.insetBy(dx: 6, dy: 6))
+            app.window.setContentSize(CGSize(width: backward ? 1000 : 1220, height: backward ? 600 : 720))
+            await app.settle()
+            let frame = shown.frame
+            #expect(frame == scroll.bounds.insetBy(dx: 6, dy: 6))
+            #expect(try app.scroll(" ", 49, in: scroll) > 0)
+            #expect(ring()?.frame == frame && shown.hitTest(CGPoint(x: frame.midX, y: frame.midY)) == nil)
+            _ = try app.scroll("\u{f729}", 115, .function, in: scroll)
+            app.window.deactivate()
+            #expect(ring() == nil)
+            app.window.activate()
+            #expect(ring() != nil)
+            app.window.selectNextKeyView(nil)
+            await app.settle()
+            #expect(ring() == nil && !scroll.isAccessibilityFocused())
+        }
+
+        app.window.makeFirstResponder(reader)
+        try app.press("\u{1b}", 53)
+        try await app.until { app.window.firstResponder === app.table }
+        #expect(ring() == nil && !scroll.isAccessibilityFocused())
+    }
+
     @Test func zenFollowsTheNextThreadAndReturnsFromAFoldedReply() async throws {
         let app = TestWindow()
         defer { app.close() }
