@@ -15,7 +15,7 @@ struct ImageShield: View {
                     presented = true
                 } label: {
                     Label(notice.title, systemImage: notice.symbol)
-                        .frame(width: theme.toolTarget, height: theme.toolTarget)
+                        .frame(width: theme.toolTarget, height: theme.toolTarget, alignment: .trailing)
                         .contentShape(.rect)
                 }
                 .labelStyle(.iconOnly)

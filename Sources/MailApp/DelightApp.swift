@@ -443,17 +443,16 @@ private struct ConversationList: View {
         }
     }
 
-    private func heading(count: Bool = false, chevron: Bool = true) -> some View {
+    private func heading(count: Bool = false) -> some View {
         HStack(spacing: 0) {
             Button {
                 workspace.run(.jump)
             } label: {
                 HStack(spacing: 4) {
                     Text(verbatim: workspace.sectionTitle).font(.headline).lineLimit(1)
-                    if chevron {
-                        Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
+                    Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityHidden(true)
                 }
                 .frame(height: theme.toolTarget)
                 .contentShape(.rect)
@@ -480,7 +479,6 @@ private struct ConversationList: View {
                 ViewThatFits(in: .horizontal) {
                     heading(count: true)
                     heading()
-                    if !workspace.sidebar { heading(chevron: false) }
                 }
                 ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
                 ToolButton(.search, workspace: workspace)

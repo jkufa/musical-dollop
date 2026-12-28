@@ -50,11 +50,14 @@ struct WindowControlTests {
         app.setList(285)
         let names = ["Show sidebar", "Use compact rows", "Search mail", "New message"]
         let resting = try names.map(app.frame)
+        let disclosure = try app.trailingInk("Focus")
+        #expect(disclosure.contains(true))
         #expect(resting.allSatisfy { $0.size == CGSize(width: 28, height: 28) && $0.maxX <= 285 })
         func check(_ title: String) throws {
             let heading = try app.frame(title)
             #expect(try names.map(app.frame) == resting, "\(title)")
             #expect(heading.minX >= resting[0].maxX && heading.maxX <= resting[1].minX, "\(title) at \(heading)")
+            #expect(try app.trailingInk(title) == disclosure, "\(title)")
         }
         try check("Focus")
         for mailbox in [Mailbox.allMail, .reminders, .newsletters, .conversations] {
@@ -351,6 +354,18 @@ private struct ControlWindow {
     func control(_ name: String) -> Control? { controls.first { $0.name == name } }
 
     func frame(_ name: String) throws -> CGRect { try #require(control(name), "\(name) is missing").frame }
+
+    func trailingInk(_ name: String) throws -> [Bool] {
+        let target = host.convert(try frame(name), from: nil)
+        let image = try image()
+        let backing = image.color(at: CGPoint(x: target.midX, y: target.minY + 1))
+        return (-6..<6).flatMap { row in
+            (1...9).map { column in
+                let point = CGPoint(x: target.maxX - CGFloat(column), y: target.midY + CGFloat(row))
+                return image.color(at: point).differs(from: backing, by: 24)
+            }
+        }
+    }
 
     var sidebarScroll: NSScrollView? {
         layout()

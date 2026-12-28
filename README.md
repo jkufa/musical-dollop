@@ -258,9 +258,9 @@ you move to a reply or another window. **Increase Contrast** or **Differentiate 
 in System Settings adds an outline.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
-writing. Click the section name above the list to jump with the pointer. The row spacing control
-stays beside Search even when you hide the sidebar or narrow the list. Hover over a shortened section
-or category name to read it in full.
+writing. Click the section name above the list to jump with the pointer. Its chevron and the row
+spacing control stay visible even when you hide the sidebar or narrow the list. Hover over a
+shortened section or category name to read it in full.
 
 Press **⌘F** or click Search and start typing or paste with ⌘V to search the current section.
 While Search has focus, ⌘Return leaves any open draft unsent. A spinner replaces the magnifying glass if the

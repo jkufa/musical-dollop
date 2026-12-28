@@ -254,6 +254,8 @@ struct ReaderControlTests {
             #expect(line.height > 20)
             #expect(line.maxX <= shield.minX, "Address \(line), shield \(shield)")
             #expect(shield.maxX <= 352.5)
+            let symbol = try #require(try app.inkRuns(in: shield).last)
+            #expect(shield.maxX - symbol.upperBound <= 2)
         }
     }
 }
