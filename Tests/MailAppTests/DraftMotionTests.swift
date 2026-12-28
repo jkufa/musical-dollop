@@ -149,16 +149,14 @@ extension HotkeyTests {
 
     @Test(arguments: [0, 0.4, 0.8])
     func aFoldingReplyShowsItsWordsWithoutASnapshot(progress: Double) async throws {
-        func folding(from sender: String = "one@example.com", _ text: String = "See you at ten.") async throws
+        func folding(from sender: String = "one@example.com", secondLine: String = "See you at ten.") async throws
             -> [SampledColor]
         {
             let workspace = Workspace()
             workspace.run(.reply)
             let editor = try #require(workspace.editor)
             editor.draft.from = sender
-            // The first line can still graze the card edge at 80%. Vary the second
-            // line so that any change then would come from the folded preview.
-            editor.draft.body = "Hi there,\n" + text
+            editor.draft.body = "Hi there,\n" + secondLine
             var heights: [CGFloat] = []
             let view = OffscreenSurface(
                 DraftSurface(workspace: workspace)
@@ -186,8 +184,8 @@ extension HotkeyTests {
         let shown = try await folding()
         #expect(try await folding() == shown)
         #expect(try await folding(from: "two@example.com") != shown)
-        let showsBody = try await folding("Lunch on Friday?") != shown
-        #expect(showsBody == (progress < 0.5))
+        let showsSecondLine = try await folding(secondLine: "Lunch on Friday?") != shown
+        #expect(showsSecondLine == (progress < 0.5))
     }
 
     @Test func foldingWithoutASnapshotKeepsTheCaretAndFocus() async throws {
