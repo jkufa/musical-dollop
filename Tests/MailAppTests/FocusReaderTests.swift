@@ -161,6 +161,16 @@ struct FocusReaderTests {
         app.host.rootView = reader(replying: true)
         app.window.setContentSize(NSSize(width: 640, height: 250))
         try await app.settle { app.scroll.documentVisibleRect.height == 250 && app.distanceFromEnd < 1 }
+        app.window.setContentSize(NSSize(width: 640, height: 220))
+        app.host.layoutSubtreeIfNeeded()
+        let readingPosition = app.offset - 180
+        app.scroll.contentView.scroll(to: NSPoint(x: 0, y: readingPosition))
+        app.scroll.reflectScrolledClipView(app.scroll.contentView)
+        for _ in 0..<10 {
+            await Task.yield()
+            app.host.layoutSubtreeIfNeeded()
+        }
+        #expect(abs(app.offset - readingPosition) < 1)
         #expect(!app.window.isVisible)
     }
 

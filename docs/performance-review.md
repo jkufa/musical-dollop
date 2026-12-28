@@ -179,8 +179,11 @@ zero or no animation, and the Focus checkmark doesn’t bounce.
   seconds tick. When the send starts, the remaining buttons move to their final positions immediately.
   Timed-out toasts fade and stop accepting clicks. Dismissal is immediate.
 - **Commands and drafts.** The palette and its scrim arrive over 0.16 seconds and close immediately.
-  [DraftSurface](../Sources/MailApp/DraftSurface.swift) moves the top edge of the card ten points
-  over 0.2 seconds. The editor fades in at its final position.
+  [DraftSurface](../Sources/MailApp/DraftSurface.swift) animates the space an inline reply takes
+  in the reader. The editor gets its final size and position immediately so you can start typing
+  while the card opens. Folding detaches the editor immediately. When its layer is available,
+  a temporary image of the reply keeps the text in place as the card closes. The image stays
+  in memory for the transition and accepts no clicks.
 - **Reader.** Expanding or collapsing one message animates its layout. A list of up to six collapsed
   earlier messages fades in its headers. Hiding that list and Expand All are immediate.
 - **Keyboard.** Key repeats are ignored after ⌘K or Escape acts, so holding either

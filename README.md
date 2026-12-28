@@ -322,9 +322,12 @@ The same motion follows a category or Focus change that removes a row. Clear the
 conversation in unfiltered Focus and the checkmark bounces once. Undo brings the
 conversation straight back.
 
-The command palette and toasts ease into place. When you open or fold a reply, the top edge
-of its card moves while the text stays put. Showing up to six collapsed messages fades in
-their headers. Expand one and its arrow turns as the message opens. If you’re watching
+The command palette and toasts ease into place. The reader makes room as you open a reply
+and fills the space as you fold it back to a single line. Reopen the draft and your cursor
+returns to where you left it.
+
+Showing up to six collapsed messages fades in their headers. Expand one and its arrow
+turns as the message opens. If you’re watching
 **Asking Delight…** in the reader, the answer fades in.
 
 You can type as soon as you open the palette, search, a new message or a reply. Close the

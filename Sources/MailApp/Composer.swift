@@ -120,17 +120,24 @@ struct FoldedDraft: View {
         Button {
             workspace.run(.resume(editor.id))
         } label: {
-            HStack {
-                Label("Draft", systemImage: "pencil")
-                Text(verbatim: editor.draft.preview)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.up").accessibilityHidden(true)
-            }
-            .padding(14)
-            .contentShape(.rect(cornerRadius: 10))
+            DraftStrip(editor: editor).contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+    }
+}
+
+struct DraftStrip: View {
+    let editor: DraftEditor
+
+    var body: some View {
+        HStack {
+            Label("Draft", systemImage: "pencil")
+            Text(verbatim: editor.draft.preview)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Image(systemName: "chevron.up").accessibilityHidden(true)
+        }
+        .padding(14)
     }
 }

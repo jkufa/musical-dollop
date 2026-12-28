@@ -1,5 +1,6 @@
 import AppKit
 import MailCore
+import SwiftUI
 import Testing
 
 @testable import MailApp
@@ -40,6 +41,43 @@ extension HotkeyTests {
         #expect(editor.draft.body == "See you at ten.")
     }
 
+    @Test func theReaderResizesWithTheReply() async throws {
+        let still = TestWindow(reduceMotion: true)
+        defer { still.close() }
+        let moving = TestWindow()
+        defer { moving.close() }
+        let insideReply = CGPoint(x: 900, y: 220)
+        let resting = try #require(still.host.hitTest(insideReply)?.enclosingScrollView)
+        let reader = try #require(moving.host.hitTest(insideReply)?.enclosingScrollView)
+
+        for opening in [true, false, true] {
+            let before = reader.bounds.height
+            for app in [still, moving] {
+                if opening {
+                    try app.press("r", 15, .command)
+                } else {
+                    try app.press("\u{1b}", 53)
+                }
+            }
+
+            let target = resting.bounds.height
+            let distance = abs(target - before)
+            try #require(distance > 100)
+            #expect(abs(reader.bounds.height - before) < distance / 3)
+            if opening {
+                #expect(moving.host.hitTest(insideReply)?.enclosingScrollView === reader)
+            }
+
+            let deadline = ContinuousClock.now + .seconds(2)
+            while abs(reader.bounds.height - target) > 0.5, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                moving.host.needsLayout = true
+                moving.host.layoutSubtreeIfNeeded()
+            }
+            try #require(abs(reader.bounds.height - target) <= 0.5)
+        }
+    }
+
     @Test func aReplyOpensInItsFinalPlace() throws {
         let frames = try [false, true].map { reduceMotion in
             let app = TestWindow(reduceMotion: reduceMotion)
@@ -52,6 +90,61 @@ extension HotkeyTests {
             return [opened, app.frame(of: body)]
         }
         #expect(Set(frames.joined()).count == 1)
+    }
+
+    @Test func foldingImmediatelyStopsAtThePreview() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let reader = try #require(app.host.hitTest(CGPoint(x: 900, y: 220))?.enclosingScrollView)
+        let original = reader.bounds.height
+        try app.press("r", 15, .command)
+        try app.press("\u{1b}", 53)
+        try #require(app.workspace.folded != nil)
+        var smallest = reader.bounds.height
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            app.host.needsLayout = true
+            app.host.layoutSubtreeIfNeeded()
+            smallest = min(smallest, reader.bounds.height)
+        }
+        #expect(reader.bounds.height < original)
+        #expect(reader.bounds.height - smallest <= 1)
+    }
+
+    @Test func newMessageBorderHugsTheComposer() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        try app.press("n", 45, .command)
+        let scroll = try #require(app.workspace.editor?.bodyView.enclosingScrollView)
+        let field = app.frame(of: scroll)
+        let image = try SurfaceImage(app.host)
+        let border = image.color(at: CGPoint(x: field.minX - 16, y: field.midY))
+        let margin = image.color(at: CGPoint(x: field.minX - 20, y: field.midY))
+        #expect(border.differs(from: margin))
+    }
+
+    @Test func wideningAFoldingReplyKeepsThePreviewCovered() throws {
+        func showsPreview(reduceMotion: Bool) throws -> Bool {
+            let workspace = Workspace()
+            workspace.run(.reply)
+            let view = OffscreenSurface(
+                WideningReply(workspace: workspace)
+                    .environment(\._accessibilityReduceMotion, reduceMotion)
+                    .transaction { $0.animation = $0.animation?.delay(10) }
+                    .background(.background),
+                size: CGSize(width: 1_000, height: 400), dark: false)
+            defer { view.close() }
+            _ = try view.image()
+            workspace.run(.fold)
+            try #require(workspace.folded != nil)
+            let image = try view.image()
+            let label = CGRect(x: 28, y: 354, width: 70, height: 24)
+            let background = image.color(at: label.origin)
+            return image.strongestColor(in: label, on: background).differs(from: background)
+        }
+        #expect(try !showsPreview(reduceMotion: false))
+        #expect(try showsPreview(reduceMotion: true))
     }
 
     @Test(arguments: [false, true])
@@ -124,5 +217,14 @@ extension TestWindow {
             host.layoutSubtreeIfNeeded()
         }
         try #require(ready())
+    }
+}
+
+private struct WideningReply: View {
+    let workspace: Workspace
+
+    var body: some View {
+        DraftSurface(workspace: workspace)
+            .frame(width: workspace.editor == nil ? 1_000 : 500, height: 400, alignment: .bottom)
     }
 }

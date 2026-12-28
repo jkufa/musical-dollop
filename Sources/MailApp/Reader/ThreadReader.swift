@@ -25,7 +25,11 @@ struct ThreadReader: View {
                         .id(thread.latest.id)
                 }
                 .padding(.bottom, theme.readerInset)
-                .id(Self.conversation)
+                .background {
+                    ReadingEnd(replying: replying)
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                }
             }
             .onChange(of: focusTarget, initial: true) { _, target in
                 guard let target else { return }
@@ -40,15 +44,6 @@ struct ThreadReader: View {
                 if !latest { history.reveal(message) }
                 proxy.scrollTo(latest ? AnyHashable(Self.latestHeader) : AnyHashable(message), anchor: .top)
             }
-            .onScrollGeometryChange(for: ScrollGeometry.self) { geometry in
-                geometry
-            } action: { old, new in
-                let resized = old.containerSize.height != new.containerSize.height
-                let wasAtEnd = old.visibleRect.maxY >= old.contentSize.height - 1
-                if replying, wasAtEnd, resized || old.contentSize.height != new.contentSize.height {
-                    proxy.scrollTo(Self.conversation, anchor: .bottom)
-                }
-            }
             .focused($focused)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(.background)
@@ -57,7 +52,6 @@ struct ThreadReader: View {
     }
 
     private static let latestHeader = "latest-header"
-    private static let conversation = "conversation"
 
     var focusTarget: MailMessage.ID? {
         guard let workspace, workspace.mailbox.folder == .inbox else { return nil }
@@ -85,6 +79,51 @@ struct ThreadReader: View {
             .padding(.horizontal, theme.readerInset)
             .padding(.top, theme.readerInset)
             .frame(maxWidth: .infinity)
+    }
+}
+
+private struct ReadingEnd: NSViewRepresentable {
+    let replying: Bool
+
+    func makeNSView(context _: Context) -> Marker { Marker() }
+
+    func updateNSView(_ view: Marker, context _: Context) { view.replying = replying }
+
+    final class Marker: NSView {
+        var replying = false
+        private var bottom: CGFloat?
+        private var offset: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+            bottom = nil
+            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            let clip = scroll.contentView
+            center.addObserver(self, selector: #selector(track), name: NSView.boundsDidChangeNotification, object: clip)
+            center.addObserver(self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: clip)
+            center.addObserver(
+                self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: document)
+            track()
+        }
+
+        @objc private func track(_: Notification? = nil) {
+            guard let scroll = enclosingScrollView else { return }
+            let clip = scroll.contentView
+            let previousBottom = bottom
+            let previousOffset = offset
+            offset = clip.bounds.minY
+            let target = clip.documentRect.maxY - clip.bounds.height
+            bottom = target
+
+            guard replying, let previousBottom, previousOffset >= previousBottom - 1,
+                offset >= previousOffset, target > previousBottom, target > offset
+            else { return }
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: target))
+            scroll.reflectScrolledClipView(clip)
+        }
     }
 }
 

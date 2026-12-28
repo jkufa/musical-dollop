@@ -504,6 +504,27 @@ extension HotkeyTests {
         try await app.wait { app.host.hitTest(point)?.isDescendant(of: table) == true }
     }
 
+    @Test func aFoldingReplyReopensOnTheFirstClick() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let reader = try #require(app.host.hitTest(CGPoint(x: 900, y: 220))?.enclosingScrollView)
+        let height = reader.bounds.height
+        try app.press("r", 15, .command)
+        let editor = try #require(app.workspace.editor)
+        try await app.waitForFocus(on: editor.bodyView)
+        try app.insert("See you soon.")
+        try await app.wait { height - reader.bounds.height > 200 }
+        try app.press("\u{1b}", 53)
+        try #require(app.workspace.folded === editor)
+        let point = CGPoint(x: 900, y: app.host.bounds.maxY - 34)
+        let target = try #require(app.host.hitTest(app.host.convert(point, to: app.host.superview)))
+        target.mouseDown(with: try click(.leftMouseDown, at: point, in: app))
+        target.mouseUp(with: try click(.leftMouseUp, at: point, in: app))
+        try #require(app.workspace.editor === editor)
+        try await app.waitForFocus(on: editor.bodyView)
+        #expect(editor.bodyView.string == "See you soon.")
+    }
+
     @Test func theScrimHoldsStillUntilThePaletteCloses() async throws {
         let still = TestWindow(reduceMotion: true)
         defer { still.close() }
