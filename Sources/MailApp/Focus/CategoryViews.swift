@@ -1,6 +1,42 @@
 import MailCore
 import SwiftUI
 
+struct NavigationSelection: View {
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let colors = theme.colors.navigationSelection
+        RoundedRectangle(cornerRadius: 6).fill(colors.fill).strokeBorder(colors.outline)
+    }
+}
+
+struct NavigationRow<Icon: View, Detail: View>: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                icon.frame(width: 17).accessibilityHidden(true)
+                Text(verbatim: title).lineLimit(1)
+                Spacer(minLength: 0)
+                detail
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 31)
+            .background {
+                if selected { NavigationSelection() }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct CategorySidebar: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
@@ -22,25 +58,13 @@ struct CategorySidebar: View {
             .padding(.bottom, 5)
             ForEach(workspace.categoryNames, id: \.self) { name in
                 let selected = workspace.mailbox == .category && workspace.session.mail.selectedCategory == name
-                Button {
+                NavigationRow(title: name, selected: selected) {
                     workspace.chooseCategory(name)
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(verbatim: workspace.appearance(for: name).emoji)
-                            .frame(width: 17)
-                            .accessibilityHidden(true)
-                        Text(verbatim: name).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 31)
-                    .background {
-                        if selected { RoundedRectangle(cornerRadius: 6).fill(.quaternary) }
-                    }
-                    .contentShape(.rect)
+                } icon: {
+                    Text(verbatim: workspace.appearance(for: name).emoji)
+                } detail: {
+                    EmptyView()
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(name)
                 .contextMenu {
                     Button("Edit Appearance…") { workspace.session.categorySettings.present(name) }

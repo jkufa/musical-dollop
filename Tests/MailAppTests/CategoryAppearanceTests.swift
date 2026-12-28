@@ -45,4 +45,11 @@ struct CategoryAppearanceTests {
         let decoded = try JSONDecoder().decode(CategoryAppearance.self, from: data)
         #expect(decoded == appearance)
     }
+
+    @Test func savedAppearancesKeepTheirEncoding() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = try encoder.encode(CategoryAppearance.suggested(for: "Projects"))
+        #expect(String(bytes: data, encoding: .utf8) == #"{"color":"teal","emoji":"📁"}"#)
+    }
 }

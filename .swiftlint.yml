@@ -217,6 +217,7 @@ custom_rules:
     severity: error
     excluded:
       - Sources/MailApp/Theme.swift
+      - Sources/MailApp/SwiftUILab/Theme.swift
   discarded_try:
     name: Discarded try?
     regex: '^[ \t]*(?<![=(\[,:&|?]\s{0,200})try\?|\{\s*(?:[\w, ]+\s+in\s+)?try\?|\b_\s*=\s*try\?'

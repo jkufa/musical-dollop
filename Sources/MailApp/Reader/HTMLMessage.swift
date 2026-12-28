@@ -7,9 +7,11 @@ struct HTMLMessage: View {
     let markup: String
     @State private var document = ReaderDocument()
     @Environment(\.mailTheme) private var theme
+    @Environment(\.readerServices) private var services
 
     var body: some View {
-        let input = ReaderInput(message: message, markup: markup, fontSize: theme.messagePointSize)
+        let input = ReaderInput(
+            message: message, markup: markup, fontSize: theme.messagePointSize, access: services.access)
         VStack(alignment: .leading, spacing: 12) {
             if let failure = document.failure, failure.input == input {
                 PlainMessage(text: failure.text)
@@ -60,9 +62,8 @@ private struct ReaderCanvas: NSViewRepresentable {
         document.makeView()
     }
 
-    func updateNSView(_ view: WKWebView, context _: Context) {
-        view.appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)
-        document.show(input, services: services)
+    func updateNSView(_: WKWebView, context _: Context) {
+        document.show(input, services: services, dark: colorScheme == .dark)
     }
 
     static func dismantleNSView(_ view: WKWebView, coordinator: ReaderDocument) {

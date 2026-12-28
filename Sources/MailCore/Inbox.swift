@@ -91,9 +91,10 @@ public struct MailThread: Identifiable, Equatable, Codable, Sendable {
     public let unread: Bool
     public let messages: [MailMessage]
     public let latest: MailMessage
+    let unreadMessages: Set<Int>?
 
     private enum CodingKeys: CodingKey {
-        case id, subject, preview, unread, messages
+        case id, subject, preview, unread, messages, unreadMessages
     }
 
     public init(from decoder: any Decoder) throws {
@@ -102,6 +103,7 @@ public struct MailThread: Identifiable, Equatable, Codable, Sendable {
         subject = try values.decode(String.self, forKey: .subject)
         unread = try values.decode(Bool.self, forKey: .unread)
         messages = try values.decode([MailMessage].self, forKey: .messages)
+        unreadMessages = try values.decodeIfPresent(Set<Int>.self, forKey: .unreadMessages)
         guard let last = messages.last else {
             throw DecodingError.dataCorruptedError(forKey: .messages, in: values, debugDescription: "Empty thread")
         }
@@ -113,13 +115,17 @@ public struct MailThread: Identifiable, Equatable, Codable, Sendable {
         }
     }
 
-    init(id: Int, subject: String, preview: String, unread: Bool, earlier: [MailMessage] = [], latest: MailMessage) {
+    init(
+        id: Int, subject: String, preview: String, unread: Bool, earlier: [MailMessage] = [], latest: MailMessage,
+        unreadMessages: Set<Int>? = nil
+    ) {
         self.id = id
         self.subject = subject
         self.preview = preview
         self.unread = unread
         self.messages = earlier + [latest]
         self.latest = latest
+        self.unreadMessages = unreadMessages
     }
 }
 

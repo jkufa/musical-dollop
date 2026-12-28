@@ -11,7 +11,9 @@ extension Workspace {
                 try database.save(reminder, in: space)
             }
             session.reminders = try database.reminders(in: space)
-            session.mail.applyReminders(session.reminders)
+            var updated = session.mail
+            updated.applyReminders(session.reminders)
+            session.replaceMail(with: updated, moving: reminder.thread)
             clearNotice()
             if inbox.selected == nil { session.zen = false }
             if !cancel {
@@ -39,7 +41,9 @@ extension Workspace {
 
     func processReminders(_ account: SpaceSession, now: Date) throws {
         guard account.reminders.contains(where: { !$0.ready && $0.due <= now }), let database else { return }
-        account.reminders = try database.wake(in: account.mail.space, now: now)
+        let reminders = try database.wake(in: account.mail.space, now: now)
+        try account.mail.restoreRules(from: database)
+        account.reminders = reminders
         account.mail.applyReminders(account.reminders)
     }
 

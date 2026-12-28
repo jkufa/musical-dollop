@@ -35,7 +35,7 @@ enum MailCommand: Identifiable, Hashable {
     case zen, next, previous, density, sidebar, samples
     case compose, reply, replyAll, settle, undo, undoSend, move, toggleFocus, fold, schedule
     case search, jump, guide, nextSection, previousSection
-    case suggestions
+    case suggestions, rule
     case suggestion(SuggestionAction, session: UUID)
     case section(Mailbox)
     case category(String)
@@ -68,6 +68,7 @@ enum MailCommand: Identifiable, Hashable {
         case .move: "Change category…"
         case .toggleFocus: "Toggle Focus"
         case .suggestions: "Delight suggestions…"
+        case .rule: "Create Rule…"
         case .suggestion(let action, _): action.label
         case .fold: "Fold draft"
         case .schedule: "Send later…"
@@ -144,6 +145,7 @@ enum MailCommand: Identifiable, Hashable {
         case .move, .category, .categorize: "tag"
         case .toggleFocus: "scope"
         case .suggestions: "sparkles"
+        case .rule: "slider.horizontal.3"
         case .suggestion(let action, _): action.symbol
         case .space(let space): space.symbol
         case .file(let folder): folder.symbol

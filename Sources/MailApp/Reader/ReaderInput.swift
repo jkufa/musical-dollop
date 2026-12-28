@@ -1,12 +1,23 @@
 import MailCore
 
+nonisolated enum ImageMode: String, CaseIterable, Sendable {
+    case ask, never, background
+}
+
+nonisolated struct ReaderPage: Sendable {
+    let html: ReaderHTML
+    let trackers: Set<Int>
+    let text: String
+}
+
 nonisolated struct ReaderInput: Equatable {
     let message: MailMessage
     let markup: String
     let fontSize: Double
+    var access = ImageMode.ask
 
     @concurrent
-    func prepare(generation: String) async -> (html: ReaderHTML, page: String)? {
+    func prepare(generation: String) async -> ReaderPage? {
         guard !Task.isCancelled, let html = ReaderHTML.prepare(markup, forDisplay: true), !Task.isCancelled else {
             return nil
         }
@@ -22,7 +33,7 @@ nonisolated struct ReaderInput: Equatable {
               <meta name="referrer" content="no-referrer">
               <style>
                 :root {
-                  color-scheme: \(html.hasAuthorColors ? "light" : "light dark");
+                  color-scheme: light dark;
                   background: Canvas; color: CanvasText;
                 }
                 html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; }
@@ -32,6 +43,7 @@ nonisolated struct ReaderInput: Equatable {
                   min-height: 1lh;
                   margin: 0 !important; padding: 0 !important; overflow-x: auto !important;
                 }
+                delight-html, delight-message { display: block; }
                 img { max-width: 100% !important; object-fit: contain; }
                 :is(td, th) img { max-width: 100vw !important; }
                 table { max-width: 100%; }
@@ -42,7 +54,7 @@ nonisolated struct ReaderInput: Equatable {
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
             </html>
             """
-        return (html, page)
+        return ReaderPage(html: html, trackers: ImagePolicy.trackers(in: html), text: page)
     }
 
     static let observer = """

@@ -76,16 +76,17 @@ struct SenderMenu: View {
 
     var body: some View {
         Menu("Sender actions", systemImage: "ellipsis.circle") {
-            Button("Snooze…") { workspace.run(.snooze) }.disabled(!workspace.enabled(.snooze))
-            Button("Remind me to follow up…") { workspace.run(.followUp) }
-            Divider()
-            if let thread = workspace.inbox.selected {
-                let message = workspace.session.mail.focusRow(for: thread).message
-                Button("Block sender…") { proposed = SenderRule(address: message.address, kind: .block) }
-                if case .html = message.body {
-                    Button("Unsubscribe…") { proposed = SenderRule(address: message.address, kind: .unsubscribe) }
+            Group {
+                Button("Snooze…", systemImage: MailCommand.snooze.symbol) { workspace.run(.snooze) }
+                    .disabled(!workspace.enabled(.snooze))
+                Button("Remind me to follow up…", systemImage: MailCommand.followUp.symbol) {
+                    workspace.run(.followUp)
                 }
+                Divider()
+                RuleMenuItems(workspace: workspace)
+                senderActions
             }
+            .labelStyle(.titleAndIcon)
         }
         .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
         .disabled(!workspace.enabled(.move))
@@ -102,6 +103,20 @@ struct SenderMenu: View {
                 "Hide mail from \(rule.address) in Focus for \(workspace.space.rawValue)."
                     + " Only hidden in Delight. Reverse it in Hidden senders."
             )
+        }
+    }
+
+    @ViewBuilder private var senderActions: some View {
+        if let thread = workspace.inbox.selected {
+            let message = workspace.session.mail.focusRow(for: thread).message
+            Button("Block sender…", systemImage: "person.crop.circle.badge.minus") {
+                proposed = SenderRule(address: message.address, kind: .block)
+            }
+            if case .html = message.body {
+                Button("Unsubscribe…", systemImage: "envelope.badge") {
+                    proposed = SenderRule(address: message.address, kind: .unsubscribe)
+                }
+            }
         }
     }
 }

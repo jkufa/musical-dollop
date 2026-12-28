@@ -103,8 +103,8 @@ struct CategorySettingsSheet: View {
             CategoryLabel(name: title.isEmpty ? "Preview" : title, appearance: appearance)
                 .lineLimit(1).font(.headline)
             CategoryAppearancePicker(appearance: $appearance)
-            if let problem { Text(problem).foregroundStyle(.secondary) }
-            if failed { Text("Couldn’t save the category. Try again.").foregroundStyle(.secondary) }
+            if let problem { ProblemLabel(problem) }
+            if failed { ProblemLabel("Couldn’t save the category. Try again.") }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

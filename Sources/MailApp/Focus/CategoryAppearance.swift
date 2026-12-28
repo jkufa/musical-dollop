@@ -1,6 +1,6 @@
 import SwiftUI
 
-nonisolated enum CategoryColor: String, CaseIterable, Codable, Sendable {
+package nonisolated enum CategoryColor: String, CaseIterable, Codable, Sendable {
     case red, orange, green, teal, blue, indigo, purple, pink, gray
 
     var tint: Color {
@@ -16,11 +16,15 @@ nonisolated enum CategoryColor: String, CaseIterable, Codable, Sendable {
         case .gray: .gray
         }
     }
+
+    @MainActor var label: ContrastStyle {
+        ContrastStyle(standard: tint.mix(with: .primary, by: 0.5), increased: tint.mix(with: .primary, by: 0.75))
+    }
 }
 
-nonisolated struct CategoryAppearance: Codable, Hashable, Sendable {
-    var emoji: String
-    var color: CategoryColor
+package nonisolated struct CategoryAppearance: Codable, Hashable, Sendable {
+    package var emoji: String
+    package var color: CategoryColor
 
     private static let suggestions: [(name: String, appearance: CategoryAppearance)] = [
         ("shopping", Self(emoji: "🛍️", color: .orange)),
@@ -34,7 +38,7 @@ nonisolated struct CategoryAppearance: Codable, Hashable, Sendable {
     private static let fallback = Self(emoji: "🏷️", color: .gray)
     static let emojiChoices = suggestions.map(\.appearance.emoji) + [fallback.emoji]
 
-    static func suggested(for name: String) -> Self {
+    package static func suggested(for name: String) -> Self {
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return suggestions.first { $0.name == key }?.appearance ?? fallback
     }
@@ -63,10 +67,11 @@ nonisolated struct CategoryAppearance: Codable, Hashable, Sendable {
 struct CategoryLabel: View {
     let name: String
     let appearance: CategoryAppearance
+    var highlighted = false
 
     var text: Text {
-        Text(verbatim: "\(appearance.emoji)\u{00A0}\(name)")
-            .foregroundStyle(appearance.color.tint.mix(with: .primary, by: 0.28))
+        let label = Text(verbatim: "\(appearance.emoji)\u{00A0}\(name)")
+        return highlighted ? label : label.foregroundStyle(appearance.color.label)
     }
 
     var body: some View {

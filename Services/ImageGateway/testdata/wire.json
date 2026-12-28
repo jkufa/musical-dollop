@@ -1,0 +1,33 @@
+{
+  "requests": [
+    { "authority": "images.fieldnotes.example", "path": "/photo/ridge.png", "date": 1798124400, "sha256": "YxLjc+SqEN69h/FysAcU6sssRLNqAetdFm7FRlP2DVA=" },
+    { "authority": "images.fieldnotes.example", "path": "/photo/meadow.png?c=00000000-0000-0000-0000-000000000000", "date": 1798124459, "sha256": "hMA/16K1zFhOh6kOjs3+0Rx74nrsboZvMwoftKd4Yww=" },
+    { "authority": "cover.invalid", "path": "/", "date": 0, "sha256": "0owy2Yyeqm6ZQi2ymkCz+3FTY8Mg2gTTrcDtcgasN10=" },
+    { "authority": "images.fieldnotes.example", "path": "/edge/63/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gif", "date": 1798124400, "sha256": "tTp9Ak0HO13+uMtBUQ77g3MMJMSTq+oV/kIqUk6aLH4=" },
+    { "authority": "images.fieldnotes.example", "path": "/edge/63/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gif", "date": 1798124400, "sha256": "2nFVBBSlVyexKTg35hC/wS+lMhy2oVUblhaZjIT2Apw=" },
+    { "authority": "images.fieldnotes.example", "path": "/edge/63/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gif", "date": 1798124400, "sha256": "iTIkRjVps93xPSrGxwCOO3mqj0s6qJJ63eK5A3nd98I=" },
+    { "authority": "images.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example", "path": "/photo/ridge.png", "date": 1798124400, "sha256": "E84zbDJBa6ENyz1q4ObbOBz82DZ2nqo2W+Rwwi4PYOQ=" },
+    { "authority": "images.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example", "path": "/photo/ridge.png", "date": 1798124400, "sha256": "2WySTNh70hwaBxMDkaRINb4m68kWIMAe9y6dQh3W5B4=" },
+    { "authority": "images.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example", "path": "/photo/ridge.png", "date": 1798124400, "sha256": "kuLOkwxdTr2zZ4dJWwJ7d66UXrkya4mXqTFph55zcHM=" },
+    { "authority": "images.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example", "path": "/edge/63/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gif", "date": 1798124400, "sha256": "czR1kp7VHUKZA8jJNJVYHJWlYFXA0hYFBLVm35l3lf0=" }
+  ],
+  "replies": [
+    { "status": 200, "bytes": 1, "length": 65536, "sha256": "PZoHtsqeWRcX0bCtgbMPpWRRFS94NKCDj1c3EhzWdU8=" },
+    { "status": 200, "bytes": 62, "length": 65536, "sha256": "THrlt4xuFCGLWvjArcWXk79LpzghlK5xCFly22y0WTc=" },
+    { "status": 200, "bytes": 63, "length": 65536, "sha256": "VutHI8BjeHoseNm746evBB3EKrNWq29rhxLyU8LQDnM=" },
+    { "status": 200, "bytes": 64, "length": 65536, "sha256": "X7hjlANsI6aAv2/iC9OGgXpCJsKb/nYLbo9f3m3umvo=" },
+    { "status": 200, "bytes": 16382, "length": 65536, "sha256": "WgWf7JMlsZWiO3P+NVgbZ4AciqqQeFyjnuAHbqY7VPc=" },
+    { "status": 200, "bytes": 16383, "length": 65536, "sha256": "NfMDtGiNYWCUJVo9oLPLoxJMaWB8gc2IfaF/6VSHBhU=" },
+    { "status": 200, "bytes": 16384, "length": 65536, "sha256": "SVAWT+0m+6uZt+jjJHIZ6KFIY9YhJ1h3gj6sD8jzdWc=" },
+    { "status": 200, "bytes": 65527, "length": 65536, "sha256": "fjP6arsVtY1G6MpxhmLhii05RmkURQGELHFeOzdmW0I=" },
+    { "status": 200, "bytes": 65528, "length": 262144, "sha256": "FQ7PGqJfonSv43YHkrxiLChe2+g0o1KkT6Kh5f4wKWc=" },
+    { "status": 200, "bytes": 262135, "length": 262144, "sha256": "JJ7ovZ1Flzmxn3YHrJy/zIycJ0euIBUzeZdFVfeGslY=" },
+    { "status": 200, "bytes": 262136, "length": 1048576, "sha256": "JX/+PKDcKwvKriosCiePO3baky49dkNCYPR6sPDPA+w=" },
+    { "status": 200, "bytes": 1048567, "length": 1048576, "sha256": "VQUYl5pGB9XMgq+ZSvqpPmQ3vsc8HvdcrwZp9TiLous=" },
+    { "status": 200, "bytes": 1048568, "length": 4194304, "sha256": "yb60Efxj3iVSjrZnGpJs1KBmDPEf7D7lA+1nQ39H2Ko=" },
+    { "status": 200, "bytes": 4000000, "length": 4194304, "sha256": "OO/dQu+1fgMDmRIjMTk9/wl5R5HWHLwD9Y5TI95hBhI=" },
+    { "status": 204, "bytes": 0, "length": 65536, "sha256": "ZLGg1nHL5zNOliLfTOpq5/hrCKDpPkRmPTeDQpi9uLg=" },
+    { "status": 400, "bytes": 0, "length": 65536, "sha256": "yo5Lp68a30BuKZffSt+qQd1D7X7PFEskaI9vW9Fqt80=" },
+    { "status": 503, "bytes": 0, "length": 65536, "sha256": "XDm/rehHnWRBrDC9wiZGc58K5rPfOJSGt5Xno4pdcU4=" }
+  ]
+}

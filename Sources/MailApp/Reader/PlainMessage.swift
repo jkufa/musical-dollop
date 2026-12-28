@@ -6,6 +6,8 @@ struct ReaderServices {
     var load: ([String], [String: Data], Bool) async -> [Int: ReaderImage] = { sources, inline, remote in
         await ReaderImages.load(sources, inline: inline, allowRemote: remote)
     }
+    var access = ImageMode.ask
+    var revision = 0
 }
 
 extension EnvironmentValues {

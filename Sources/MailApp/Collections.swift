@@ -172,6 +172,12 @@ struct CollectionList: View {
                         set: { workspace.session.collectionSearch = $0 })
                 )
                 .focused($searching)
+                .modifier(
+                    FieldFocus(
+                        workspace: workspace, value: true, trigger: .search(workspace.session.searchRequest),
+                        resting: false,
+                        focus: $searching)
+                )
                 .textFieldStyle(.plain)
                 .onSubmit { searching = false }
                 .onExitCommand { workspace.session.collectionSearch = nil }
@@ -179,7 +185,6 @@ struct CollectionList: View {
                     .buttonStyle(.borderless).labelStyle(.iconOnly)
             }
             .padding(12)
-            .onChange(of: workspace.session.searchRequest, initial: true) { _, _ in searching = true }
             Divider()
         }
         ScrollViewReader { proxy in

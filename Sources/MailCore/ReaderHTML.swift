@@ -6,7 +6,14 @@ public struct ReaderHTML: Sendable {
     public let text: String
     public let images: [String]
     public let invisibleImages: Set<Int>
+    public let omittedImages: Int
     public let hasAuthorColors: Bool
+    public let hasDarkDesign: Bool
+
+    public var followsAppearance: Bool { !hasAuthorColors || hasDarkDesign }
+
+    static let rootElement = "delight-html"
+    static let bodyElement = "delight-message"
 
     public static func prepare(_ source: String, forDisplay: Bool = false) -> ReaderHTML? {
         let size = source.utf8.count
@@ -18,7 +25,10 @@ public struct ReaderHTML: Sendable {
         defer { xmlFreeDoc(document) }
         guard let root = xmlDocGetRootElement(document) else { return nil }
         var writer = ReaderHTMLWriter(forDisplay: forDisplay)
-        return writer.serialize(root)
+        let html = writer.serialize(root)
+        guard writer.dropsDarkColors else { return html }
+        var light = ReaderHTMLWriter(forDisplay: forDisplay, keepsDark: false)
+        return light.serialize(root)
     }
 
     private static func withinParserLimits(_ source: String) -> Bool {
@@ -47,6 +57,8 @@ public struct ReaderHTML: Sendable {
 }
 
 private struct ReaderHTMLWriter {
+    private enum Visibility { case shown, shownInDarkMode, hidden }
+
     let forDisplay: Bool
     private var markup = ""
     private var searchable = ""
@@ -55,18 +67,23 @@ private struct ReaderHTMLWriter {
     private var images: [String] = []
     private var indices: [String: Int] = [:]
     private var visibleImages: Set<Int> = []
+    private var darkModeImages: Set<Int> = []
+    private var omittedImages = 0
     private var nodes = 0
-    private var sheets = ReaderHTMLStyles()
+    private var sheets: ReaderHTMLStyles
     private lazy var languagePattern = /[a-zA-Z0-9-]{1,63}/
     private lazy var colorPattern = /(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,32})/
     private lazy var fontSizePattern = /[+-]?[1-7]/
 
-    init(forDisplay: Bool) {
+    var dropsDarkColors: Bool { sheets.dropsDarkColors }
+
+    init(forDisplay: Bool, keepsDark: Bool = true) {
         self.forDisplay = forDisplay
+        sheets = ReaderHTMLStyles(keepsDark: keepsDark)
     }
 
     mutating func serialize(_ root: xmlNodePtr) -> ReaderHTML? {
-        guard visit(root, depth: 0, visible: true), markup.utf8.count <= 2_000_000 else { return nil }
+        guard visit(root, depth: 0, visibility: .shown), markup.utf8.count <= 2_000_000 else { return nil }
         let text = searchable.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard
             hasVisibleImage
@@ -77,13 +94,16 @@ private struct ReaderHTMLWriter {
         if forDisplay && sheets.hasRules {
             markup = "<div data-reader-body>\(markup)</div>"
         }
+        let hasAuthorColors = hasColorAttribute || sheets.hasLightColors
+        let shownImages =
+            hasAuthorColors && !sheets.hasDarkBackground ? visibleImages : visibleImages.union(darkModeImages)
         return ReaderHTML(
             markup: markup, text: text, images: images,
-            invisibleImages: Set(images.indices).subtracting(visibleImages),
-            hasAuthorColors: hasColorAttribute || sheets.hasColors)
+            invisibleImages: Set(images.indices).subtracting(shownImages), omittedImages: omittedImages,
+            hasAuthorColors: hasAuthorColors, hasDarkDesign: sheets.hasDarkBackground)
     }
 
-    private mutating func visit(_ node: xmlNodePtr, depth: Int, visible: Bool) -> Bool {
+    private mutating func visit(_ node: xmlNodePtr, depth: Int, visibility: Visibility) -> Bool {
         nodes += 1
         guard nodes <= 24_000, depth <= 80 else { return false }
         let item = node.pointee
@@ -91,29 +111,38 @@ private struct ReaderHTMLWriter {
             if let content = item.content {
                 let value = String(cString: content)
                 markup += Self.escape(value)
-                if visible { searchable += value }
+                if visibility == .shown { searchable += value }
             }
             return true
         }
         guard item.type == XML_ELEMENT_NODE, let name = item.name else { return true }
         let tag = String(cString: name)
         if Self.excluded.contains(tag) { return true }
-        return visitElement(tag, item: item, depth: depth, visible: visible)
+        return visitElement(tag, item: item, depth: depth, visibility: visibility)
     }
 
-    private mutating func visitElement(_ tag: String, item: xmlNode, depth: Int, visible: Bool) -> Bool {
+    private mutating func visitElement(_ tag: String, item: xmlNode, depth: Int, visibility: Visibility) -> Bool {
         if tag == "style" { return stylesheet(item) }
         guard let attributes = Self.attributes(item.properties) else { return false }
         if attributes["hidden"] != nil { return true }
         let style = sheets.inline(attributes["style"]) ?? ""
-        let rendered = visible && !ReaderHTMLStyles.hidden(style)
+        let rendered = Self.visibility(of: style, in: visibility) {
+            sheets.showsInDarkMode(tag, id: attributes["id"], classes: attributes["class"], style: style)
+        }
         let block = Self.blocks.contains(tag)
         if block { searchable += " " }
-        let element = open(tag, attributes: attributes, style: style, visible: rendered)
-        guard children(item.children, head: tag == "head", depth: depth + 1, visible: rendered) else { return false }
+        let element = open(tag, attributes: attributes, style: style, visibility: rendered)
+        guard children(item.children, head: tag == "head", depth: depth + 1, visibility: rendered) else { return false }
         if let element, !Self.void.contains(element) { markup += "</\(element)>" }
         if block { searchable += " " }
         return true
+    }
+
+    private static func visibility(
+        of style: String, in parent: Visibility, revealedInDarkMode: () -> Bool
+    ) -> Visibility {
+        guard parent != .hidden, ReaderHTMLStyles.hidden(style) else { return parent }
+        return revealedInDarkMode() ? .shownInDarkMode : .hidden
     }
 
     private mutating func stylesheet(_ item: xmlNode) -> Bool {
@@ -123,11 +152,11 @@ private struct ReaderHTMLWriter {
         return true
     }
 
-    private mutating func children(_ first: xmlNodePtr?, head: Bool, depth: Int, visible: Bool) -> Bool {
+    private mutating func children(_ first: xmlNodePtr?, head: Bool, depth: Int, visibility: Visibility) -> Bool {
         var child = first
         while let next = child {
             if !head || next.pointee.name.map({ String(cString: $0) == "style" }) == true {
-                guard visit(next, depth: depth, visible: visible) else { return false }
+                guard visit(next, depth: depth, visibility: visibility) else { return false }
             }
             child = next.pointee.next
         }
@@ -138,7 +167,7 @@ private struct ReaderHTMLWriter {
         var fields = ""
         for key in attributes.keys.sorted() {
             guard let raw = attributes[key] else { continue }
-            let value = key == "href" ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : raw
+            let value = Self.normalized(raw, for: key, in: tag)
             guard allowed(key, value: value, tag: tag) else { continue }
             if key == "bgcolor" || key == "color" { hasColorAttribute = true }
             fields += Self.field(key, value)
@@ -146,28 +175,44 @@ private struct ReaderHTMLWriter {
         return fields
     }
 
-    private mutating func open(_ tag: String, attributes: [String: String], style: String, visible: Bool) -> String? {
+    private mutating func open(
+        _ tag: String, attributes: [String: String], style: String, visibility: Visibility
+    ) -> String? {
         let container = tag == "body" || tag == "html"
         guard container || Self.allowed.contains(tag) else { return nil }
-        let element = container ? "div" : tag
+        let standIn = tag == "body" ? ReaderHTML.bodyElement : ReaderHTML.rootElement
+        let element = container && forDisplay ? standIn : tag
         var fields = fields(for: tag, attributes: attributes)
         if !style.isEmpty { fields += Self.field("style", style) }
         if tag == "a", attributes["id"] == nil, let name = attributes["name"], Self.validID(name) {
             fields += Self.field("id", name)
         }
-        if tag == "img" {
-            if let source = attributes["src"], let index = imageIndex(source) {
-                fields += forDisplay ? Self.field("data-image", String(index)) : Self.field("src", source)
-                hasVisibleImage = hasVisibleImage || visible
-                if visible && !Self.isPixel(attributes, style: style) { visibleImages.insert(index) }
-            }
-            if visible, let alt = attributes["alt"], alt.utf8.count <= 2048 {
-                searchable += " \(alt) "
-            }
-        }
-        if container && fields.isEmpty { return nil }
+        if tag == "img" { fields += image(attributes, style: style, visibility: visibility) }
+        if container && fields.isEmpty && !forDisplay { return nil }
         markup += "<\(element)\(fields)>"
         return element
+    }
+
+    private mutating func image(_ attributes: [String: String], style: String, visibility: Visibility) -> String {
+        let visible = visibility == .shown
+        let isPixel = Self.isPixel(attributes, style: style)
+        if visible, let alt = attributes["alt"], alt.utf8.count <= 2048 { searchable += " \(alt) " }
+        guard let source = attributes["src"], let index = imageIndex(source) else {
+            if visible && !isPixel { omittedImages += 1 }
+            return ""
+        }
+        hasVisibleImage = hasVisibleImage || visible
+        guard !isPixel else { return imageField(index, source: source) }
+        switch visibility {
+        case .shown: visibleImages.insert(index)
+        case .shownInDarkMode: darkModeImages.insert(index)
+        case .hidden: break
+        }
+        return imageField(index, source: source)
+    }
+
+    private func imageField(_ index: Int, source: String) -> String {
+        forDisplay ? Self.field("data-image", String(index)) : Self.field("src", source)
     }
 
     private static func isPixel(_ attributes: [String: String], style: String) -> Bool {
@@ -178,11 +223,25 @@ private struct ReaderHTMLWriter {
             }
             return parts[1]
         }
-        return (["width", "height"].compactMap { attributes[$0]?.lowercased() } + declared).contains { value in
-            let size = value.prefix { $0 != "!" }.trimmingCharacters(in: .whitespaces)
-            let digits = size.prefix { "+-.0123456789".contains($0) }
-            let unit = size.dropFirst(digits.count).trimmingCharacters(in: .whitespaces)
-            return Double(digits).map { $0 == 0 || $0 <= 2 && ["", "px"].contains(unit) } ?? false
+        return (["width", "height"].compactMap { attributes[$0] } + declared).contains { value in
+            length(value).map { $0.number == 0 || $0.number <= 2 && $0.isPixels } ?? false
+        }
+    }
+
+    private static func length(_ value: String) -> (number: Double, isPixels: Bool)? {
+        let size = value.lowercased().prefix { $0 != "!" }.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digits = size.prefix { "+-.0123456789".contains($0) }
+        let unit = size.dropFirst(digits.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        return Double(digits).map { ($0, ["", "px"].contains(unit)) }
+    }
+
+    private static func normalized(_ value: String, for key: String, in tag: String) -> String {
+        switch key {
+        case "href": return value.trimmingCharacters(in: .whitespacesAndNewlines)
+        case "width" where tag == "img", "height" where tag == "img":
+            guard let (number, isPixels) = length(value), number == 0 || isPixels, number <= 4_096 else { return value }
+            return String(Int(max(0, number).rounded(.up)))
+        default: return value
         }
     }
 

@@ -3,8 +3,17 @@ import MailCore
 
 @Observable
 final class SpaceSession {
-    var mail: AccountMail
+    var mail: AccountMail {
+        didSet { move = nil }
+    }
+    fileprivate(set) var move: FilingMove?
     var categorySettings = CategorySettings()
+    var rules: [MailRule] = [] {
+        didSet { mail.prefer(rules) }
+    }
+    var includedInFocusSetup: Bool?
+    var answeredFocusSetup: Bool { includedInFocusSetup != nil }
+    var ruleDraft: RuleDraft?
     var searching = false
     var searchRequest = 0
     @ObservationIgnored var sampleTask: Task<Void, Never>?
@@ -25,12 +34,26 @@ final class SpaceSession {
         }
     }
     var submitting: UUID?
-    var notice: MailNotice?
+    var notice: MailNotice? {
+        didSet { noticeExpired = false }
+    }
+    var noticeExpired = false
     var outbox: [Delivery] = [] {
         didSet { collectionRevision &+= 1 }
     }
     var reminders: [Reminder] = [] {
         didSet { collectionRevision &+= 1 }
+    }
+
+    func replaceMail(with updated: AccountMail, moving thread: Int) {
+        let previous = mail
+        mail = updated
+        guard collection == nil, pendingSearch == nil else { return }
+        move = FilingMove(thread, from: previous, to: updated)
+    }
+
+    func finishClearing() {
+        move?.clearsFocus = false
     }
 
     func cancelSearch() {
@@ -44,6 +67,9 @@ final class SpaceSession {
     init(_ prepared: PreparedSpace) {
         mail = prepared.mail
         self.categorySettings = CategorySettings(styles: prepared.categoryStyles)
+        rules = prepared.rules
+        mail.prefer(prepared.rules)
+        includedInFocusSetup = prepared.includedInFocusSetup
         outbox = prepared.outbox
         reminders = prepared.reminders
     }
@@ -56,6 +82,7 @@ final class Workspace {
     let database: MailDatabase?
     let connection: ConnectedMailbox?
     let jev: JevReview?
+    let privacy: MailPrivacy
     weak var accounts: AccountCenter?
     let previewReader = PreviewReader()
     var storageWarning: String?
@@ -123,8 +150,12 @@ final class Workspace {
                 file: file, database: database ?? (file == nil ? try? MailDatabase() : nil)))
     }
 
-    init(_ prepared: PreparedWorkspace, connection: ConnectedMailbox? = nil, jev: JevReview? = nil) {
+    init(
+        _ prepared: PreparedWorkspace, connection: ConnectedMailbox? = nil, jev: JevReview? = nil,
+        privacy: MailPrivacy = MailPrivacy()
+    ) {
         self.connection = connection
+        self.privacy = privacy
         self.jev = jev
         space = connection?.identity.space ?? .work
         database = prepared.database
@@ -135,8 +166,8 @@ final class Workspace {
         storageWarning = prepared.warning
     }
 
-    static func local(file: DraftFile) async -> Workspace {
-        await Workspace(PreparedWorkspace.local(file: file))
+    static func local(file: DraftFile, privacy: MailPrivacy = MailPrivacy()) async -> Workspace {
+        await Workspace(PreparedWorkspace.local(file: file), privacy: privacy)
     }
 
     func filter(_ text: String) {
@@ -163,7 +194,7 @@ final class Workspace {
     func choose(_ folder: Mailbox) {
         prepareForSection()
         session.collection = folder.isCollection ? folder : nil
-        if !folder.isCollection { session.mail.choose(folder) }
+        if folder.isCollection { session.mail.dropOpenedFromUnread() } else { session.mail.choose(folder) }
     }
 
     func chooseCategory(_ name: String) {
@@ -181,6 +212,7 @@ final class Workspace {
     }
 
     func select(_ identifier: Int) {
+        defer { markViewed() }
         guard identifier != inbox.selected?.id || composingNew else { return }
         prepareForSelection()
         session.mail.select(identifier)
@@ -214,6 +246,7 @@ final class Workspace {
         switch command {
         case .reply: reply == nil ? "Reply" : "Resume reply"
         case .toggleFocus: focusActionTitle
+        case .rule: ruleActionTitle
         case .undo where session.mail.canUndoFocus: "Undo change"
         case .recall(let id): session.undoableSends.first { $0.id == id }?.recallLabel ?? ""
         case .resume(let identifier): "Draft · " + (drafts.first { $0.id == identifier }?.draft.preview ?? "")
@@ -229,7 +262,9 @@ final class Workspace {
         case .next: !composingNew && (selectedIndex ?? 0) < rowCount - 1
         case .density: !zen
         case .section(let folder): mailSections.contains(folder) || mailFilters.contains(folder)
-        case .toggleFocus: enabled(.move) && (palette || !editingText) && targetAllowsFocus
+        case .toggleFocus, .rule:
+            enabled(.move) && (palette || !editingText)
+                && (command == .rule ? previewedRuleOffer != nil : targetAllowsFocus)
         case .suggestions, .suggestion: suggestionEnabled(command)
         case .samples: connection == nil && !zen && !mailbox.isCollection && space == .work && editor == nil
         case .space(let target): target != space
@@ -280,7 +315,8 @@ final class Workspace {
         case .replyAll: enabled(.reply) && reply == nil && inbox.selected.map { canReplyAll(to: $0.latest) } == true
         case .settle: enabled(.move) && mailbox.folder == .inbox
         case .undo:
-            !mailbox.isCollection && (session.mail.canUndoFocus || session.mail.lastDestination != nil) && editor == nil
+            editor == nil && (session.mail.canUndoRule || !mailbox.isCollection)
+                && (session.mail.canUndoFocus || session.mail.lastDestination != nil)
         case .move: inbox.selected != nil && editor == nil && !sheetPresented
         case .categorize:
             step == .move && categoryTarget?.space == space && categoryTarget?.thread == inbox.selected?.id
@@ -357,12 +393,14 @@ final class Workspace {
         case .next, .previous:
             prepareForSelection()
             moveSelection(by: command == .next ? 1 : -1)
+            markViewed()
         case .density: density = density == .compact ? .comfortable : .compact
         case .sidebar:
             sidebar = zen || !sidebar
             session.zen = false
         case .samples: toggleSamples()
         case .space(let target):
+            session.move = nil
             if connection != nil { accounts?.switchAccount(to: target) } else { space = target }
         default: performMessageAction(command)
         }
@@ -395,7 +433,7 @@ final class Workspace {
         case .nextSection, .previousSection: cycleSection(by: command == .nextSection ? 1 : -1)
         case .settle: file(.settled)
         case .file(let folder): file(folder)
-        case .toggleFocus: toggleFocus()
+        case .toggleFocus, .rule: sortPreviewed(with: command)
         case .undo: undoMailChange()
         default: compose(command)
         }
@@ -508,7 +546,8 @@ final class Workspace {
             commands =
                 [
                     .jump, .search, .compose, .reply, .replyAll, .fold, .schedule, .undoSend, .settle, .undo, .move,
-                    .toggleFocus, .suggestions, .next, .previous, .space(.work), .space(.personal), .zen, .density,
+                    .toggleFocus, .suggestions, .rule, .next, .previous, .space(.work), .space(.personal), .zen,
+                    .density,
                     .sidebar, .samples, .nextSection, .previousSection, .snooze, .followUp, .guide,
                 ]
                 + mailSections.filter(\.isCollection).map(MailCommand.section)

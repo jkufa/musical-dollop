@@ -15,37 +15,42 @@ extension SpaceSession {
         return undoableSends.contains { $0.id == recent }
     }
 
+    var showingDelivery: Bool {
+        guard let recent = notice?.delivery else { return false }
+        return showingCountdown || recent == submittingSend?.id
+    }
+
     var undoableSends: [Delivery] {
         outbox.filter { $0.immediate == true && $0.state == .queued && $0.id != submitting }
+    }
+
+    var submittingSend: Delivery? {
+        submitting.flatMap { id in outbox.first { $0.id == id } }
     }
 }
 
 struct SendCountdown: View {
     let workspace: Workspace
+    let pending: [Delivery]
 
     var body: some View {
-        let pending = workspace.session.undoableSends
         if let item = pending.first {
             HStack(spacing: 10) {
-                Image(systemName: "clock").accessibilityHidden(true)
+                if workspace.session.showingCountdown { UndoSettle(workspace: workspace) }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let seconds = max(0, Int(ceil(item.due.timeIntervalSince(context.date))))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(!workspace.sendingAllowed ? "Paused" : seconds > 0 ? "Sending in \(seconds)s" : "Sending")
-                            .monospacedDigit()
-                        Text(workspace.connection?.identity.provider.rawValue ?? "Simulation").font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    DeliveryLabel(
+                        title: !workspace.sendingAllowed
+                            ? "Paused" : seconds > 0 ? "Sending in \(seconds)s" : "Sending",
+                        symbol: "clock", workspace: workspace, reserving: "Sending in 00s")
                 }
-                if workspace.session.showingCountdown && workspace.session.notice?.undoFiling == true {
-                    Button("Undo settle") { workspace.run(.undo) }
-                    Divider().frame(height: 14)
-                }
-                if pending.count == 1 {
+                .toastLabel(for: .countdown)
+                if pending.count == 1 && workspace.session.submittingSend == nil {
                     Button(MailCommand.undoSend.label) { workspace.run(.recall(item.id)) }
-                        .fontWeight(.medium)
+                        .fontWeight(.semibold)
                         .foregroundStyle(.tint)
                         .help("Undo Send (\(MailCommand.undoSend.shortcut))")
+                        .id(item.id)
                 } else {
                     Menu("Undo Send (\(pending.count))") {
                         ForEach(pending) { delivery in
@@ -54,7 +59,53 @@ struct SendCountdown: View {
                     }.fixedSize()
                 }
             }
-            .toastSurface()
+        }
+    }
+}
+
+struct SendProgress: View {
+    let workspace: Workspace
+
+    var body: some View {
+        let session = workspace.session
+        HStack(spacing: 10) {
+            if session.showingDelivery && !session.showingCountdown { UndoSettle(workspace: workspace) }
+            DeliveryLabel(title: "Sending…", symbol: "paperplane", workspace: workspace)
+                .toastLabel(for: .sending)
+        }
+    }
+}
+
+private struct UndoSettle: View {
+    let workspace: Workspace
+
+    var body: some View {
+        if let notice = workspace.session.notice, notice.undoFiling {
+            Button("Undo settle") { workspace.act(on: notice) { workspace.run(.undo) } }
+                .foregroundStyle(.tint)
+                .id(notice.id)
+        }
+    }
+}
+
+private struct DeliveryLabel: View {
+    let title: String
+    let symbol: String
+    let workspace: Workspace
+    var reserving: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                ZStack(alignment: .leading) {
+                    if let reserving { Text(reserving).hidden().accessibilityHidden(true) }
+                    Text(title)
+                }
+                .monospacedDigit()
+                Text(workspace.connection?.identity.provider.rawValue ?? "Simulation").font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

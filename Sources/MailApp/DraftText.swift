@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DraftText: NSViewRepresentable {
     let editor: DraftEditor
+    let covered: Bool
     @Environment(\.mailTheme) private var theme
 
     func makeCoordinator() -> Coordinator {
@@ -10,25 +11,31 @@ struct DraftText: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let text = editor.bodyView
+        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: text.frame.size))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        let text = editor.bodyView
         if text.font != theme.editorFont { text.font = theme.editorFont }
         text.delegate = context.coordinator
+        text.covered = covered
         text.focusOnOpen = editor.draft.threadID != nil || !editor.draft.recipient.isEmpty
         scroll.documentView = text
+        text.setFrameSize(NSSize(width: scroll.contentSize.width, height: text.frame.height))
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context _: Context) {
-        guard let text = scroll.documentView as? NSTextView, text.font != theme.editorFont else { return }
-        text.font = theme.editorFont
+        guard let text = scroll.documentView as? BodyView else { return }
+        text.covered = covered
+        if text.font != theme.editorFont { text.font = theme.editorFont }
     }
 
     final class BodyView: NSTextView {
         var focusOnOpen = false
+        var covered = false {
+            didSet { if oldValue && !covered { claimFocus() } }
+        }
         private let history = UndoManager()
         override var undoManager: UndoManager? { history }
 
@@ -53,13 +60,21 @@ struct DraftText: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            claimFocus()
+        }
+
+        private func claimFocus() {
             guard window != nil, focusOnOpen else { return }
+            Task { [weak self] in self?.takeOpeningFocus() }
+        }
+
+        var awaitsFocus: Bool { window != nil && focusOnOpen && !covered }
+
+        func takeOpeningFocus() {
+            guard awaitsFocus else { return }
             focusOnOpen = false
-            Task { [weak self] in
-                guard let self, let window else { return }
-                window.makeFirstResponder(self)
-                scrollRangeToVisible(selectedRange())
-            }
+            window?.makeFirstResponder(self)
+            scrollRangeToVisible(selectedRange())
         }
 
         func handleHistory(_ event: NSEvent) -> Bool {

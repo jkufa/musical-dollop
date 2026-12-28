@@ -1,0 +1,37 @@
+import AppKit
+import Testing
+
+@MainActor
+struct SheetControl {
+    private let element: AnyObject
+
+    init(_ element: NSObject) { self.element = element }
+
+    var role: NSAccessibility.Role? { element.accessibilityRole?() }
+    var isSwitch: Bool { element.accessibilitySubrole?() == .switch }
+    var isEnabled: Bool { element.isAccessibilityEnabled?() == true }
+    var isFocused: Bool { element.isAccessibilityFocused?() == true }
+    var isOn: Bool { value == 1 }
+    var frame: NSRect { element.accessibilityFrame?() ?? .zero }
+    var name: String {
+        let names = [element.accessibilityLabel?(), element.accessibilityTitle?()]
+        return names.lazy.compactMap(\.self).first { !$0.isEmpty } ?? ""
+    }
+
+    private var value: Int? { element.value?(forKey: "accessibilityValue") as? Int }
+
+    func matches(_ other: SheetControl) -> Bool { element === other.element }
+
+    func press(sourceLocation: SourceLocation = #_sourceLocation) throws {
+        try #require(isEnabled, "\(summary) is disabled", sourceLocation: sourceLocation)
+        if let control = element as? NSControl { return control.performClick(nil) }
+        let pressed = element.accessibilityPerformPress?() == true
+        try #require(pressed, "\(summary) ignored a press", sourceLocation: sourceLocation)
+    }
+
+    var summary: String {
+        let state = [value.map { "value \($0)" }, isEnabled ? nil : "disabled"].compactMap(\.self)
+        return ([role?.rawValue ?? "no role", isSwitch ? "switch" : nil, "“\(name)”", "\(type(of: element))"] + state)
+            .compactMap(\.self).joined(separator: " ")
+    }
+}

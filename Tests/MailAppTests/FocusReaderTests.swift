@@ -161,6 +161,16 @@ struct FocusReaderTests {
         app.host.rootView = reader(replying: true)
         app.window.setContentSize(NSSize(width: 640, height: 250))
         try await app.settle { app.scroll.documentVisibleRect.height == 250 && app.distanceFromEnd < 1 }
+        app.window.setContentSize(NSSize(width: 640, height: 220))
+        app.host.layoutSubtreeIfNeeded()
+        let readingPosition = app.offset - 180
+        app.scroll.contentView.scroll(to: NSPoint(x: 0, y: readingPosition))
+        app.scroll.reflectScrolledClipView(app.scroll.contentView)
+        for _ in 0..<10 {
+            await Task.yield()
+            app.host.layoutSubtreeIfNeeded()
+        }
+        #expect(abs(app.offset - readingPosition) < 1)
         #expect(!app.window.isVisible)
     }
 
@@ -264,9 +274,12 @@ private final class ReaderWindow {
 
     func settle(sourceLocation: SourceLocation = #_sourceLocation, until done: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(2)
-        while !done() && ContinuousClock.now < deadline {
+        var turns = 0
+        while !done() && (turns < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline) {
             try await Task.sleep(for: .milliseconds(10))
+            RunLoop.letSwiftUIApplyPendingState()
             host.layoutSubtreeIfNeeded()
+            turns += 1
         }
         try #require(
             done(), "Offset \(offset) of \(height), body \(String(describing: bodyTop))", sourceLocation: sourceLocation

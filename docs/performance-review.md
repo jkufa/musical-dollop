@@ -157,11 +157,59 @@ main-actor heartbeat measures responsiveness during startup.
 
 ## Motion audit
 
-An independent review found no blocking code or performance problems. The palette
-and toasts animate opacity and a four-point offset on insertion. Draft motion is
-scoped to the editor area. Only an individual message disclosure animates its
-layout. Navigation, bulk expansion and dismissal stay immediate. The offscreen
-tests verify keyboard input immediately after a fold and the shared Reduce Motion
+### Current behavior
+
+Durations live in [Theme](../Sources/MailApp/Theme.swift). Under Reduce Motion they become
+zero or no animation, and the Focus checkmark doesn’t bounce.
+
+- **Rows.** A saved user action marks the one conversation that left or returned.
+  [InboxList](../Sources/MailApp/InboxList.swift) animates the change for 0.18 seconds if the rest of the
+  list is unchanged and the list doesn’t need to scroll. Sync, search, bulk changes, Zen Mode and
+  section or Space switches skip the animation. Newly revealed rows follow the first moving row’s
+  displacement during repeated filing. Moving the selection off a returning row finishes its Undo
+  immediately. A second Undo opens the next gap from there. Scrolling a new row into the path of a
+  moving row also ends the move. During a move, clicks and context menus use each live row’s
+  position on screen. The space left by a departing row takes no action. Undoing the last settle
+  is immediate because the list was empty.
+- **Focus.** [FocusClear](../Sources/MailApp/FocusClear.swift) fades and rises six points over
+  0.3 seconds when a user action empties unfiltered Focus. It appears at rest on launch and return visits.
+- **Toasts.** [ToastStack](../Sources/MailApp/ToastStack.swift) keeps one background through the countdown,
+  sending and result. The background shrinks over 0.13 seconds when the countdown ends.
+  Status labels fade in. The countdown reserves two digits so both Undo controls stay still as the
+  seconds tick. When the send starts, the remaining buttons move to their final positions immediately.
+  Timed-out toasts fade and stop accepting clicks. Dismissal is immediate.
+- **Commands and drafts.** The palette and its scrim arrive over 0.16 seconds and close immediately.
+  [DraftSurface](../Sources/MailApp/DraftSurface.swift) animates the space an inline reply takes
+  in the reader. The editor gets its final size and position immediately so you can start typing
+  while the card opens. Folding detaches the editor immediately. When its layer is available,
+  a temporary image of the reply keeps the text in place as the card closes. The image stays
+  in memory for the transition and accepts no clicks.
+- **Reader.** Expanding or collapsing one message animates its layout. A list of up to six collapsed
+  earlier messages fades in its headers. Hiding that list and Expand All are immediate.
+- **Keyboard.** Key repeats are ignored after ⌘K or Escape acts, so holding either
+  can’t flicker the palette or dismiss several layers. The palette’s native search field
+  takes focus as it enters the window, even if a key arrives before the first layout.
+  [WindowKeys](../Sources/MailApp/WindowKeys.swift) gives an opening draft or search field a
+  chance to take focus before interpreting a letter as a mail command. It checks the search field
+  in the current section, so an open search in Focus can’t block navigation in Drafts.
+
+To exercise the animation itself, run `swift test --filter RowMoveTests` on a Mac with
+a window server. The tests use a transparent window so AppKit draws the rows. They check
+the row layers, pointer targets, selection and scroll position during filing, Undo and interruptions.
+The 10,000-thread benchmark above measures the command and first layout. It doesn’t
+measure the frame rate while the rows move.
+
+### Historical audit
+
+This audit and its measurements cover `0e6efa8` from December 12, 2026. They predate row
+animation, the Focus message, steady send progress and the current draft card. Don’t use
+the timings to describe the current build.
+
+An independent review of that version found no blocking code or performance problems. The palette
+and toasts animated opacity and a four-point offset on insertion. Draft motion was
+scoped to the editor area. Only an individual message disclosure animated its
+layout. Navigation, bulk expansion and dismissal stayed immediate. The offscreen
+tests verified keyboard input immediately after a fold and the shared Reduce Motion
 policy. A separate probe checked palette dismissal followed immediately by typing
 or filing, and the toast dismiss target with Reduce Motion on and off.
 

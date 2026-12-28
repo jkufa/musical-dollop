@@ -67,7 +67,9 @@ with separate local caches. Tests use synthetic messages and provider responses.
 consent, threading, unread state and offline reopening on each account.
 
 The [HTML reader brief](html-reader.md) covers multipart selection, image privacy, link handling
-and how to verify the rendered conversation with synthetic mail.
+and how to verify the rendered conversation with synthetic mail. [Private reading](private-reading.md)
+covers fetching images through a relay. The app side works in a development preview. It needs a
+[relay and gateway](relay-infrastructure.md) with independent operators before anyone uses it on real mail.
 
 **Review accuracy and trust.** Check thread grouping, search, HTML fidelity and speed.
 Decide which account is ready for live changes. A blocked work account needn’t delay

@@ -11,15 +11,19 @@ final class ReaderDocument: NSObject {
     private(set) var failure: (input: ReaderInput, text: String)?
 
     private weak var view: WKWebView?
-    private var services = ReaderServices()
+    @ObservationIgnored private var services = ReaderServices()
     private var input: ReaderInput?
     private var generation = ""
     private var navigation: WKNavigation?
     private var expectingDocument = false
-    private var prepared: ReaderHTML?
+    @ObservationIgnored private var prepared: ReaderPage?
+    @ObservationIgnored private var dark = false
+    @ObservationIgnored private var displayed = false
     private var assets: [String: ReaderImage] = [:]
     private var work: Task<Void, Never>?
     private var loading: Set<ObjectIdentifier> = []
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var arrivedWhileReading = false
 
     func makeView() -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -57,15 +61,23 @@ final class ReaderDocument: NSObject {
         navigation = nil
         expectingDocument = false
         prepared = nil
+        displayed = false
+        (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
         view?.stopLoading()
     }
 
-    func show(_ input: ReaderInput, services: ReaderServices) {
-        guard self.input != input else { return }
-        invalidate()
+    func show(_ input: ReaderInput, services: ReaderServices, dark: Bool) {
+        self.dark = dark
+        updateAppearance()
+        let arrived = services.revision != self.services.revision
         self.services = services
+        guard self.input != input else {
+            if arrived, displayed, input.access == .background { loadImages(allowRemote: false) }
+            return
+        }
+        invalidate()
         self.input = input
         view?.setAccessibilityLabel("Message from \(input.message.sender), \(input.message.timestamp)")
         generation = UUID().uuidString
@@ -77,38 +89,54 @@ final class ReaderDocument: NSObject {
             let result = await input.prepare(generation: generation)
             guard let self, generation == self.generation, let view else { return }
             guard let result else { return fail() }
-            prepared = result.html
+            prepared = result
+            updateAppearance()
             expectingDocument = true
-            navigation = view.loadHTMLString(result.page, baseURL: nil)
+            navigation = view.loadHTMLString(result.text, baseURL: nil)
             if navigation == nil { fail() }
         }
     }
 
+    private func updateAppearance() {
+        let follows = prepared?.html.followsAppearance ?? true
+        view?.appearance = NSAppearance(named: dark && follows ? .darkAqua : .aqua)
+    }
+
     func loadRemoteImages() {
-        guard remote == .blocked || remote == .failed else { return }
+        guard input?.access == .ask, remote == .blocked || remote == .failed else { return }
         remote = .loading
         loadImages(allowRemote: true)
     }
 
     private func loadImages(allowRemote: Bool) {
-        guard let sources = prepared?.images, !sources.isEmpty, let input else { return }
+        guard !reading else {
+            arrivedWhileReading = true
+            return
+        }
+        guard let prepared, !prepared.html.images.isEmpty, let input else { return }
+        let sources = prepared.html.images.enumerated().map { index, source in
+            prepared.trackers.contains(index) || assets[asset(index)] != nil ? "" : source
+        }
+        guard sources.contains(where: { !$0.isEmpty }) else { return }
         let loader = services.load
+        reading = true
         work = Task { [weak self, generation] in
             guard !Task.isCancelled else { return }
             let images = await loader(sources, input.message.inlineImages ?? [:], allowRemote)
             guard let self, generation == self.generation, let view else { return }
+            defer { finishReading() }
             let external = sources.indices.filter { sources[$0].prefix(8).lowercased() == "https://" }
             if external.isEmpty {
                 remote = .unavailable
-                if images.isEmpty, prepared?.text.isEmpty == true { return fail() }
+                if images.isEmpty, assets.isEmpty, prepared.html.text.isEmpty { return fail() }
             } else if allowRemote {
                 remote = external.contains { images[$0] != nil } ? .unavailable : .failed
             } else {
-                remote = .blocked
+                remote = input.access == .ask ? .blocked : .unavailable
             }
             guard !images.isEmpty else { return }
             for (index, image) in images {
-                assets["delight-image://asset/\(generation)/\(index)"] = image
+                assets[asset(index)] = image
             }
             view.callAsyncJavaScript(
                 "window.showImages(generation, indices)",
@@ -117,9 +145,18 @@ final class ReaderDocument: NSObject {
         }
     }
 
+    private func finishReading() {
+        reading = false
+        guard arrivedWhileReading else { return }
+        arrivedWhileReading = false
+        loadImages(allowRemote: false)
+    }
+
+    private func asset(_ index: Int) -> String { "delight-image://asset/\(generation)/\(index)" }
+
     private func fail() {
         guard let input, !generation.isEmpty else { return }
-        let text = input.message.bodyText ?? prepared?.text ?? ""
+        let text = input.message.bodyText ?? prepared?.html.text ?? ""
         failure = (input, text.isEmpty ? "This message couldn’t be displayed." : text)
         invalidate()
     }
@@ -190,6 +227,7 @@ extension ReaderDocument: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
         guard view === webView, let navigation, self.navigation === navigation else { return }
+        displayed = true
         loadImages(allowRemote: false)
     }
 

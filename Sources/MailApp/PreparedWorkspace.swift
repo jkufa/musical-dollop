@@ -49,6 +49,8 @@ nonisolated struct PreparedSpace {
     var outbox: [Delivery] = []
     var reminders: [Reminder] = []
     var categoryStyles: [MailCategoryStyle] = []
+    var rules: [MailRule] = []
+    var includedInFocusSetup: Bool?
 
     mutating func restore(in database: MailDatabase) throws {
         let space = mail.space
@@ -63,7 +65,12 @@ nonisolated struct PreparedSpace {
     mutating func restoreFocus(in database: MailDatabase) throws {
         let result = Result { try mail.restoreFocus(from: database) }
         categoryStyles = try database.categoryStyles(in: mail.space)
+        let saved = try database.mailRules(in: mail.space)
+        rules = saved.rules
+        try mail.restoreRules(from: database)
+        includedInFocusSetup = try database.focusSetupSelection(in: mail.space)
         try result.get()
+        if saved.damaged { throw MailRuleError.damaged }
     }
 }
 
@@ -91,9 +98,17 @@ nonisolated struct PreparedWorkspace {
                 warning = "Two versions of a draft were recovered. Both are in Drafts."
             }
             do {
+                try self.work.mail.restoreViewed(from: database)
+                try self.personal.mail.restoreViewed(from: database)
+            } catch {
+                viewedLog.error("Couldn’t load opened mail. Its unread dots are back.")
+            }
+            do {
                 let workResult = Result { try self.work.restoreFocus(in: database) }
                 try self.personal.restoreFocus(in: database)
                 try workResult.get()
+            } catch MailRuleError.damaged {
+                warning = warning ?? "Couldn’t load a saved rule. Its mail stays in Focus."
             } catch {
                 warning = warning ?? "Couldn’t load saved Focus and category choices."
             }

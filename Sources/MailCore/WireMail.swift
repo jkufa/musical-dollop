@@ -28,7 +28,8 @@ public enum WireMail {
             let thread = MailThread(
                 id: identifier(key, account: account), subject: latest.subject,
                 preview: latest.message.preview, unread: entries.contains(where: \.unread),
-                earlier: sorted.dropLast().map(\.message), latest: latest.message)
+                earlier: sorted.dropLast().map(\.message), latest: latest.message,
+                unreadMessages: Set(entries.filter(\.unread).map(\.message.id)))
             return (latest, thread)
         }.sorted { Entry.older($1.0, $0.0) }.map(\.1)
     }

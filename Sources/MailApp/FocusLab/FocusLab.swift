@@ -273,7 +273,7 @@ private struct FocusSidebar: View {
             .padding(.horizontal, 10)
             .frame(height: 31)
             .background {
-                if selected { RoundedRectangle(cornerRadius: 6).fill(.quaternary) }
+                if selected { NavigationSelection() }
             }
             .contentShape(.rect)
         }

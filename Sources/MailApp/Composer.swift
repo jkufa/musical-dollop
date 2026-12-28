@@ -2,6 +2,8 @@ import MailCore
 import SwiftUI
 
 struct Composer: View {
+    static let replyBodyHeight: CGFloat = 170
+
     let workspace: Workspace
     @Bindable var editor: DraftEditor
     @Environment(\.mailTheme) private var theme
@@ -23,23 +25,22 @@ struct Composer: View {
                 Text(verbatim: editor.draft.subject).font(.headline).lineLimit(2)
             }
             Divider()
-            DraftText(editor: editor)
-                .frame(minHeight: 68, idealHeight: 128, maxHeight: editor.draft.threadID == nil ? .infinity : 170)
+            DraftText(editor: editor, covered: workspace.palette)
+                .frame(
+                    minHeight: 68, idealHeight: 128,
+                    maxHeight: editor.draft.threadID == nil ? .infinity : Self.replyBodyHeight)
             AttachmentStrip(editor: editor)
             actions
         }
         .padding(16)
         .frame(maxWidth: editor.draft.threadID == nil ? theme.composerWidth : .infinity)
-        .background(.background)
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
-        .padding(.horizontal, theme.rowInset)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity)
-        .onAppear {
-            if editor.draft.threadID == nil && editor.draft.recipient.isEmpty { activeHeader = "To" }
-        }
+        .onChange(of: workspace.session.searchRequest) { editor.bodyView.focusOnOpen = false }
         .onChange(of: activeHeader) { _, field in editor.editingHeader = field != nil }
         .onDisappear { editor.editingHeader = false }
+    }
+
+    private var openingHeader: String? {
+        editor.draft.threadID == nil && editor.draft.recipient.isEmpty ? "To" : nil
     }
 
     private var identity: some View {
@@ -52,11 +53,7 @@ struct Composer: View {
                         Button(choice) { editor.draft.from = choice }
                     }
                 } label: {
-                    if workspace.senderChoices.contains(sender) {
-                        Text(verbatim: sender)
-                    } else {
-                        Text("Choose a sender")
-                    }
+                    workspace.senderLabel(sender)
                 }.menuStyle(.borderlessButton).fixedSize().font(theme.senderFont)
             } else {
                 Text(verbatim: sender).font(theme.senderFont)
@@ -76,6 +73,10 @@ struct Composer: View {
                 .textFieldStyle(.plain)
                 .labelsHidden()
                 .focused($activeHeader, equals: label)
+                .modifier(
+                    FieldFocus(
+                        workspace: workspace, value: label, opens: label == openingHeader, trigger: .draft(editor.id),
+                        resting: nil, focus: $activeHeader))
         }
     }
 
@@ -111,6 +112,51 @@ struct Composer: View {
     }
 }
 
+extension Workspace {
+    fileprivate func senderLabel(_ address: String) -> Text {
+        senderChoices.contains(address) ? Text(verbatim: address) : Text("Choose a sender")
+    }
+}
+
+struct WrittenReply: View {
+    let workspace: Workspace
+    let editor: DraftEditor
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let draft = editor.draft
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("From").foregroundStyle(.secondary)
+                workspace.senderLabel(draft.from ?? workspace.defaultSender).font(theme.senderFont).lineLimit(1)
+            }
+            .frame(minHeight: 24)
+            Divider()
+            field("To", draft.recipient)
+            if editor.extraFields {
+                field("Cc", draft.copies)
+                field("Bcc", draft.blindCopies)
+            }
+            if !workspace.showsConversation {
+                Text(verbatim: draft.subject).font(.headline).lineLimit(2)
+            }
+            Divider()
+            Text(verbatim: draft.body).font(Font(theme.editorFont))
+                .frame(maxHeight: Composer.replyBodyHeight, alignment: .topLeading)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, theme.rowInset)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(.secondary).font(.body)
+            Text(verbatim: value).lineLimit(1)
+        }
+    }
+}
+
 struct FoldedDraft: View {
     let workspace: Workspace
     let editor: DraftEditor
@@ -119,18 +165,24 @@ struct FoldedDraft: View {
         Button {
             workspace.run(.resume(editor.id))
         } label: {
-            HStack {
-                Label("Draft", systemImage: "pencil")
-                Text(verbatim: editor.draft.preview)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Image(systemName: "chevron.up").accessibilityHidden(true)
-            }
-            .padding(14)
-            .background(.quaternary, in: .rect(cornerRadius: 10))
+            DraftStrip(editor: editor).contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .padding(12)
+    }
+}
+
+struct DraftStrip: View {
+    let editor: DraftEditor
+
+    var body: some View {
+        HStack {
+            Label("Draft", systemImage: "pencil")
+            Text(verbatim: editor.draft.preview)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            Image(systemName: "chevron.up").accessibilityHidden(true)
+        }
+        .padding(14)
     }
 }

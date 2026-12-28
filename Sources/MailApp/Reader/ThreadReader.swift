@@ -21,11 +21,15 @@ struct ThreadReader: View {
                         ReaderHeader(workspace: workspace, thread: thread, message: thread.latest, expanded: true)
                     }
                     .id(Self.latestHeader)
-                    MessageBodyView(message: thread.latest)
+                    MessageBodyView(message: thread.latest, workspace: workspace)
                         .id(thread.latest.id)
                 }
                 .padding(.bottom, theme.readerInset)
-                .id(Self.conversation)
+                .background {
+                    ReadingEnd(replying: replying)
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                }
             }
             .onChange(of: focusTarget, initial: true) { _, target in
                 guard let target else { return }
@@ -40,15 +44,6 @@ struct ThreadReader: View {
                 if !latest { history.reveal(message) }
                 proxy.scrollTo(latest ? AnyHashable(Self.latestHeader) : AnyHashable(message), anchor: .top)
             }
-            .onScrollGeometryChange(for: ScrollGeometry.self) { geometry in
-                geometry
-            } action: { old, new in
-                let resized = old.containerSize.height != new.containerSize.height
-                let wasAtEnd = old.visibleRect.maxY >= old.contentSize.height - 1
-                if replying, wasAtEnd, resized || old.contentSize.height != new.contentSize.height {
-                    proxy.scrollTo(Self.conversation, anchor: .bottom)
-                }
-            }
             .focused($focused)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(.background)
@@ -57,7 +52,6 @@ struct ThreadReader: View {
     }
 
     private static let latestHeader = "latest-header"
-    private static let conversation = "conversation"
 
     var focusTarget: MailMessage.ID? {
         guard let workspace, workspace.mailbox.folder == .inbox else { return nil }
@@ -88,7 +82,54 @@ struct ThreadReader: View {
     }
 }
 
+private struct ReadingEnd: NSViewRepresentable {
+    let replying: Bool
+
+    func makeNSView(context _: Context) -> Marker { Marker() }
+
+    func updateNSView(_ view: Marker, context _: Context) { view.replying = replying }
+
+    final class Marker: NSView {
+        var replying = false
+        private var bottom: CGFloat?
+        private var offset: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+            bottom = nil
+            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            let clip = scroll.contentView
+            center.addObserver(self, selector: #selector(track), name: NSView.boundsDidChangeNotification, object: clip)
+            center.addObserver(self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: clip)
+            center.addObserver(
+                self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: document)
+            track()
+        }
+
+        @objc private func track(_: Notification? = nil) {
+            guard let scroll = enclosingScrollView else { return }
+            let clip = scroll.contentView
+            let previousBottom = bottom
+            let previousOffset = offset
+            offset = clip.bounds.minY
+            let target = clip.documentRect.maxY - clip.bounds.height
+            bottom = target
+
+            guard replying, let previousBottom, previousOffset >= previousBottom - 1,
+                offset >= previousOffset, target > previousBottom, target > offset
+            else { return }
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: target))
+            scroll.reflectScrolledClipView(clip)
+        }
+    }
+}
+
 struct ThreadHistory {
+    private static let longestArrival = 6
+    private(set) var arrives = false
     private var showingPreviews: Bool?
     private var expanded: Set<MailMessage.ID> = []
 
@@ -105,6 +146,7 @@ struct ThreadHistory {
     }
 
     mutating func reveal(_ id: MailMessage.ID) {
+        arrives = false
         showingPreviews = true
         expanded.insert(id)
     }
@@ -114,10 +156,13 @@ struct ThreadHistory {
     }
 
     mutating func togglePreviews(count: Int) {
-        showingPreviews = !showsPreviews(count: count)
+        let showing = !showsPreviews(count: count)
+        arrives = showing && expanded.isEmpty && count <= Self.longestArrival
+        showingPreviews = showing
     }
 
     mutating func toggleAll(_ messages: ArraySlice<MailMessage>) {
+        arrives = false
         expanded = allExpanded(messages) ? [] : Set(messages.map(\.id))
         showingPreviews = true
     }
@@ -166,28 +211,49 @@ private struct EarlierMessages: View {
         }
 
         if visible {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(messages) { message in
-                    let expanded = history.isExpanded(message.id)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
-                            withAnimation(motion.disclosure) {
-                                history.toggle(message.id)
-                            }
-                        }
+            EarlierMessageList(thread: thread, workspace: workspace, history: $history)
+        }
+    }
+}
 
-                        if expanded {
-                            MessageBodyView(message: message)
-                                .transition(
-                                    .asymmetric(
-                                        insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
+private struct EarlierMessageList: View {
+    let thread: MailThread
+    let workspace: Workspace?
+    @Binding var history: ThreadHistory
+    @State private var arrived = false
+    @Environment(\.mailTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let motion = theme.motion(reduceMotion: reduceMotion)
+        let atRest = arrived || !history.arrives || motion.disclosure == nil
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(thread.messages.dropLast()) { message in
+                let expanded = history.isExpanded(message.id)
+                VStack(alignment: .leading, spacing: 0) {
+                    ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
+                        withAnimation(motion.disclosure) {
+                            history.toggle(message.id)
                         }
-                        Divider()
                     }
-                    .id(message.id)
+                    .animation(motion.disclosure) { header in
+                        header
+                            .opacity(atRest ? 1 : 0.2)
+                            .visualOffset(y: atRest ? 0 : -4)
+                    }
+
+                    if expanded {
+                        MessageBodyView(message: message, workspace: workspace)
+                            .transition(
+                                .asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
+                    }
+                    Divider()
                 }
+                .id(message.id)
             }
         }
+        .onAppear { arrived = true }
     }
 }
 
@@ -215,6 +281,11 @@ private struct ReaderHeader: View {
                 header
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if expanded, let workspace {
+                ImageShield(workspace: workspace, message: message).padding(.bottom, 13)
+            }
+        }
         .contextMenu {
             if let workspace {
                 ReaderActions(workspace: workspace, thread: thread, message: message, jev: jev) {
@@ -224,15 +295,19 @@ private struct ReaderHeader: View {
         }
         if expanded, let jev, let workspace {
             JevSuggestionView(actions: jev, appearance: workspace.appearance(for:))
+                .id(target)
         }
     }
 }
 
 private struct MessageBodyView: View {
     let message: MailMessage
+    let workspace: Workspace?
+    @Environment(\.readerServices) private var services
 
     var body: some View {
         content.padding(.bottom, 20)
+            .environment(\.readerServices, workspace?.privacy.services(for: message, base: services) ?? services)
     }
 
     @ViewBuilder private var content: some View {

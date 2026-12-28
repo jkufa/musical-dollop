@@ -21,7 +21,9 @@ extension MailThread {
         let earlier = (missing + messages.dropLast()).sorted { left, right in
             (left.order?.date ?? .distantPast) < (right.order?.date ?? .distantPast)
         }
+        let retained = previous.unreadMessages?.intersection(missing.map(\.id)) ?? []
         return MailThread(
-            id: id, subject: subject, preview: preview, unread: unread, earlier: earlier, latest: latest)
+            id: id, subject: subject, preview: preview, unread: unread, earlier: earlier, latest: latest,
+            unreadMessages: unreadMessages?.union(retained))
     }
 }

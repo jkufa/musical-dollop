@@ -595,22 +595,171 @@ struct HotkeyTests {
         try app.press("v", 9)
         #expect(app.workspace.step == .move)
     }
+
+    @Test func selectedRowFollowsFocusIntoAReplyAndBack() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let row = try app.row(0)
+        #expect(row.rootView.selection == .emphasized)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        let editor = try #require(app.workspace.editor)
+        #expect(app.window.isKeyWindow)
+        #expect(row.rootView.selection == .unemphasized)
+        try app.insert("Six works.")
+        editor.bodyView.setSelectedRange(NSRange(location: 3, length: 0))
+        try app.focus(ConversationTable.self)
+        #expect(row.rootView.selection == .emphasized)
+        #expect(app.workspace.editor === editor)
+        #expect(editor.draft.body == "Six works.")
+        try app.focus(DraftText.BodyView.self)
+        #expect(row.rootView.selection == .unemphasized)
+        #expect(app.window.firstResponder === editor.bodyView)
+        #expect(editor.bodyView.selectedRange() == NSRange(location: 3, length: 0))
+        #expect(editor.draft.caret == 3)
+        try app.press("z", 6, .command)
+        #expect(editor.draft.body.isEmpty)
+        try app.press("Z", 6, [.command, .shift])
+        #expect(editor.draft.body == "Six works.")
+        #expect(try app.row(0) === row)
+        #expect(app.workspace.inbox.selected?.id == 1)
+    }
+
+    @Test(arguments: [NSScroller.Style.legacy, .overlay])
+    func tabSkipsTheConversationScroller(style: NSScroller.Style) throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        let scroll = try #require(table.enclosingScrollView)
+        scroll.scrollerStyle = style
+        let row = try app.row(0)
+        #expect(row.rootView.selection == .emphasized)
+        app.window.recalculateKeyViewLoop()
+        app.window.selectNextKeyView(nil)
+        #expect(!(app.window.firstResponder is NSScroller))
+        let tabLeavesTheList = NSApp.isFullKeyboardAccessEnabled
+        if tabLeavesTheList {
+            let next = try #require(app.window.firstResponder as? NSView)
+            #expect(!next.isDescendant(of: scroll))
+            #expect(row.rootView.selection == .unemphasized)
+            app.window.selectPreviousKeyView(nil)
+        }
+        #expect(app.window.firstResponder === table)
+        #expect(row.rootView.selection == .emphasized)
+    }
+
+    @Test func selectedRowFollowsWindowActivationWithoutMovingFocus() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        let row = try app.row(0)
+        #expect(row.rootView.selection == .emphasized)
+        app.window.deactivate()
+        #expect(row.rootView.selection == .unemphasized)
+        #expect(app.window.firstResponder === table)
+        app.window.activate()
+        #expect(row.rootView.selection == .emphasized)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Still writing.")
+        let editor = try #require(app.workspace.editor)
+        editor.bodyView.setSelectedRange(NSRange(location: 5, length: 0))
+        app.window.deactivate()
+        #expect(row.rootView.selection == .unemphasized)
+        app.window.activate()
+        #expect(row.rootView.selection == .unemphasized)
+        #expect(app.window.firstResponder === editor.bodyView)
+        #expect(editor.bodyView.selectedRange() == NSRange(location: 5, length: 0))
+        #expect(editor.draft.body == "Still writing.")
+        #expect(!app.window.isOnScreen)
+    }
+
+    @Test func paletteBorrowsEmphasisFromTheSelectedRow() throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let row = try app.row(0)
+        try app.press("k", 40, .command)
+        try app.focusPalette()
+        #expect(app.window.isKeyWindow)
+        #expect(row.rootView.selection == .unemphasized)
+        try app.press("\u{1b}", 53)
+        #expect(!app.workspace.palette)
+        #expect(app.window.firstResponder === app.table)
+        #expect(row.rootView.selection == .emphasized)
+        try app.press("j", 38)
+        #expect(row.rootView.selection == .ordinary)
+        #expect(try app.row(1).rootView.selection == .emphasized)
+    }
+}
+
+final class KeyTestWindow: NSWindow {
+    private var active: Bool?
+    var releaseForTracking: NSEvent?
+
+    override var isKeyWindow: Bool { active ?? super.isKeyWindow }
+    override var isVisible: Bool { active != nil || super.isVisible }
+    var isOnScreen: Bool { super.isVisible }
+
+    func activate() {
+        active = true
+        becomeKey()
+    }
+
+    func deactivate() {
+        active = false
+        resignKey()
+    }
+
+    func drawUnseen() {
+        alphaValue = 0
+        ignoresMouseEvents = true
+        orderBack(nil)
+        displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    override func trackEvents(
+        matching mask: NSEvent.EventTypeMask, timeout: TimeInterval, mode: RunLoop.Mode,
+        handler: (NSEvent?, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {
+        var stopped = ObjCBool(false)
+        if mask.contains(.leftMouseUp), let release = releaseForTracking {
+            releaseForTracking = nil
+            handler(release, &stopped)
+        }
+        if !stopped.boolValue { super.trackEvents(matching: mask, timeout: timeout, mode: mode, handler: handler) }
+    }
+
+    override func close() {
+        if active == true { deactivate() }
+        active = nil
+        super.close()
+    }
 }
 
 @MainActor
 final class TestWindow {
     let workspace: Workspace
-    let window: NSWindow
-    let host: NSHostingView<MailWindow>
+    let window: KeyTestWindow
+    let host: NSView
 
-    init(workspace: Workspace = Workspace()) {
+    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false) {
         self.workspace = workspace
         _ = NSApplication.shared
-        window = NSWindow(
+        window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: MailWindow(workspace: workspace))
+        host = NSHostingView(
+            rootView: MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion))
         window.contentView = host
         #expect(!window.isVisible)
         host.layoutSubtreeIfNeeded()
@@ -633,6 +782,12 @@ final class TestWindow {
     }
 
     var table: ConversationTable? { find(ConversationTable.self, in: host) }
+
+    func row(_ index: Int) throws -> NSHostingView<InboxRow> {
+        let table = try #require(table)
+        return try #require(
+            table.view(atColumn: 0, row: index, makeIfNecessary: true) as? NSHostingView<InboxRow>)
+    }
 
     func focusPalette() throws {
         func editable(in view: NSView) -> NSTextField? {

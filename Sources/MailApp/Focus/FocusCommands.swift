@@ -1,7 +1,8 @@
 import MailCore
 
 extension Workspace {
-    var sheetPresented: Bool { guidePresented || focusSheetOpen || accounts?.presented == true }
+    var sheetPresented: Bool { guidePresented || settingsSheetOpen || accounts?.presented == true }
+    var settingsSheetOpen: Bool { focusSheetOpen || session.ruleDraft != nil }
 
     var mailSections: [Mailbox] { [.inbox, .allMail, .drafts, .outbox, .reminders] }
     var mailFilters: [Mailbox] { [.unread, .conversations, .newsletters, .settled] }
@@ -57,11 +58,12 @@ extension Workspace {
         } else {
             text = "Removed from Focus"
         }
-        persistFocus(updated, thread: thread, notice: MailNotice(text, undoFiling: true))
+        let offer = ruleOffer(MailTarget(thread: thread, message: message), include: include)
+        persistFocus(updated, thread: thread, notice: MailNotice(text, undoFiling: true, rule: offer))
     }
 
     func categorize(thread: Int, as name: String?) {
-        guard editor == nil, !sheetPresented, !mailbox.isCollection, session.mail.thread(thread) != nil,
+        guard editor == nil, !sheetPresented, !mailbox.isCollection, let conversation = session.mail.thread(thread),
             name.map(categoryNames.contains) ?? true
         else { return }
         var updated = session.mail
@@ -69,11 +71,21 @@ extension Workspace {
         updated.categorize(thread: thread, as: name)
         guard updated.canUndoFocus else { return }
         let text = name.map { "Category changed to " + $0 } ?? "Category removed"
-        persistFocus(updated, thread: thread, notice: MailNotice(text, undoFiling: true))
+        let message = session.mail.focusRow(for: conversation).message
+        let offer = ruleOffer(MailTarget(thread: thread, message: message.id), category: name)
+        persistFocus(updated, thread: thread, notice: MailNotice(text, undoFiling: true, rule: offer))
     }
 
     func undoMailChange() {
         session.cancelSearch()
+        if session.mail.canUndoRule {
+            do {
+                try undoRule()
+            } catch {
+                session.notice = MailNotice("Couldn’t undo this rule. Try again.", isError: true)
+            }
+            return
+        }
         var updated = session.mail
         if updated.canUndoFocus {
             guard let thread = updated.undoFocus() else { return }
@@ -90,7 +102,7 @@ extension Workspace {
             guard let database else { throw MailStoreError.database }
             var updated = updated
             try updated.saveFocus(thread: thread, to: database)
-            session.mail = updated
+            session.replaceMail(with: updated, moving: thread)
             session.notice = notice
             if inbox.selected == nil { session.zen = false }
         } catch {

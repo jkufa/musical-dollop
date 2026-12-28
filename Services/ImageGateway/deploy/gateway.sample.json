@@ -1,0 +1,39 @@
+{
+  "listen": "0.0.0.0:8443",
+  "path": "/REPLACE",
+  "tls": {
+    "certificate": "/config/REPLACE-server.pem",
+    "key": "/config/REPLACE-server.key"
+  },
+  "relay": {
+    "authority": "/config/REPLACE-relay-authority.pem",
+    "keys": ["sha256/REPLACE"]
+  },
+  "keys": ["/state/key-1.json"],
+  "store": "/state/claims.db",
+  "origins": [
+    {
+      "host": "images.fieldnotes.example",
+      "address": "REPLACE:443",
+      "authority": "/config/REPLACE-origin-authority.pem",
+      "images": [
+        { "path": "/photo/ridge.png" },
+        { "path": "/photo/harbor.png" },
+        { "path": "/photo/meadow.png", "token": "c" }
+      ]
+    },
+    {
+      "host": "images.postbox.example",
+      "address": "REPLACE:443",
+      "authority": "/config/REPLACE-origin-authority.pem",
+      "images": [
+        { "path": "/photo/van.png" }
+      ]
+    }
+  ],
+  "limits": {
+    "perSecond": 5,
+    "burst": 40,
+    "daily": 5000
+  }
+}
