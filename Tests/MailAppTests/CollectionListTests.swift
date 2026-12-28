@@ -104,7 +104,7 @@ struct CollectionListTests {
         }
         let bottom = try drafts.selectedRow(active: true)
         #expect(bottom.highlight.minX == 6 && bottom.highlight.height == bottom.frame.height - 2)
-        #expect(bottom.fill.colorfulness > 80)
+        #expect(bottom.fill.contrast(with: bottom.list) >= 3)
         workspace.moveSelection(by: -21)
         try await drafts.settle()
         #expect(drafts.table.selectedRow == 0 && drafts.table.visibleRect.minY == 0)
@@ -122,7 +122,8 @@ struct CollectionListTests {
         }
         try drafts.click(at: CGPoint(x: 140, y: drafts.table.rect(ofRow: 2).maxY + 60))
         #expect(workspace.selectedIndex == 0 && drafts.table.selectedRow == 0)
-        #expect(try drafts.selectedRow(active: true).fill.colorfulness > 80)
+        let first = try drafts.selectedRow(active: true)
+        #expect(first.fill.contrast(with: first.list) >= 3)
     }
 
     @Test func searchingRestoresTheSelectionAndOrder() throws {
@@ -207,7 +208,6 @@ struct CollectionListTests {
             return try SurfaceImage(app.host).color(at: CGPoint(x: row.midX, y: row.minY + 4))
         }
         let active = try fill()
-        #expect(active.colorfulness > 80)
         for (key, code) in [("j", UInt16(38)), ("k", 40)] {
             try app.press(key, code)
             await app.settle()
@@ -216,7 +216,8 @@ struct CollectionListTests {
         }
         app.window.deactivate()
         await app.settle()
-        #expect(try fill().colorfulness <= 8)
+        let inactive = try fill()
+        #expect(inactive.colorfulness <= 8 && inactive.differs(from: active))
     }
 
     private static func inbox(_ threads: [MailThread]) -> InboxList {

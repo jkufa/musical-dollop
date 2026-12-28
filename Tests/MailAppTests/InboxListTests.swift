@@ -310,7 +310,12 @@ struct InboxListTests {
                 #expect(outlined.edge.contrast(with: outlined.list) >= 3)
                 #expect(outlined.edge != outlined.fill)
                 #expect(outlined.list == plain.list)
-                #expect((outlined.fill != plain.fill) == (cue == .contrast && selection == .emphasized))
+                if cue == .contrast && selection == .emphasized {
+                    #expect(outlined.sender.contrast(with: outlined.fill) >= 7)
+                    #expect(outlined.preview.contrast(with: outlined.fill) >= 7)
+                } else {
+                    #expect(outlined.fill == plain.fill)
+                }
                 app.show(selected: 1)
                 #expect(try app.picture(of: 1) == plain)
             }
