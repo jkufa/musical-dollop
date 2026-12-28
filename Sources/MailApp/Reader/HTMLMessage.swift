@@ -21,7 +21,7 @@ struct HTMLMessage: View {
                 ReaderCanvas(input: input, document: document)
                     .frame(maxWidth: .infinity)
                     .frame(height: document.height)
-                    .background { ReadingMark(message: message.id, page: document) }
+                    .background { ReadingMark(message: message.id, landmarks: document.landmarks) }
             }
         }
     }

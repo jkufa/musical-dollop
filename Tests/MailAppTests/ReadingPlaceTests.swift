@@ -19,7 +19,7 @@ struct ReadingPlaceTests {
         let app = try await ReadingWindow(size: size, reduceMotion: reduceMotion)
         defer { app.close() }
         let subject = try #require(try app.subjectTop())
-        let before = try app.textAboveReply()
+        let before = try app.text()
         for (step, key) in [("open", "r"), ("fold", "\u{1b}"), ("resume", "r")] {
             try app.press(key)
             for frame in 0..<25 {
@@ -28,7 +28,7 @@ struct ReadingPlaceTests {
             }
             try await app.settle()
             #expect(app.offset == 0)
-            #expect(try app.textAboveReply() == before, "\(step)")
+            #expect(try app.text() == before, "\(step)")
         }
     }
 
@@ -195,6 +195,230 @@ struct ReadingPlaceTests {
         }
     }
 
+    @Test(arguments: [wide, narrow])
+    func everyExpandedMessageComesBack(size: CGSize) async throws {
+        let app = try await ReadingWindow(size: size, threads: [.long(markedLine: 59, earlier: 12)])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        _ = try app.bringMarkIntoView()
+        try await app.settle()
+        let messageAndTheNext = try app.text()
+        let workspace = app.workspace
+        for command in [MailCommand.space(.personal), .space(.work), .reply, .space(.personal), .space(.work)] {
+            workspace.run(command)
+            try await app.settle { workspace.space == .personal || (try? app.markTop()) != nil }
+            guard workspace.space == .work else { continue }
+            #expect(try app.text() == messageAndTheNext, "\(command), offset \(app.offset) of \(app.end)")
+        }
+        workspace.editor?.draft.body = "See you at ten."
+        workspace.send()
+        try await app.settle()
+        workspace.run(.undoSend)
+        try await app.settle { (try? app.markTop()) != nil }
+        #expect(try app.text() == messageAndTheNext, "Undo Send, offset \(app.offset) of \(app.end)")
+    }
+
+    @Test func messagesExpandedWithoutScrollingComeBack() async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 59, earlier: 12)])
+        defer { app.close() }
+        let collapsed = app.end
+        try app.expandAll()
+        try await app.settle()
+        try #require(app.end > collapsed + 1_000)
+        app.workspace.run(.space(.personal))
+        try await app.settle()
+        app.workspace.run(.space(.work))
+        try await app.settle()
+        #expect(app.offset == 0)
+        #expect(app.end > collapsed + 1_000)
+    }
+
+    @Test(arguments: [[MailCommand.undo, .undoSend], [.undoSend, .undo]], [false, true])
+    func bothUndoOrdersReturnToThePlace(commands: [MailCommand], focused: Bool) async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
+        defer { app.close() }
+        let workspace = app.workspace
+        if focused {
+            for newer in 9...12 { workspace.session.mail.correctFocus(thread: 1, message: newer, include: false) }
+        }
+        try app.expandAll()
+        try await app.settle()
+        let place = try app.bringMarkIntoView()
+        workspace.run(.reply)
+        workspace.editor?.draft.body = "See you at ten."
+        try await app.settle()
+        workspace.send()
+        try await app.settle()
+        try #require(workspace.inbox.selected?.id == 2)
+        for command in commands {
+            workspace.run(command)
+            try await app.settle { (try? app.markTop()) != nil }
+            try #require(workspace.inbox.selected?.id == 1)
+            #expect(try app.markTop() == place, "\(command), offset \(app.offset) of \(app.end)")
+        }
+        #expect(workspace.editor?.draft.body == "See you at ten.")
+    }
+
+    @Test func aHeadingStaysWhenSectionsTradeHeights() async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.responsiveHTML])
+        defer { app.close() }
+        try await app.settle { app.end > 3_000 }
+        app.scroll(to: try await app.markTopFromPage() + 1)
+        let height = app.end + (try app.scroll.bounds.height)
+        for command in [MailCommand.zen, .zen, .zen] {
+            let before = app.offset
+            app.workspace.run(command)
+            try await app.settle { app.offset != before }
+            #expect(app.end + (try app.scroll.bounds.height) == height)
+            #expect(abs(try await app.markTopFromPage() + 1) <= 1, "Zen \(app.workspace.zen), offset \(app.offset)")
+        }
+    }
+
+    @Test(arguments: [0, 1, 2, 3, 8])
+    func scrollingOnArrivalContinuesFromThePlace(framesShown: Int) async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        let place = try app.bringMarkIntoView()
+        app.workspace.run(.space(.personal))
+        try await app.settle()
+        app.workspace.run(.space(.work))
+        app.layOut()
+        for frame in 0..<framesShown {
+            try await app.nextFrame()
+            #expect(try app.markTop() == place, "Frame \(frame), offset \(app.offset)")
+        }
+        for _ in 0..<8 {
+            try app.wheel(5)
+            try await app.nextFrame()
+        }
+        try await app.settle()
+        let scrolled = place - (try #require(try app.markTop(), "Offset \(app.offset) of \(app.end)"))
+        #expect(framesShown == 0 ? (30...40).contains(scrolled) : scrolled == 40)
+    }
+
+    @Test(arguments: [130, 364, 520] as [Int32])
+    func earlierMessagesAreThereAfterReturning(tick: Int32) async throws {
+        let thread = MailThread.long(markedLine: 59, earlier: 12, marking: [6, 8])
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        _ = try app.bringMarkIntoView()
+        app.scroll(to: app.offset + 7_280)
+        try await app.settle()
+        let place = try #require(try app.markTop())
+        func wheelToTheEarlierMark() async throws -> CGFloat {
+            for _ in 0..<7_280 / tick {
+                try app.wheel(-tick)
+                try await app.nextFrame()
+            }
+            try await app.settle()
+            return try #require(try app.markTop(), "Offset \(app.offset) of \(app.end)")
+        }
+        let before = try await wheelToTheEarlierMark()
+        app.scroll(to: app.offset + 7_280)
+        try await app.settle()
+        try #require(try app.markTop() == place)
+        app.workspace.run(.space(.personal))
+        try await app.settle()
+        app.workspace.run(.space(.work))
+        try await app.settle()
+        #expect(try app.markTop() == place)
+        #expect(try await abs(wheelToTheEarlierMark() - before) <= 1)
+    }
+
+    @Test func zenDuringTheEndOfAScrollKeepsThePlace() async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30)])
+        defer { app.close() }
+        let start = try app.bringMarkIntoView()
+        for _ in 0..<4 {
+            try app.wheel(5)
+            try await app.nextFrame()
+        }
+        let place = try #require(try app.markTop())
+        try #require(place < start)
+        app.workspace.run(.zen)
+        try await app.settle()
+        #expect(try app.markTop() != nil)
+        app.workspace.run(.zen)
+        try await app.settle()
+        #expect(try app.markTop() == place)
+    }
+
+    @Test func zenFindsAMessageAmongManyExpandedOnes() async throws {
+        let thread = MailThread.long(markedLine: 30, earlier: 40, marking: [21])
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        let place = try app.bringMarkIntoView()
+        for command in [MailCommand.zen, .zen, .zen, .zen] {
+            app.workspace.run(command)
+            try await app.settle { (try? app.markTop()) != nil }
+            let top = try #require(try app.markTop())
+            #expect(abs(top - place) <= (app.workspace.zen ? 24 : 0.5), "Zen \(app.workspace.zen)")
+        }
+    }
+
+    @Test func messagesCanLeaveAfterReturning() async throws {
+        let thread = MailThread.long(markedLine: 30, earlier: 12)
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        _ = try app.bringMarkIntoView()
+        app.workspace.run(.space(.personal))
+        try await app.settle()
+        app.workspace.run(.space(.work))
+        try await app.settle()
+        let end = app.end
+        let shorter = MailThread(
+            id: 1, subject: "Paper", preview: "", unread: false, earlier: Array(thread.messages.prefix(2)),
+            latest: thread.latest)
+        app.workspace.session.mail = AccountMail(space: .work, threads: [shorter])
+        try await app.settle()
+        try #require(app.workspace.inbox.selected?.messages.count == 3)
+        #expect(app.end < end)
+        #expect(app.offset <= app.end)
+    }
+
+    @Test func aPlaceChosenAfterReturningIsKept() async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
+        defer { app.close() }
+        try app.expandAll()
+        try await app.settle()
+        let place = try app.bringMarkIntoView()
+        app.workspace.run(.space(.personal))
+        try await app.settle()
+        app.workspace.run(.space(.work))
+        try await app.settle()
+        app.scroll(to: app.offset - 60)
+        for command in [MailCommand.reply, .fold, .zen, .zen, .space(.personal), .space(.work)] {
+            app.workspace.run(command)
+            try await app.settle { app.workspace.space == .personal || (try? app.markTop()) != nil }
+            guard app.workspace.space == .work, !app.workspace.zen else { continue }
+            #expect(try app.markTop() == place + 60, "\(command)")
+        }
+    }
+
+    @Test func theTopStaysAtTheTop() async throws {
+        let subject = String(repeating: "Paper samples for the gallery ", count: 5)
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, subject: subject)])
+        defer { app.close() }
+        app.workspace.run(.zen)
+        try await app.settle()
+        app.scroll(to: 400)
+        app.scroll(to: 0)
+        for command in [MailCommand.zen, .reply, .fold, .space(.personal), .space(.work), .zen, .zen] {
+            app.workspace.run(command)
+            try await app.settle()
+            #expect(app.offset == 0, "\(command)")
+        }
+    }
+
     @Test func onlyRecentPlacesAreKept() throws {
         func conversation(_ id: Int, latest: Int = 1) -> ReadingPlaces.Conversation {
             ReadingPlaces.Conversation(thread: id, latest: latest, focusTarget: nil)
@@ -225,9 +449,11 @@ extension MailThread {
         }
     }
 
-    fileprivate static func long(markedLine: Int, earlier: Int = 0) -> MailThread {
+    fileprivate static func long(
+        markedLine: Int, earlier: Int = 0, marking: Set<Int> = [8], subject: String = "Paper"
+    ) -> MailThread {
         let messages = (0...earlier).map { id in
-            let marked = earlier == 0 || id == 8 ? markedLine : nil
+            let marked = earlier == 0 || marking.contains(id) ? markedLine : nil
             return MailMessage(
                 id: id, sender: "Ari", address: "ari@example.com", timestamp: "",
                 body: .plain(
@@ -235,7 +461,7 @@ extension MailThread {
                         ? proseThenShortLines(markedLine: marked).joined(separator: "\n\n") : "Note"))
         }
         return MailThread(
-            id: 1, subject: "Paper", preview: "", unread: false, earlier: messages.dropLast(),
+            id: 1, subject: subject, preview: "", unread: false, earlier: messages.dropLast(),
             latest: messages[earlier])
     }
 
@@ -248,6 +474,22 @@ extension MailThread {
             id: 1, subject: "Paper", preview: "", unread: false,
             latest: MailMessage(
                 id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .html(body.joined())))
+    }
+}
+
+extension MailThread {
+    fileprivate static var responsiveHTML: MailThread {
+        let markup = """
+            <style>
+            .first { height: 1200px } .second { height: 2400px }
+            @media (min-width: 600px) { .first { height: 2400px } .second { height: 1200px } }
+            </style>
+            <div class="first">First</div><h2 id="mark">Mark</h2><div class="second">Second</div>
+            """
+        return MailThread(
+            id: 1, subject: "Paper", preview: "", unread: false,
+            latest: MailMessage(
+                id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .html(markup)))
     }
 }
 
@@ -297,6 +539,13 @@ private final class ReadingWindow {
         layOut()
     }
 
+    func wheel(_ distance: Int32) throws {
+        let event = try #require(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -distance, wheel2: 0, wheel3: 0))
+        try scroll.scrollWheel(with: try #require(NSEvent(cgEvent: event)))
+    }
+
     func press(_ key: String) throws { try app.press(key, key == "r" ? 15 : 53, key == "r" ? .command : []) }
 
     func expandAll() throws {
@@ -328,7 +577,7 @@ private final class ReadingWindow {
         try #require(steady == 6, "Offset \(offset) of \(end)")
     }
 
-    private func layOut() {
+    func layOut() {
         app.host.needsLayout = true
         app.host.layoutSubtreeIfNeeded()
     }
@@ -354,7 +603,7 @@ private final class ReadingWindow {
         }
     }
 
-    func textAboveReply() throws -> [SampledColor] {
+    func text() throws -> [SampledColor] {
         let image = try strip(height: 172).image
         let points = (0..<172).flatMap { row in (0..<240).map { CGPoint(x: $0, y: row) } }
         return points.map { image.color(at: $0) }

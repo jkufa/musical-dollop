@@ -6,11 +6,11 @@ import WebKit
 final class ReaderDocument: NSObject {
     enum RemoteImages { case unavailable, blocked, loading, failed }
 
+    private(set) var landmarks: Landmarks?
     private(set) var height: CGFloat = 24
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
 
-    @ObservationIgnored private(set) var landmarks: Landmarks?
     private weak var view: WKWebView?
     @ObservationIgnored private var services = ReaderServices()
     private var input: ReaderInput?

@@ -25,6 +25,8 @@ struct ReadingPlaces {
         return nil
     }
 
+    mutating func returning(to thread: MailThread.ID) { open = thread }
+
     mutating func save(_ place: Saved) {
         saved = saved.filter { $0.conversation.thread != place.conversation.thread }.suffix(Self.limit - 1) + [place]
     }

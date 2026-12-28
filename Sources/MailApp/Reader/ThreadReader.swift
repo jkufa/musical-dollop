@@ -21,8 +21,8 @@ struct ThreadReader: View {
                         history: Binding {
                             history
                         } set: { changed in
-                            position.stopHolding()
                             history = changed
+                            position.messagesToggled()
                         })
                     VStack(alignment: .leading, spacing: 0) {
                         ReaderHeader(workspace: workspace, thread: thread, message: thread.latest, expanded: true)
@@ -67,10 +67,11 @@ struct ThreadReader: View {
 
     private func reopen(with proxy: ScrollViewProxy) {
         position.bringIntoView = { proxy.scrollTo($0, anchor: .top) }
+        position.measureRows = { [history = $history, thread] in history.wrappedValue.measure(upTo: $0, in: thread) }
         guard let saved = workspace?.session.readingPlaces.reopen(conversation, replying: replying) else {
             return showFocusTarget(with: proxy)
         }
-        history = saved.history.showingOnly(saved.place.message)
+        history = saved.history.returning(to: saved.place.message, in: thread)
         position.hold(saved.place)
     }
 
@@ -114,9 +115,11 @@ struct ThreadReader: View {
 
 struct ThreadHistory {
     private static let longestArrival = 6
+    private static let mostMeasured = 20
     private(set) var arrives = false
     private var showingPreviews: Bool?
     private var expanded: Set<MailMessage.ID> = []
+    private(set) var measured = 0..<0
 
     func showsPreviews(count: Int) -> Bool {
         count == 1 || (showingPreviews ?? (count == 2))
@@ -136,11 +139,17 @@ struct ThreadHistory {
         expanded.insert(id)
     }
 
-    func showingOnly(_ id: MailMessage.ID) -> Self {
+    func returning(to id: MailMessage.ID, in thread: MailThread) -> Self {
         var history = self
         history.arrives = false
-        history.expanded.formIntersection([id])
+        history.measure(upTo: id, in: thread)
         return history
+    }
+
+    mutating func measure(upTo id: MailMessage.ID, in thread: MailThread) {
+        let earlier = thread.messages.dropLast()
+        let end = min(earlier.count, earlier.prefix { $0.id != id }.count + 1)
+        measured = max(0, end - Self.mostMeasured)..<end
     }
 
     mutating func toggle(_ id: MailMessage.ID) {
@@ -225,33 +234,45 @@ private struct EarlierMessageList: View {
     var body: some View {
         let motion = theme.motion(reduceMotion: reduceMotion)
         let atRest = arrived || !history.arrives || motion.disclosure == nil
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(thread.messages.dropLast()) { message in
-                let expanded = history.isExpanded(message.id)
-                VStack(alignment: .leading, spacing: 0) {
-                    ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
-                        withAnimation(motion.disclosure) {
-                            history.toggle(message.id)
-                        }
-                    }
-                    .animation(motion.disclosure) { header in
-                        header
-                            .opacity(atRest ? 1 : 0.2)
-                            .visualOffset(y: atRest ? 0 : -4)
-                    }
-
-                    if expanded {
-                        MessageBodyView(message: message, workspace: workspace)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
-                    }
-                    Divider()
-                }
-                .id(message.id)
+        let messages = thread.messages.dropLast()
+        let measured = history.measured.clamped(to: messages.indices)
+        VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                rows(messages[..<measured.lowerBound], motion: motion, atRest: atRest)
+            }
+            rows(messages[measured], motion: motion, atRest: atRest)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                rows(messages[measured.upperBound...], motion: motion, atRest: atRest)
             }
         }
         .onAppear { arrived = true }
+    }
+
+    private func rows(_ messages: ArraySlice<MailMessage>, motion: MailMotion, atRest: Bool) -> some View {
+        ForEach(messages) { message in
+            let expanded = history.isExpanded(message.id)
+            VStack(alignment: .leading, spacing: 0) {
+                ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
+                    withAnimation(motion.disclosure) {
+                        history.toggle(message.id)
+                    }
+                }
+                .animation(motion.disclosure) { header in
+                    header
+                        .opacity(atRest ? 1 : 0.2)
+                        .visualOffset(y: atRest ? 0 : -4)
+                }
+
+                if expanded {
+                    MessageBodyView(message: message, workspace: workspace)
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
+                }
+                Divider()
+            }
+            .id(message.id)
+        }
     }
 }
 

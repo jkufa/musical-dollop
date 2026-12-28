@@ -101,10 +101,10 @@ nonisolated struct ReaderInput: Equatable {
           const measure = () => {
             const box = content.getBoundingClientRect();
             const height = Math.ceil(box.height);
-            if (height !== previous) {
-              send({height, tops: landmarks.map(element => element.getBoundingClientRect().top - box.top)});
-            }
-            previous = height;
+            const tops = landmarks.map(element => element.getBoundingClientRect().top - box.top);
+            const layout = [height, ...tops].join();
+            if (layout !== previous) send({height, tops});
+            previous = layout;
           };
           new ResizeObserver(measure).observe(content);
           measure();

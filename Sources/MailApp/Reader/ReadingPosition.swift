@@ -7,10 +7,11 @@ struct ReadingPlace: Equatable {
     let gap: CGFloat
     let width: CGFloat
     let landmarks: Landmarks?
-    let atEnd: Bool
+    let edge: VerticalEdge?
 
     init(
-        message: MailMessage.ID, offset: CGFloat, in body: CGRect, landmarks: Landmarks? = nil, atEnd: Bool = false
+        message: MailMessage.ID, offset: CGFloat, in body: CGRect, landmarks: Landmarks? = nil,
+        edge: VerticalEdge? = nil
     ) {
         let inside = min(max(offset, body.minY), body.maxY)
         self.message = message
@@ -18,7 +19,7 @@ struct ReadingPlace: Equatable {
         gap = offset - inside
         width = body.width
         self.landmarks = landmarks
-        self.atEnd = atEnd
+        self.edge = edge
     }
 }
 
@@ -43,10 +44,11 @@ final class ReadingPosition: NSObject {
     var replying = false
     var onMove: ((ReadingPlace) -> Void)?
     var bringIntoView: ((MailMessage.ID) -> Void)?
+    var measureRows: ((MailMessage.ID) -> Void)?
     private weak var scroll: NSScrollView?
     private let marks = NSHashTable<ReadingMark.Mark>.weakObjects()
     private var place: ReadingPlace?
-    private var seeking = false
+    private var lookup: Task<Void, Never>?
     private var layout = Layout()
     private var holding = false
     private var clamped = false
@@ -60,7 +62,7 @@ final class ReadingPosition: NSObject {
         let document: CGSize
 
         var end: CGFloat { max(0, document.height - viewport.height) }
-        var isAtEnd: Bool { offset > 0 && offset >= end - 1 }
+        var edge: VerticalEdge? { offset <= 0 ? .top : offset >= end - 1 ? .bottom : nil }
 
         func isNear(_ body: CGRect) -> Bool {
             (body.minY - viewport.height...body.maxY + viewport.height).contains(offset)
@@ -79,11 +81,20 @@ final class ReadingPosition: NSObject {
         keepPlace()
     }
 
-    func stopHolding() { holding = false }
-
     func forget() {
         place = nil
+        stopHolding()
+    }
+
+    func messagesToggled() {
+        stopHolding()
+        Task { recordPlace() }
+    }
+
+    private func stopHolding() {
         holding = false
+        lookup?.cancel()
+        lookup = nil
     }
 
     fileprivate func add(_ mark: ReadingMark.Mark) {
@@ -104,7 +115,6 @@ final class ReadingPosition: NSObject {
         }
         for (name, action) in [
             (NSScrollView.willStartLiveScrollNotification, #selector(scrollingBegan)),
-            (NSScrollView.didLiveScrollNotification, #selector(wheelScrolled)),
             (NSScrollView.didEndLiveScrollNotification, #selector(scrollingEnded)),
         ] {
             center.addObserver(self, selector: action, name: name, object: scroll)
@@ -113,12 +123,13 @@ final class ReadingPosition: NSObject {
 
     @objc private func scrollingBegan() {
         scrolling = true
-        holding = false
+        stopHolding()
     }
 
-    @objc private func wheelScrolled() { holding = false }
-
-    @objc private func scrollingEnded() { scrolling = false }
+    @objc private func scrollingEnded() {
+        scrolling = false
+        keepPlace()
+    }
 
     @objc private func changed() {
         guard let scroll, !adjusting else { return }
@@ -127,14 +138,14 @@ final class ReadingPosition: NSObject {
         let clampedNow = previous.offset > layout.end && abs(layout.offset - layout.end) <= 1
         if clampedNow { clamped = true }
         if layout.viewport == previous.viewport, layout.document.height == previous.document.height {
-            if layout.offset != previous.offset, !clampedNow, !seeking { moved() }
-        } else if !scrolling {
+            if layout.offset != previous.offset, !clampedNow { moved() }
+        } else {
             resized(from: previous)
         }
     }
 
     private func moved() {
-        guard !(holding && layingOut) else { return keepPlace() }
+        guard !(holding && (layingOut || lookup != nil)) else { return keepPlace() }
         holding = false
         recordPlace()
     }
@@ -145,7 +156,8 @@ final class ReadingPosition: NSObject {
             && layout.document.width == previous.document.width
         if !sameWidth, place != nil { holding = true }
         guard sameWidth, !holding else { return keepPlaceThroughLayout() }
-        if place?.atEnd == true, replying, previous.isAtEnd {
+        guard !scrolling else { return }
+        if place?.edge == .bottom, replying, previous.edge == .bottom {
             move(to: layout.end)
             recordPlace()
         } else if layout.viewport.height < previous.viewport.height {
@@ -168,37 +180,47 @@ final class ReadingPosition: NSObject {
     }
 
     private func recordPlaceAfterLayout() {
-        guard place != nil, !holding, !clamped, !seeking else { return }
+        guard place != nil, !holding, !clamped else { return }
         recordPlace()
     }
 
     fileprivate func bodyMoved() { keepPlace() }
 
+    fileprivate func bodyReflowed() {
+        if holding { keepPlace() } else { Task { recordPlaceAfterLayout() } }
+    }
+
     private var wantedOffset: CGFloat? {
-        guard let place, let mark = mark(for: place.message), let body = frame(of: mark) else { return nil }
-        return place.atEnd ? layout.end : body.minY + mark.fraction(at: place) * body.height + place.gap
+        guard let place else { return nil }
+        switch place.edge {
+        case .top: return 0
+        case .bottom, nil:
+            guard let mark = mark(for: place.message), let body = frame(of: mark) else { return nil }
+            return place.edge == .bottom
+                ? layout.end : body.minY + mark.fraction(at: place) * body.height + place.gap
+        }
     }
 
     private func keepPlace() {
-        guard holding, !scrolling, !seeking, let scroll, let place else { return }
-        if !applyPlace() { buildRow(for: place.message, in: scroll) }
+        guard holding, !scrolling, scroll != nil, let place else { return }
+        if !applyPlace(), lookup == nil { lookUp(place.message) }
     }
 
-    private func buildRow(for message: MailMessage.ID, in scroll: NSScrollView) {
-        let (turnLimit, turnsPerSearch, turnsUntilSwiftUIStopsScrolling) = (60, 6, 3)
-        seeking = true
-        Task { [weak self] in
-            guard let self else { return }
+    private func lookUp(_ message: MailMessage.ID) {
+        let (turnLimit, turnsToBuildRow, turnsUntilSwiftUIStopsScrolling) = (60, 3, 3)
+        lookup = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
             var steadyTurns = 0
-            for turn in 0..<turnLimit where holding && steadyTurns < turnsUntilSwiftUIStopsScrolling {
-                if turn.isMultiple(of: turnsPerSearch), wantedOffset == nil { bringIntoView?(message) }
-                scroll.window?.contentView?.layoutSubtreeIfNeeded()
-                let before = scroll.contentView.bounds.minY
-                steadyTurns = applyPlace() && scroll.contentView.bounds.minY == before ? steadyTurns + 1 : 0
-                do { try await Task.sleep(for: .milliseconds(8)) } catch { break }
+            for turn in 0..<turnLimit where steadyTurns < turnsUntilSwiftUIStopsScrolling {
+                if turn == 0, wantedOffset == nil { bringIntoView?(message) }
+                if turn == turnsToBuildRow, wantedOffset == nil { measureRows?(message) }
+                scroll?.window?.contentView?.layoutSubtreeIfNeeded()
+                let before = layout.offset
+                steadyTurns = applyPlace() && layout.offset == before ? steadyTurns + 1 : 0
+                do { try await Task.sleep(for: .milliseconds(8)) } catch { return }
             }
-            seeking = false
-            guard holding, wantedOffset == nil else { return }
+            lookup = nil
+            guard wantedOffset == nil else { return }
             forget()
             move(to: 0)
         }
@@ -230,8 +252,8 @@ final class ReadingPosition: NSObject {
         guard let (mark, body) = nearby.last(where: { $0.1.minY <= layout.offset }) ?? nearby.first ?? bodies.last
         else { return }
         let place = ReadingPlace(
-            message: mark.message, offset: layout.offset, in: body, landmarks: mark.page?.landmarks,
-            atEnd: layout.isAtEnd)
+            message: mark.message, offset: layout.offset, in: body, landmarks: mark.landmarks,
+            edge: layout.edge)
         self.place = place
         clamped = false
         onMove?(place)
@@ -254,25 +276,30 @@ extension EnvironmentValues {
 struct ReadingMark: NSViewRepresentable {
     let message: MailMessage.ID
     var text: String?
-    var page: ReaderDocument?
+    var landmarks: Landmarks?
 
     func makeNSView(context: Context) -> Mark {
-        Mark(message: message, text: text, page: page, position: context.environment.readingPosition)
+        Mark(message: message, text: text, landmarks: landmarks, position: context.environment.readingPosition)
     }
 
-    func updateNSView(_ mark: Mark, context _: Context) { mark.text = text }
+    func updateNSView(_ mark: Mark, context _: Context) {
+        mark.text = text
+        mark.landmarks = landmarks
+    }
 
     final class Mark: NSView {
         let message: MailMessage.ID
-        let page: ReaderDocument?
         fileprivate var text: String?
+        fileprivate var landmarks: Landmarks? {
+            didSet { if landmarks != oldValue { needsLayout = true } }
+        }
         private let position: ReadingPosition?
         private var followed: (place: ReadingPlace, fraction: CGFloat)?
 
-        init(message: MailMessage.ID, text: String?, page: ReaderDocument?, position: ReadingPosition?) {
+        init(message: MailMessage.ID, text: String?, landmarks: Landmarks?, position: ReadingPosition?) {
             self.message = message
             self.text = text
-            self.page = page
+            self.landmarks = landmarks
             self.position = position
             super.init(frame: .zero)
         }
@@ -281,7 +308,7 @@ struct ReadingMark: NSViewRepresentable {
         required init?(coder _: NSCoder) { fatalError("init(coder:) is unavailable") }
 
         func fraction(at place: ReadingPlace) -> CGFloat {
-            if let before = place.landmarks, let now = page?.landmarks { return before.follow(place.fraction, to: now) }
+            if let before = place.landmarks, let now = landmarks { return before.follow(place.fraction, to: now) }
             let width = bounds.width
             guard let text, width != place.width, width > 0, place.width > 0 else { return place.fraction }
             if let followed, followed.place == place { return followed.fraction }
@@ -293,17 +320,24 @@ struct ReadingMark: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window != nil { position?.add(self) }
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            guard window != nil, let superview else { return }
+            center.addObserver(
+                self, selector: #selector(moved), name: NSView.frameDidChangeNotification, object: superview)
+            position?.add(self)
+        }
+
+        @objc private func moved() { position?.bodyMoved() }
+
+        override func layout() {
+            super.layout()
+            position?.bodyReflowed()
         }
 
         override func setFrameSize(_ size: NSSize) {
             if size.width != frame.width { followed = nil }
             super.setFrameSize(size)
-            position?.bodyMoved()
-        }
-
-        override func setFrameOrigin(_ origin: NSPoint) {
-            super.setFrameOrigin(origin)
             position?.bodyMoved()
         }
     }

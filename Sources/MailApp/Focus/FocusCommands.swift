@@ -78,6 +78,7 @@ extension Workspace {
 
     func undoMailChange() {
         session.cancelSearch()
+        defer { if let thread = inbox.selected { session.readingPlaces.returning(to: thread.id) } }
         if session.mail.canUndoRule {
             do {
                 try undoRule()
