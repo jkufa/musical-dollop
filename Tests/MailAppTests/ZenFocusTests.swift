@@ -232,7 +232,7 @@ extension TestWindow {
         return scroll.contentView.bounds.minY
     }
 
-    fileprivate func until(_ ready: () -> Bool) async throws {
+    func until(_ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))

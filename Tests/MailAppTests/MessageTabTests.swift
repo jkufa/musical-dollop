@@ -1,0 +1,125 @@
+import AppKit
+import Testing
+import WebKit
+
+@testable import MailApp
+@testable import MailCore
+
+extension HotkeyTests {
+    private nonisolated static let hiddenLinks = """
+        <a href="https://example.org/a" style="display:none">Preheader</a>
+        <div style="visibility:hidden"><a href="https://example.org/b">Unseen</a></div>
+        <a href="https://example.org/c"></a><p>&lt;a href="https://example.org/d"&gt;</p>
+        """
+
+    @Test(arguments: ["<p>No links</p>", hiddenLinks], [false, true])
+    func tabSkipsAMessageWithNothingToFocus(markup: String, zen: Bool) async throws {
+        let app = try TestWindow.showing(markup)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        #expect(!body.canBecomeKeyView && body.acceptsFirstResponder)
+        for backward in [false, true] {
+            try await app.startTabbing(zen: zen)
+            for _ in 0..<40 {
+                app.tab(backward: backward)
+                await app.settle()
+                #expect(app.window.firstResponder !== body)
+            }
+        }
+        try #require(app.window.makeFirstResponder(body))
+        #expect(app.window.firstResponder === body)
+    }
+
+    @Test(arguments: [false, true])
+    func tabVisitsEachLinkInAMessage(zen: Bool) async throws {
+        guard NSApplication.shared.isFullKeyboardAccessEnabled else { return }
+        let app = try TestWindow.showing(
+            """
+            <a href="https://example.org/first">First</a>\(String(repeating: "<p>Line</p>", count: 60))
+            <a href="https://example.org/last">Last</a>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        for (backward, links) in [(false, ["First", "Last"]), (true, ["Last", "First"])] {
+            try await app.startTabbing(zen: zen)
+            for _ in 0..<40 where app.window.firstResponder !== body {
+                app.tab(backward: backward)
+                await app.settle()
+            }
+            try #require(app.window.firstResponder === body)
+            try await app.waitForLink(links[0], in: body)
+            try app.pressTab(backward: backward, in: body)
+            try await app.waitForLink(links[1], in: body)
+            #expect(app.window.firstResponder === body)
+            try app.pressTab(backward: backward, in: body)
+            try await app.until { app.window.firstResponder !== body }
+            #expect(app.window.firstResponder is NSView)
+        }
+    }
+}
+
+extension TestWindow {
+    fileprivate static func showing(_ markup: String) throws -> TestWindow {
+        let message = MailMessage(
+            id: 1, sender: "Reports", address: "reports@example.org", timestamp: "", body: .html(markup),
+            bodyText: "Report")
+        let thread = MailThread(id: 1, subject: "Report", preview: "Report", unread: false, latest: message)
+        let prepared = PreparedWorkspace(
+            work: AccountMail(space: .work, threads: [thread]), personal: AccountMail(space: .personal, threads: []),
+            file: nil, database: try MailDatabase())
+        let app = TestWindow(workspace: Workspace(prepared))
+        app.window.activate()
+        return app
+    }
+
+    fileprivate func loadedBody() async throws -> MessageWebView {
+        func find(_ view: NSView) -> MessageWebView? {
+            view as? MessageWebView ?? view.subviews.lazy.compactMap(find).first
+        }
+        try await until { find(host).map { $0.alphaValue > 0 && !$0.isLoading } == true }
+        let body = try #require(find(host))
+        _ = try await body.callAsyncJavaScript("return 0", contentWorld: .defaultClient)
+        await settle()
+        return body
+    }
+
+    fileprivate func startTabbing(zen: Bool) async throws {
+        if workspace.zen { workspace.run(.zen) }
+        await settle()
+        try focus(ConversationTable.self)
+        guard zen else { return }
+        workspace.run(.zen)
+        try await until { window.firstResponder is ReadingFocus.Target }
+    }
+
+    fileprivate func tab(backward: Bool) {
+        if backward { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }
+    }
+
+    fileprivate func pressTab(backward: Bool, in body: MessageWebView) throws {
+        let key = backward ? "\u{19}" : "\t"
+        body.keyDown(
+            with: try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: backward ? .shift : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 48)))
+    }
+
+    fileprivate func waitForLink(_ name: String, in body: MessageWebView) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        var focused: String?
+        while focused != name, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            focused =
+                try await body.callAsyncJavaScript(
+                    """
+                    const link = document.activeElement;
+                    const outlined = link.matches(':focus-visible') && getComputedStyle(link).outlineStyle !== 'none';
+                    return outlined ? link.textContent.trim() : null;
+                    """, contentWorld: .defaultClient) as? String
+        }
+        #expect(focused == name)
+    }
+}

@@ -75,6 +75,31 @@ private struct ReaderCanvas: NSViewRepresentable {
 
 final class MessageWebView: WKWebView {
     private var scrollsConversation: Bool?
+    private var hasVisibleLink = false
+
+    override var canBecomeKeyView: Bool {
+        hasVisibleLink && NSApp.isFullKeyboardAccessEnabled && super.canBecomeKeyView
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        configuration.preferences.tabFocusesLinks = NSApp.isFullKeyboardAccessEnabled
+        return super.becomeFirstResponder()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        findVisibleLink()
+    }
+
+    func findVisibleLink() {
+        let script = """
+            return [...document.links].some(link => link.checkVisibility({visibilityProperty: true})
+              && [...link.getClientRects()].some(box => box.width > 0 && box.height > 0));
+            """
+        callAsyncJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            self?.hasVisibleLink = (try? result.get()) as? Bool == true
+        }
+    }
 
     override func keyDown(with event: NSEvent) {
         if enclosingScrollView?.scrollsReader(with: event) != true { super.keyDown(with: event) }

@@ -182,6 +182,7 @@ extension ReaderDocument: WKScriptMessageHandler {
         let proposed = max(1, ceil(measured))
         if height != proposed { height = proposed }
         view.alphaValue = 1
+        (view as? MessageWebView)?.findVisibleLink()
     }
 }
 
