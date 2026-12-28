@@ -155,7 +155,6 @@ struct RulesPane: View {
             .labelsHidden().lineLimit(1).truncationMode(.middle)
             .padding(.leading, -Self.borderlessPopUpTextInset)
             .help(workspace.sender)
-            .accessibilityLabel("Account")
             .onChange(of: chosen) { problem = nil }
         } else {
             Label {
