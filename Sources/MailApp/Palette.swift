@@ -45,24 +45,23 @@ struct Palette: View {
                     let highlighted = options.indices.contains(index) ? options[index] : nil
                     let selected = highlighted?.id
                     let current = workspace.currentChoice
-                    ScrollView {
-                        LazyVStack(spacing: 2) {
-                            ForEach(options) { option in
-                                commandButton(
-                                    option, selected: selected == option.id, current: current == option.id)
+                    ZStack {
+                        if options.isEmpty {
+                            PaletteMessage(text: emptyMessage, waiting: workspace.awaitingSuggestion)
+                        } else {
+                            ScrollView {
+                                LazyVStack(spacing: 2) {
+                                    ForEach(options) { option in
+                                        commandButton(
+                                            option, selected: selected == option.id, current: current == option.id)
+                                    }
+                                }
+                                .padding(PaletteLayout.listInset)
+                                .id(VerticalEdge.top)
                             }
-                            if workspace.awaitingSuggestion {
-                                askingRow
-                            } else if options.isEmpty {
-                                Text(emptyMessage)
-                                    .foregroundStyle(theme.colors.floating.detail)
-                                    .padding(18)
-                            }
+                            .frame(height: min(316, PaletteLayout.listHeight(rows: options.count)))
                         }
-                        .padding(PaletteLayout.listInset)
-                        .id(VerticalEdge.top)
                     }
-                    .frame(height: min(316, CGFloat(max(1, options.count)) * 38 + 12))
                     .task(id: speech(for: highlighted, isCurrent: selected != nil && current == selected)) {
                         await speak(speech(for: highlighted, isCurrent: selected != nil && current == selected))
                     }
@@ -169,20 +168,6 @@ struct Palette: View {
         }
     }
 
-    private var askingRow: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text("Asking Delight…")
-            Spacer()
-            Text("Esc closes this menu. The request continues.").font(.callout)
-        }
-        .lineLimit(1)
-        .foregroundStyle(theme.colors.floating.detail)
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .accessibilityElement(children: .combine)
-    }
-
     private var emptyMessage: String {
         if workspace.step == .suggestions && workspace.suggestionPreview == nil {
             return "Suggestions for this email are no longer available."
@@ -233,6 +218,39 @@ private enum PaletteLayout {
     static let iconColumn: CGFloat = 20
     static let iconGap: CGFloat = 8
     static let headerHeight: CGFloat = 52
+
+    static func listHeight(rows: Int) -> CGFloat { CGFloat(rows) * 38 + 12 }
+}
+
+struct PaletteMessage: View {
+    let text: String
+    var waiting = false
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        Group {
+            if waiting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Asking Delight…").fixedSize()
+                    Spacer(minLength: 0)
+                    Text("Esc closes this menu. The request continues.")
+                        .font(.callout)
+                        .multilineTextAlignment(.trailing)
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(text)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(theme.colors.floating.detail)
+        .padding(.horizontal, PaletteLayout.listInset + PaletteLayout.rowInset)
+        .padding(.vertical, 16)
+        .frame(minHeight: PaletteLayout.listHeight(rows: 1))
+    }
 }
 
 private struct PaletteSpeech: Equatable {

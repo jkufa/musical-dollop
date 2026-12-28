@@ -172,6 +172,72 @@ struct PaletteFeedbackTests {
         #expect(image.color(at: CGPoint(x: 455, y: 110)).differs(from: scrim, by: 12))
     }
 
+    @Test(arguments: [NSScroller.Style.legacy, .overlay], [false, true])
+    func messagesFitTheirRowWithoutScrolling(style: NSScroller.Style, dark: Bool) throws {
+        let messages: [(step: MailCommand?, query: String)] = [(nil, "qq"), (.move, "qq"), (.suggestions, "")]
+        for (step, query) in messages {
+            let workspace = Workspace()
+            workspace.showPalette(step: step)
+            workspace.query = query
+            try #require(workspace.step == step && workspace.paletteOptions.isEmpty)
+            let surface = FeedbackSurface(
+                Palette(workspace: workspace).background(.background).transaction { $0.disablesAnimations = true },
+                announcements: Announcements(), dark: dark)
+            defer { surface.close() }
+            #expect(surface.overflow(withScrollBars: style) == .zero, "step: \(String(describing: step))")
+            let (row, text) = try surface.paletteMessage()
+            #expect(abs(row.height - 50) <= 1)
+            #expect(abs(text.midX - row.midX) <= 1.5)
+            #expect(abs(text.midY - row.midY) <= 2.5)
+            #expect(text.minY - row.minY >= 14 && row.maxY - text.maxY >= 14)
+        }
+    }
+
+    @Test(arguments: [NSScroller.Style.legacy, .overlay], [false, true])
+    func theWaitForSuggestionsFitsWithoutScrolling(style: NSScroller.Style, dark: Bool) async throws {
+        try await FeedbackAccount.run { workspace in
+            try await #require(workspace.jevSettings).enable(key: UUID().uuidString)
+            let thread = try #require(workspace.inbox.selected)
+            workspace.askJev(MailTarget(thread: thread.id, message: thread.latest.id))
+            workspace.run(.suggestions)
+            try #require(workspace.awaitingSuggestion)
+            let surface = FeedbackSurface(
+                Palette(workspace: workspace).background(.background).transaction { $0.disablesAnimations = true },
+                announcements: Announcements(), dark: dark)
+            defer { surface.close() }
+            #expect(surface.overflow(withScrollBars: style) == .zero)
+        }
+    }
+
+    @Test func aLongMessageGrowsItsRow() {
+        func height(_ text: String, waiting: Bool = false) -> CGFloat {
+            NSHostingView(rootView: PaletteMessage(text: text, waiting: waiting).frame(width: 470)).fittingSize.height
+        }
+        #expect(height("", waiting: true) == 50)
+        let line = height("No matching commands") - 32
+        #expect(height("No matching commands") == 50)
+        #expect(height("No matching commands\nTry another word\nor press Escape") >= 32 + 3 * (line - 4))
+        #expect(height(String(repeating: "No matching commands ", count: 12)) > 32 + 3 * (line - 4))
+    }
+
+    @Test(arguments: [NSScroller.Style.legacy, .overlay])
+    func clearingAFilterWithNoMatchesRestoresTheListFromTheTop(style: NSScroller.Style) throws {
+        let workspace = Workspace()
+        workspace.showPalette()
+        let surface = FeedbackSurface(Palette(workspace: workspace), announcements: Announcements())
+        defer { surface.close() }
+        let field = try #require(surface.paletteField)
+        let overflow = surface.overflow(withScrollBars: style)
+        #expect(overflow.height > 0 && overflow.width == 0)
+        workspace.query = "qq"
+        #expect(surface.overflow(withScrollBars: style) == .zero)
+        workspace.query = ""
+        #expect(surface.overflow(withScrollBars: style) == overflow)
+        let list = try #require(surface.scrollViews.first)
+        #expect(list.frame.height == 316 && list.contentView.bounds.minY == 0)
+        #expect(surface.paletteField === field)
+    }
+
     @Test func resultsAreAnnouncedOnceAndNeverReplayed() {
         let workspace = Workspace()
         let announcements = Announcements()
@@ -446,7 +512,7 @@ private struct FeedbackSurface {
     private let window: NSWindow
     private let host: NSView
 
-    init(_ content: some View, announcements: Announcements) {
+    init(_ content: some View, announcements: Announcements, dark: Bool = false) {
         _ = NSApplication.shared
         let frame = NSRect(x: 0, y: 0, width: 910, height: 550)
         host = NSHostingView(
@@ -458,8 +524,52 @@ private struct FeedbackSurface {
                 .frame(width: frame.width, height: frame.height))
         window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
         layout()
+    }
+
+    var scrollViews: [NSScrollView] {
+        func find(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(find)
+        }
+        return find(in: host)
+    }
+
+    func overflow(withScrollBars style: NSScroller.Style) -> CGSize {
+        layout()
+        for scroll in scrollViews { scroll.scrollerStyle = style }
+        layout()
+        return scrollViews.reduce(into: .zero) { overflow, scroll in
+            let (content, visible) = (scroll.documentView?.frame.size ?? .zero, scroll.contentView.bounds.size)
+            overflow.width = max(overflow.width, content.width - visible.width)
+            overflow.height = max(overflow.height, content.height - visible.height)
+        }
+    }
+
+    func paletteMessage() throws -> (row: CGRect, text: CGRect) {
+        layout()
+        let image = try SurfaceImage(host)
+        let (left, top, width) = (CGFloat(220), CGFloat(153), CGFloat(470))
+        let background = image.color(at: CGPoint(x: left + 20, y: top + 4))
+        let bottom = try #require(
+            stride(from: top + 4, to: host.bounds.maxY, by: 1).first { edge in
+                image.color(at: CGPoint(x: left + 20, y: edge)).differs(from: background, by: 12)
+            })
+        let row = CGRect(x: left, y: top, width: width, height: (bottom - top).rounded())
+        func hasText(_ area: CGRect) -> Bool {
+            image.strongestColor(in: area, on: background).contrast(with: background) >= 3
+        }
+        let inside = row.insetBy(dx: 2, dy: 2)
+        let rows = stride(from: inside.minY, to: inside.maxY, by: 1).filter { line in
+            hasText(CGRect(x: inside.minX, y: line, width: inside.width, height: 1))
+        }
+        let columns = stride(from: inside.minX, to: inside.maxX, by: 1).filter { column in
+            hasText(CGRect(x: column, y: inside.minY, width: 1, height: inside.height))
+        }
+        let (first, last) = (try #require(rows.first), try #require(rows.last))
+        let (leading, trailing) = (try #require(columns.first), try #require(columns.last))
+        return (row, CGRect(x: leading, y: first, width: trailing + 1 - leading, height: last + 1 - first))
     }
 
     var paletteField: PaletteField? {
