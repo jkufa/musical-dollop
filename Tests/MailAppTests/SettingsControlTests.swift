@@ -179,7 +179,6 @@ struct SettingsControlTests {
             try await surface.presentAsSheet()
             let name = sending(provider)
             #expect(surface.viewport.contains(try surface.find(name).frame))
-            // AppKit skips checkboxes when Keyboard navigation is off.
             if NSApp.isFullKeyboardAccessEnabled {
                 #expect(try surface.isFocused(name))
             }

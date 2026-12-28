@@ -283,7 +283,8 @@ Opening a conversation clears its unread dot. A new unread reply from someone el
 The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
 listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
-Enter Zen Mode from the inbox to scroll the message with the arrow keys, Space or Page Down.
+The reader keeps your place when you open or fold a reply, switch Spaces, leave Zen Mode
+or undo a send. In Zen Mode you can scroll the message with the arrow keys, Space or Page Down.
 You can press ⌘K and start typing immediately. Closing the palette returns focus to the previous
 view when it’s still available.
 
