@@ -343,8 +343,6 @@ struct ToastTests {
     func expiringToastLetsClicksThrough(reduceMotion: Bool) throws {
         let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
-        app.window.drawUnseen()
-        app.window.activate()
         let source = app.workspace.inbox.selected
         #expect(app.toastButton(at: .undo) == nil)
         app.workspace.run(.settle)
