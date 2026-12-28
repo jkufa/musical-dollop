@@ -131,14 +131,16 @@ run_tests() {
 run_all_tests() {
     local core='^MailCoreTests\.' lab='^SwiftUILabTests\.' hotkeys='^MailAppTests\.HotkeyTests/'
     local privacy='^MailAppTests\.PrivacyTests/' rows='^MailAppTests\.RowMoveTests/'
+    local reading='^MailAppTests\.ReadingPlaceTests/'
     local pids=() pid status=0
     run_tests core --no-parallel --filter "$core" & pids+=($!)
     run_tests lab --no-parallel --filter "$lab" & pids+=($!)
     run_tests hotkeys --no-parallel --filter "$hotkeys" & pids+=($!)
     run_tests privacy --no-parallel --filter "$privacy" & pids+=($!)
     run_tests rows --no-parallel --filter "$rows" & pids+=($!)
+    run_tests reading --no-parallel --filter "$reading" & pids+=($!)
     run_tests rest --no-parallel \
-        --skip "$core" --skip "$lab" --skip "$hotkeys" --skip "$privacy" --skip "$rows" & pids+=($!)
+        --skip "$core" --skip "$lab" --skip "$hotkeys" --skip "$privacy" --skip "$rows" --skip "$reading" & pids+=($!)
     for pid in "${pids[@]}"; do wait "$pid" || status=1; done
     return "$status"
 }

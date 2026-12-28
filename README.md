@@ -486,6 +486,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `scripts/check.sh test RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
+| `scripts/check.sh test ReadingPlaceTests` | Check that plain text and HTML stay in place as the window resizes, a reply opens or folds, and you switch Spaces or toggle Zen Mode. The full check runs these tests in a separate process. |
 | `scripts/check.sh test MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Git pre-commit hook uses the equivalent `--lint-only` option. |
 | `scripts/swift-style.sh format` | Format the package manifest and Swift files in Sources and Tests. |
