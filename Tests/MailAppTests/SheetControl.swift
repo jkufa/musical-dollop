@@ -10,6 +10,7 @@ struct SheetControl {
     var role: NSAccessibility.Role? { element.accessibilityRole?() }
     var isSwitch: Bool { element.accessibilitySubrole?() == .switch }
     var isEnabled: Bool { element.isAccessibilityEnabled?() == true }
+    var isFocused: Bool { element.isAccessibilityFocused?() == true }
     var isOn: Bool { value == 1 }
     var frame: NSRect { element.accessibilityFrame?() ?? .zero }
     var name: String {
@@ -26,12 +27,6 @@ struct SheetControl {
         if let control = element as? NSControl { return control.performClick(nil) }
         let pressed = element.accessibilityPerformPress?() == true
         try #require(pressed, "\(summary) ignored a press", sourceLocation: sourceLocation)
-    }
-
-    func focus(sourceLocation: SourceLocation = #_sourceLocation) throws {
-        element.setAccessibilityFocused?(true)
-        try #require(
-            element.isAccessibilityFocused?() == true, "\(summary) refused focus", sourceLocation: sourceLocation)
     }
 
     var summary: String {

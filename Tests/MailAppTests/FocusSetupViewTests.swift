@@ -31,20 +31,11 @@ struct FocusSetupViewTests {
         #expect(trial.center.focusSetup?.step == .reviewing)
     }
 
-    private func pressSpace(on control: SheetControl, in sheet: RuleSheetWindow) throws {
-        if let button = sheet.button(drawing: control) {
-            try #require(sheet.window.makeFirstResponder(button))
-        } else {
-            try control.focus()
-        }
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            let event = try #require(
-                NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: sheet.window.windowNumber, context: nil, characters: " ",
-                    charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
-            sheet.window.sendEvent(event)
-        }
+    private func uncheck(_ box: SheetControl, byKey: Bool, in sheet: RuleSheetWindow) async throws {
+        guard byKey else { return try box.press() }
+        let reached = try await sheet.tab(to: box)
+        #expect(reached == NSApp.isFullKeyboardAccessEnabled, "\(sheet.summary)")
+        if reached { try sheet.pressSpace() } else { try box.press() }
     }
 
     private func click(_ count: Int) throws -> NSEvent {
@@ -152,7 +143,8 @@ struct FocusSetupViewTests {
         }
     }
 
-    @Test func checkboxesStartCheckedAndUncheckingOneSavesOnlyThatKind() async throws {
+    @Test(arguments: [false, true])
+    func checkboxesStartCheckedAndUncheckingOneSavesOnlyThatKind(byKey: Bool) async throws {
         try await RuleTrial.run([RuleTrial.first, "Your order has shipped"]) { trial in
             let sheet = open(trial)
             defer { sheet.close() }
@@ -162,8 +154,10 @@ struct FocusSetupViewTests {
             let unchecked = boxes.filter { !$0.isOn }
             #expect(unchecked.isEmpty)
             let setup = try #require(trial.center.focusSetup)
-            try pressSpace(on: try #require(boxes.first), in: sheet)
+            let box = try #require(boxes.first)
+            try await uncheck(box, byKey: byKey, in: sheet)
             try await trial.wait(in: sheet) { setup.accounts.flatMap(\.skipped).count == 1 }
+            try await trial.wait(in: sheet) { sheet.checkboxes.count { !$0.isOn } == 1 }
             let skipped = setup.accounts.flatMap(\.skipped)
             try sheet.press("Save")
             try await waitForReview(sheet, in: trial)
