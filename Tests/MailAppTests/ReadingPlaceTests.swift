@@ -54,14 +54,31 @@ struct ReadingPlaceTests {
             #expect(abs(app.offset - app.end) <= 1, "\(step), offset \(app.offset) of \(app.end)")
             #expect(try app.markTop() != nil, "\(step)")
         }
-        app.scroll(to: app.end - 60)
+        let lastLine = try #require(try app.markTop())
+        let room = try app.scroll.contentView.bounds.height - lastLine
+        app.scroll(to: app.end - (room / 2).rounded())
         let place = try #require(try app.markTop())
+        try #require(place > lastLine)
         for key in ["\u{1b}", "r"] {
             try app.press(key)
             try await app.settle()
             #expect(app.offset <= app.end)
         }
         #expect(try app.markTop() == place)
+    }
+
+    @Test func theLastLineReturnsEvenWhenAResizeStopsOnePointShort() async throws {
+        let reader = try await ReadingWindow(size: Self.wide, threads: [.long(markedLine: 59)])
+        defer { reader.close() }
+        reader.scroll(to: reader.end - 24)
+        let offset = reader.offset
+        let line = try #require(try reader.markTop())
+        for extra in [CGFloat(48), 25, 0] {
+            reader.app.window.setContentSize(CGSize(width: Self.wide.width, height: Self.wide.height + extra))
+            try await reader.settle()
+            #expect(reader.offset == min(offset, reader.end))
+        }
+        #expect(try reader.markTop() == line)
     }
 
     @Test(arguments: [false, true], [wide, narrow])
@@ -365,7 +382,8 @@ struct ReadingPlaceTests {
         for command in [MailCommand.zen, .zen, .zen] {
             let before = app.offset
             app.workspace.run(command)
-            try await app.settle { app.offset != before }
+            let shifted = before + (app.workspace.zen ? 1_200 : -1_200)
+            try await app.settle { abs(app.offset - shifted) <= 1 }
             #expect(app.end == end)
             #expect(try app.webPage.bounds.height == height)
             let top = try await app.markTopFromPage()

@@ -198,7 +198,7 @@ final class ReadingPosition: NSObject {
     private func restoreClampedPlace() {
         guard clamped, let wantedOffset, wantedOffset > layout.offset else { return }
         move(to: min(wantedOffset, layout.end))
-        clamped = layout.offset < wantedOffset - 1
+        clamped = layout.end < wantedOffset
     }
 
     private func recordPlaceAfterLayout() {
