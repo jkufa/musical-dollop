@@ -202,7 +202,8 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 
 Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
 Connected preview accounts can’t send mail. On a real account with delivery paused,
-**Enable Sending…** opens account settings. You can keep writing while delivery is paused.
+**Enable Sending…** opens Accounts at that address’s sending checkbox. You choose whether to turn it
+on. You can keep writing while delivery is paused.
 
 Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
@@ -214,7 +215,7 @@ sender to read one message, or choose Expand All. The latest message stays open.
    press ⌘Z to bring the conversation back.
 3. Press ⌘1 and ⌘R. Check the From address and type another word at the restored caret.
 4. Press ⇧⌘S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
-   and choose a time. Find the message in Outbox and try a different time or Undo Send.
+   and choose a time. Find the message in Outbox and try a different time or **Undo send**.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
 6. In Work’s Focus list try V, then select Projects. Undo it. Press ⇧⌘L to try 10,000 threads,
@@ -238,7 +239,7 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | ⇧⌘A | Ask Delight or review suggestions for the email in the row preview |
 | ⌘Z | Undo text edits while writing or undo a Focus, category, rule or filing change in this Space |
 | ⌘Return | Confirm the checked removals in Focus setup. In the composer, queue Send |
-| ⌥⌘U | Undo Send during the countdown in the current Space |
+| ⌥⌘U | Undo send during the countdown in the current Space |
 | ⇧⌘S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
 | ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
@@ -256,7 +257,9 @@ light accent such as yellow. The fill turns gray when you move to a reply or ano
 list has focus. **Increase Contrast** or **Differentiate Without Color** in System Settings adds an outline.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
-writing. Click the section name above the list to jump with the pointer.
+writing. Click the section name above the list to jump with the pointer. The row spacing control
+stays beside Search even when you hide the sidebar or narrow the list. Hover over a shortened section
+or category name to read it in full.
 
 Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. A reply stays
@@ -279,8 +282,13 @@ Opening a conversation clears its unread dot. A new unread reply from someone el
 The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
 listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
-You can press ⌘K and start typing immediately after entering Zen Mode. Closing the palette returns focus
-to the previous view when it’s still available.
+Enter Zen Mode from the inbox to scroll the message with the arrow keys, Space or Page Down.
+You can press ⌘K and start typing immediately. Closing the palette returns focus to the previous
+view when it’s still available.
+
+With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
+list toolbar and the reader. The sidebar scrolls a focused category into view. When changing a category’s
+appearance, the emoji picker starts at the current symbol.
 
 ## Reading HTML mail
 
@@ -358,7 +366,7 @@ in macOS to skip the animations.
 Toasts appear at the bottom center of the window, including while writing and in Zen Mode.
 Switch threads by clicking a row or using J, K or the arrows. Undo settle stays available
 for the rest of its original five seconds. During the Send & Settle countdown, **Undo settle**
-on the left restores the conversation and leaves the message queued. **Undo Send** on the
+on the left restores the conversation and leaves the message queued. **Undo send** on the
 right restores the draft.
 
 The seconds tick without animation. Both Undo buttons stay put as the countdown goes from
@@ -381,10 +389,11 @@ unencrypted in the ignored development directory. Use one running copy of Deligh
 
 Press ⌘Return in the composer to queue a message. **Message → Undo Send Delay** offers 5, 10,
 20 or 30 seconds. The default is 10 seconds. The countdown stays visible as you navigate
-within the sending Space. Press ⌥⌘U or choose Undo Send in ⌘K or the Message menu.
+within the sending Space. Press ⌥⌘U or choose **Undo send** in ⌘K or the Message menu.
 If several countdowns are running, choose the message by recipient or subject and press
-Return. Manage Send Later messages separately in Outbox. Undo Send restores the draft and its source
-conversation unless you’ve moved the thread elsewhere. Undo settle only changes filing.
+Return. Manage Send Later messages separately in Outbox. **Undo send** restores
+the draft, its insertion point and its source conversation unless you’ve moved the thread elsewhere.
+**Undo settle** only changes filing.
 Outbox keeps pending messages across restarts. Keep the window open for the local simulation.
 A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the
 isolated recipient’s receipt before any retry. Tests inject both failures.
@@ -403,7 +412,7 @@ These actions never contact a mailing list or a live account.
   the sidebar shows a count. Open the conversation from Reminders or dismiss it.
   A reminder won’t switch Spaces or interrupt a draft.
 - In a draft, press ⇧⌘S and pick a time. The message stays queued on this Mac. Reschedule
-  or cancel in Outbox. Undo Send puts the message back in the editor. Send Later leaves
+  or cancel in Outbox. **Undo send** puts the message back in the editor. Send Later leaves
   the original conversation in place.
 
 Keep Delight’s window open and the Mac awake for on-time processing. After relaunch,
