@@ -119,8 +119,16 @@ struct MailColors {
         replacement(.problem) ?? ContrastStyle(.red.mix(with: .primary, by: 0.05))
     }
 
+    static let tableBackground = NSColor(name: nil) { appearance in
+        var color = NSColor.controlBackgroundColor
+        appearance.performAsCurrentDrawingAppearance {
+            color = color.usingColorSpace(.sRGB) ?? color
+        }
+        return color
+    }
+
     var listBackground: ContrastStyle {
-        replacement(.list) ?? ContrastStyle(Color(nsColor: .controlBackgroundColor))
+        replacement(.list) ?? ContrastStyle(Color(nsColor: Self.tableBackground))
     }
 
     var text: SystemStyle<HierarchicalShapeStyle> {

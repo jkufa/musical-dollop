@@ -59,6 +59,27 @@ struct CollectionListTests {
         #expect(rows[0].fill != rows[1].fill && rows[0].fill != rows[0].list)
     }
 
+    @Test(arguments: [false, true])
+    func theWindowCanIncreaseContrastOnBothLists(dark: Bool) throws {
+        let restoreContrast = try NSWorkspace.simulate(.standard)
+        defer { restoreContrast() }
+        let inbox = try ListSurface(
+            Self.inbox(SampleMail.inbox(count: 2)).environment(\._colorSchemeContrast, .increased), dark: dark)
+        defer { inbox.close() }
+        let drafts = try ListSurface(
+            CollectionList(workspace: Self.drafts(2)).environment(\._colorSchemeContrast, .increased), dark: dark)
+        defer { drafts.close() }
+        for active in [false, true] {
+            for (name, list) in [("Inbox", inbox), ("Drafts", drafts)] {
+                let context: Comment = "\(name), active \(active)"
+                let row = try list.selectedRow(active: active)
+                #expect(row.edge.differs(from: row.fill), context)
+                #expect(row.edge.contrast(with: row.list) >= 3, context)
+                #expect(row.detail.contrast(with: row.fill) >= 7, context)
+            }
+        }
+    }
+
     @Test func aLightSelectionKeepsDarkText() throws {
         let palette = SeedPalette(seed: SRGB(red: 1, green: 0.9, blue: 0), neutrals: .tinted, system: .system())
         let drafts = try ListSurface(

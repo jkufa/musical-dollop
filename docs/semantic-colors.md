@@ -46,11 +46,15 @@ the selected sidebar mailbox and the command under the Return key alone.
 drive `RowSelection`. An unselected row is `.ordinary`. A selected row is `.emphasized` while
 the list has focus and `.unemphasized` after focus moves, even if the window stays key.
 [SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) draws the rounded fill.
+The table resolves the system control background to sRGB for the current appearance. This keeps
+the Mac’s wallpaper tint from changing the contrast between a solid selection and the surrounding list.
+Each hosted row receives the list’s contrast setting, including when the table reuses a row.
 
 [Drafts, Outbox and Reminders](../Sources/MailApp/Collections.swift) keep SwiftUI’s native list and
 use the same fill, text colors, corner radius and insets as the inbox. The selected row reads
 `backgroundProminence` to tell when the list has focus. Its background covers the system highlight
-so only one selection is visible.
+so only one selection is visible. The list passes the window’s contrast setting to the row’s text
+and background separately.
 
 - While the list has focus, the fill is the accent. After focus moves, it’s the gray macOS uses for an unfocused selection.
 - Increase Contrast and Differentiate Without Color add an outline. Differentiate Without Color makes the
@@ -185,7 +189,7 @@ eight system accents, including graphite.
 | Ordinary row: detail on the list | 7.23 | 16.29 |
 | Ordinary row: dot on the list | 4.26 | 9.44 |
 | Emphasized: fill against the list | 3.07 | 2.29, with an outline |
-| Emphasized: sender and subject on the fill | 5.35 | 7.22 |
+| Emphasized: sender and subject on the fill | 4.86 | 7.22 |
 | Emphasized: detail on the fill | 4.58 | 7.22 |
 | Unemphasized: outline against the list | 4.61 | 16.29 |
 | Unemphasized: outline against the fill | 3.36 | 9.44 |
@@ -210,8 +214,9 @@ The dot uses the same color as the sender.
 
 Yellow in light mode sets the lowest standard value for every other dot and accent outline. At standard contrast,
 the sender has at least 1.42 times the contrast of the detail on ordinary and unemphasized rows. On the solid
-fill there’s less room, so the sender’s weight and a 90% detail color set them apart. With Increase
-Contrast they share a color everywhere.
+fill there’s less room, so the sender’s weight and the preview’s opacity set them apart. The preview
+uses 96% opacity for white text in dark mode and 90% otherwise. With Increase Contrast they share a
+color everywhere.
 
 macOS darkens its accents for Increase Contrast in dark mode. Yellow outlines and dots lose some
 contrast there and stay at 5.50:1 or higher. Every other pair in the table gains contrast.

@@ -38,6 +38,7 @@ struct InboxList: NSViewRepresentable {
         table.identifier = NSUserInterfaceItemIdentifier("InboxTable")
         table.setAccessibilityLabel("Conversations")
         table.style = .plain
+        table.backgroundColor = MailColors.tableBackground
         table.headerView = nil
         table.rowSizeStyle = .custom
         table.intercellSpacing = .zero

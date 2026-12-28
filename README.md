@@ -254,7 +254,8 @@ Press Return on a draft to resume writing. Outbox shows queued messages and deli
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
 The selected row in the inbox, Drafts, Outbox and Reminders uses your Mac’s accent color,
-including Graphite, while the list has focus.
+including Graphite, while the list has focus. The list stays the same shade as you move the
+window across different desktop backgrounds.
 Text is white, or black on a light accent such as yellow. The fill changes to the inactive gray when
 you move to a reply or another window. **Increase Contrast** or **Differentiate Without Color**
 in System Settings adds an outline.

@@ -188,6 +188,7 @@ extension Workspace {
 struct CollectionList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private static let nativeCellMargins = EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 9)
 
@@ -208,11 +209,13 @@ struct CollectionList: View {
         ScrollViewReader { proxy in
             List(workspace.collectionItems, selection: selection) { item in
                 VStack(spacing: 0) {
-                    SelectionReader(selected: item.id == selected) { CollectionRow(item: item, selection: $0) }
+                    SelectionReader(selected: item.id == selected) { state in
+                        CollectionRow(item: item, selection: state).environment(\._colorSchemeContrast, contrast)
+                    }
                 }
                 .listRowInsets(insets)
                 .listRowBackground(
-                    Rectangle().fill(.background).overlay {
+                    Rectangle().fill(theme.colors.listBackground).overlay {
                         SelectionReader(selected: item.id == selected) { selection in
                             if selection != .ordinary {
                                 SelectionHighlight(selection: selection, colors: theme.colors.inboxRow(selection))
@@ -220,10 +223,13 @@ struct CollectionList: View {
                             }
                         }
                     }
+                    .environment(\._colorSchemeContrast, contrast)
                 )
                 .tag(item.id)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(theme.colors.listBackground)
             .onChange(of: selected, initial: true) { _, value in proxy.scrollTo(value) }
             .task(id: selected) { proxy.scrollTo(selected) }
         }
