@@ -134,14 +134,24 @@ Each arrow on the page opens `ContrastSpecimen`, which draws the pair’s own st
 - System secondary text in light mode measures about 3.9:1. With native neutrals the page reports it. Tinted neutrals replace it.
 - Without a seed, macOS supplies separate colors for links and tinted actions. The report measures each on its
   own background. A seed gives them a shared tint fitted to all three surfaces.
-- Material pairs use fixed estimates measured offscreen over the list. Light and dark use `#F1F1F1` and `#242424`
-  at standard contrast, then `#E6E6E6` and `#141414` at increased contrast. Real materials change with what’s behind
+- Material pairs use a fixed estimate for each macOS release, listed below. Real materials change with what’s behind
   them. The native sidebar fill and increased-contrast divider also use estimated values.
 - Increased contrast is simulated. It changes these values and leaves AppKit’s colors and native controls alone.
 - macOS draws its own fill and picks the label color for a prominent button. Checkboxes keep the system accent.
   Neither is in the registry.
 - In a seeded pane, a link needs `theme.colors.action`. The pane’s text color otherwise overrides the link’s own.
 - `InboxList` recolors its rows. The table behind them keeps the system background.
+
+`MaterialEstimate` in [PaletteTable](../Sources/MailApp/SeedPalette/PaletteTable.swift) holds the gray that
+`.regularMaterial` draws offscreen over the list.
+
+| Release | Light | Dark | Light, increased | Dark, increased |
+| --- | --- | --- | --- | --- |
+| macOS 15 | `#F1F1F1` | `#242424` | `#E6E6E6` | `#141414` |
+| macOS 26 | `#EAEAEA` | `#2C2C2C` | `#E6E6E6`, not measured | `#141414`, not measured |
+
+The macOS 26 standard values come from the contrast ratios its rendering tests reported. Its increased values repeat macOS 15.
+`SeedPaletteSystemTests` compares the running system’s estimates with drawn pixels and names both colors when they differ.
 
 ## What was measured
 
@@ -231,7 +241,7 @@ setup error offscreen. It checks the highlighted command, the shared sidebar sel
 the red symbol beside primary text.
 
 The `SeedPalette` tests check conversion, hex input and every generated pair across a grid of seeds, including black,
-white, gray and neon. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
+white, gray and neon, with the material estimates for macOS 15 and 26. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
 commands, sidebar, toasts and errors with five seeds and measures pixels without using the registry’s ratios.
 It requires 3:1 from the focused row’s edge and from every outline.
 [SolidSelectionTests](../Tests/MailAppTests/SolidSelectionTests.swift) checks the fill and text for each system accent.

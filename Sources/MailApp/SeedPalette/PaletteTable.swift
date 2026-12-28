@@ -43,13 +43,40 @@ package nonisolated struct PaletteTable: Hashable, Sendable {
         values[variant]?[token] ?? .clear
     }
 
-    @MainActor package static func system() -> PaletteTable {
-        PaletteTable(Dictionary(uniqueKeysWithValues: PaletteVariant.all.map { ($0, SystemColors.resolved(for: $0)) }))
+    @MainActor package static func system() -> PaletteTable { system(material: .current) }
+
+    @MainActor static func system(material: MaterialEstimate) -> PaletteTable {
+        let variants = PaletteVariant.all.map { ($0, SystemColors.resolved(for: $0, material: material)) }
+        return PaletteTable(Dictionary(uniqueKeysWithValues: variants))
+    }
+}
+
+nonisolated struct MaterialEstimate: Sendable {
+    private let grays: [PaletteVariant: UInt8]
+
+    private init(light: UInt8, dark: UInt8, increasedLight: UInt8, increasedDark: UInt8) {
+        grays = [
+            PaletteVariant(.light, .standard): light, PaletteVariant(.dark, .standard): dark,
+            PaletteVariant(.light, .increased): increasedLight, PaletteVariant(.dark, .increased): increasedDark,
+        ]
+    }
+
+    static let macOS15 = Self(light: 241, dark: 36, increasedLight: 230, increasedDark: 20)
+    static let macOS26 = Self(light: 234, dark: 44, increasedLight: 230, increasedDark: 20)
+
+    static var current: Self {
+        if #available(macOS 26, *) { .macOS26 } else { .macOS15 }
+    }
+
+    func color(for variant: PaletteVariant) -> PaletteColor {
+        grays[variant].map { PaletteColor(SRGB(gray: $0)) } ?? .clear
     }
 }
 
 private enum SystemColors {
-    static func resolved(for variant: PaletteVariant) -> [PaletteToken: PaletteColor] {
+    static func resolved(
+        for variant: PaletteVariant, material: MaterialEstimate
+    ) -> [PaletteToken: PaletteColor] {
         var environment = EnvironmentValues()
         environment.colorScheme = variant.scheme
         environment._colorSchemeContrast = variant.contrast
@@ -57,16 +84,17 @@ private enum SystemColors {
             let color = style.color(for: variant.contrast).resolve(in: environment)
             let base = SRGB(red: Double(color.red), green: Double(color.green), blue: Double(color.blue))
             return PaletteColor(base.quantized, opacity: Double(color.opacity))
-        }.merging(estimates(for: variant)) { $1 }
+        }.merging(estimates(for: variant, material: material)) { $1 }
     }
 
-    private static func estimates(for variant: PaletteVariant) -> [PaletteToken: PaletteColor] {
+    private static func estimates(
+        for variant: PaletteVariant, material: MaterialEstimate
+    ) -> [PaletteToken: PaletteColor] {
+        let surface = material.color(for: variant)
+        guard variant.contrast == .increased else { return [.material: surface] }
         let dark = variant.scheme == .dark
-        guard variant.contrast == .increased else {
-            return [.material: PaletteColor(SRGB(gray: dark ? 36 : 241))]
-        }
         let stroke = PaletteColor(SRGB(gray: dark ? 255 : 0), opacity: dark ? 0.30 : 0.35)
-        return [.material: PaletteColor(SRGB(gray: dark ? 20 : 230)), .navigationFill: stroke, .separator: stroke]
+        return [.material: surface, .navigationFill: stroke, .separator: stroke]
     }
 
     private static var styles: [PaletteToken: ContrastStyle] {

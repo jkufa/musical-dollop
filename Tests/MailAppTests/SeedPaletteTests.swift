@@ -29,8 +29,9 @@ struct SeedPaletteTests {
         Self.expectGeneratedPairsPass(try Self.palette(hex, neutrals))
     }
 
-    @Test(arguments: NeutralStyle.allCases)
-    func aGridOfSeedsMeetsEveryGeneratedPair(_ neutrals: NeutralStyle) async {
+    @Test(arguments: NeutralStyle.allCases, [MaterialEstimate.macOS15, .macOS26])
+    func aGridOfSeedsMeetsEveryGeneratedPair(_ neutrals: NeutralStyle, material: MaterialEstimate) async {
+        let system = PaletteTable.system(material: material)
         let steps = stride(from: UInt8.min, through: 255, by: 51)
         let seeds = steps.flatMap { red in
             steps.flatMap { green in steps.map { SRGB(red: red, green: green, blue: $0) } }
@@ -38,7 +39,7 @@ struct SeedPaletteTests {
         #expect(seeds.count >= 200)
         for seed in seeds {
             await Task.yield()
-            Self.expectGeneratedPairsPass(SeedPalette(seed: seed, neutrals: neutrals, system: Self.system))
+            Self.expectGeneratedPairsPass(SeedPalette(seed: seed, neutrals: neutrals, system: system))
         }
     }
 

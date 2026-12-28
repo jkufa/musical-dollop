@@ -65,12 +65,12 @@ struct PaletteRenderingTests {
         .background(.regularMaterial)
         let size = CGSize(width: 320, height: 96)
         let image = try scene.image(of: content, palette: palette, size: size)
-        let context: Comment = "\(scene)"
         let material = image.color(at: CGPoint(x: 4, y: 28))
         let fill = image.color(at: CGPoint(x: 18, y: 28))
         let outline = image.color(at: CGPoint(x: 10.5, y: 28))
         let selected = try Swatches.colors(in: image, y: 28, width: size.width, count: 2)
         let ordinary = try Swatches.colors(in: image, y: 68, width: size.width, count: 2)
+        let context: Comment = "\(scene), material \(material), fill \(fill)"
         #expect(fill != material, context)
         #expect(outline.contrast(with: fill) >= 3, context)
         #expect(outline.contrast(with: material) >= 3, context)
@@ -125,9 +125,9 @@ struct PaletteRenderingTests {
             })
         let size = CGSize(width: 320, height: 70)
         let image = try scene.image(of: content, palette: palette, size: size)
-        let context: Comment = "\(scene)"
         let sampled = try Swatches.colors(in: image, y: 35, width: size.width, count: 4, includingBackdrop: true)
         let material = sampled[4]
+        let context: Comment = "\(scene), material \(material)"
         #expect(sampled[0].contrast(with: material) >= 4.5, context)
         #expect(sampled[1].contrast(with: material) >= 4.5, context)
         #expect(sampled[2].contrast(with: material) >= 3, context)
