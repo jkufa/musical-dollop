@@ -191,7 +191,7 @@ private struct SenderPicker: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        if available { Text(verbatim: sender) } else { Text("Choose a sender") }
+                        workspace.senderLabel(sender)
                         Image(systemName: "chevron.up.chevron.down").imageScale(.small).accessibilityHidden(true)
                     }
                     .contentShape(.rect)
@@ -208,7 +208,13 @@ private struct SenderPicker: View {
         .lineLimit(1)
         .truncationMode(.middle)
         .accessibilityLabel("From")
-        .accessibilityValue(available ? sender : "Choose a sender")
+        .accessibilityValue(workspace.senderLabel(sender))
+    }
+}
+
+extension Workspace {
+    fileprivate func senderLabel(_ address: String) -> Text {
+        senderChoices.contains(address) ? Text(verbatim: address) : Text("Choose a sender")
     }
 }
 
@@ -222,7 +228,7 @@ struct WrittenReply: View {
         VStack(alignment: .leading, spacing: 10) {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
                 ComposerRow(title: "From") {
-                    Text(verbatim: draft.from ?? workspace.defaultSender)
+                    workspace.senderLabel(draft.from ?? workspace.defaultSender)
                         .font(theme.senderFont).lineLimit(1).truncationMode(.middle)
                 }
                 field("To", draft.recipient)

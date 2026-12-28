@@ -98,12 +98,10 @@ final class LabModel {
                 try await refresh()
                 try await Task.sleep(for: .milliseconds(400))
             }
-        } catch is CancellationError {
-            await stop()
         } catch {
-            phase = .failed("\(error)")
-            await stop()
+            if !(error is CancellationError) { phase = .failed("\(error)") }
         }
+        await stop()
     }
 
     func stop() async {

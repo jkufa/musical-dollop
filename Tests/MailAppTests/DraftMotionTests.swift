@@ -149,7 +149,7 @@ extension HotkeyTests {
 
     @Test(arguments: [0, 0.4, 0.8])
     func aFoldingReplyShowsItsWordsWithoutASnapshot(progress: Double) async throws {
-        func folding(from sender: String = "one@example.com", secondLine: String = "See you at ten.") async throws
+        func folding(from sender: String? = nil, secondLine: String = "See you at ten.") async throws
             -> [SampledColor]
         {
             let workspace = Workspace()
@@ -182,8 +182,10 @@ extension HotkeyTests {
             }
         }
         let shown = try await folding()
-        #expect(try await folding() == shown)
-        #expect(try await folding(from: "two@example.com") != shown)
+        let retired = try await folding(from: "retired@example.com")
+        let otherRetired = try await folding(from: "former@example.com")
+        let showsMissingSender = retired != shown && retired == otherRetired
+        #expect(showsMissingSender)
         let showsSecondLine = try await folding(secondLine: "Lunch on Friday?") != shown
         #expect(showsSecondLine == (progress < 0.5))
     }
