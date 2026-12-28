@@ -265,6 +265,9 @@ writing. Click the section name above the list to jump with the pointer. Its che
 spacing control stay visible even when you hide the sidebar or narrow the list. Hover over a
 shortened section or category name to read it in full.
 
+When you open New Message, you can type in To right away or press Tab to start the subject.
+The toolbar button, File menu and ⌘N all follow the same keyboard order.
+
 Press **⌘F** or click Search and start typing or paste with ⌘V to search the current section.
 While Search has focus, ⌘Return leaves any open draft unsent. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. A reply stays

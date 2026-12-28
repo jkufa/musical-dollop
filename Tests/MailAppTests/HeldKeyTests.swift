@@ -316,6 +316,73 @@ extension HotkeyTests {
         #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
     }
 
+    enum ComposerOrigin: CaseIterable { case inbox, reply, search, drafts }
+
+    @Test(arguments: ComposerOrigin.allCases, [false, true])
+    func typingImmediatelyAfterTheNewMessageCommand(origin: ComposerOrigin, tab: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let workspace = app.workspace
+        var command = MailCommand.compose
+        switch origin {
+        case .inbox: break
+        case .reply: try app.queue("r", 15, .command)
+        case .search:
+            try app.press("f", 3, .command)
+            await app.settle()
+            try app.typeInSearch("Ari")
+            await app.settle()
+        case .drafts:
+            workspace.run(.compose)
+            let draft = try #require(workspace.editor)
+            draft.draft.body = "Saved"
+            workspace.run(.fold)
+            workspace.choose(.drafts)
+            await app.settle()
+            command = .resume(draft.id)
+        }
+        workspace.run(command)
+        let editor = try #require(app.workspace.editor)
+        if tab { try app.type("\t", 48) }
+        try app.type("e", 14)
+        await app.settle()
+        #expect(app.accessibilityFocusedText == "e")
+        try app.type("n", 45)
+        await app.settle()
+        #expect(editor.draft.recipient == (tab ? "" : "en"))
+        #expect(editor.draft.subject == (tab ? "en" : ""))
+        #expect(editor.draft.body == (origin == .drafts ? "Saved" : ""))
+        #expect(workspace.editor === editor && app.accessibilityFocusedText == "en")
+        #expect(workspace.session.searchText == (origin == .search ? "Ari" : ""))
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    @Test func aClickInTheFocusedListTakesPriorityOverOpeningSearch() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        try app.queue("f", 3, .command)
+        let row = table.convert(table.rect(ofRow: 1), to: app.host)
+        let point = CGPoint(x: row.midX, y: row.midY)
+        let down = try app.mouse(.leftMouseDown, at: point)
+        app.window.releaseForTracking = try app.mouse(.leftMouseUp, at: point)
+        _ = try #require(app.keyMonitor).filter(down)
+        table.mouseDown(with: down)
+        app.window.releaseForTracking = nil
+        await app.settle()
+        try #require(table.selectedRow == 1)
+        #expect(app.window.firstResponder === table)
+        try app.type("j", 38)
+        await app.settle()
+        #expect(table.selectedRow == 2 && app.workspace.session.searchText.isEmpty)
+    }
+
     @Test func laterTypingStaysInToAfterAFastShiftTab() async throws {
         let app = TestWindow()
         defer { app.close() }

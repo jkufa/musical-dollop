@@ -24,7 +24,6 @@ struct WindowKeys: NSViewRepresentable {
         private var wasZen = false
         private var searchBeforePalette = 0
         private var opening: OpeningField?
-        private var searchRequests: [MailSpace: Int]
         private var responder: AnyCancellable?
         private weak var focusOutsideZen: NSView?
         private var readingInZen = false
@@ -93,13 +92,14 @@ struct WindowKeys: NSViewRepresentable {
             workspace.editor.flatMap { $0.bodyView.awaitsFocus ? .draft($0.id) : nil }
         }
 
-        private func trackSearchRequest(for event: NSEvent) {
+        private func trackOpeningField() {
             let session = workspace.session
-            guard searchRequests[workspace.space] != session.searchRequest else { return }
-            searchRequests[workspace.space] = session.searchRequest
-            guard event.type == .keyDown, workspace.searchOpen, !workspace.zen else { return }
-            opening = .search(session.searchRequest)
-            finishFocusTransfer()
+            if case .draft(let id) = opening, id != session.editor?.id { opening = nil }
+            guard let field = session.openingField else { return }
+            session.openingField = nil
+            if case .search = field, !workspace.searchOpen || workspace.zen { return }
+            opening = field
+            if !workspace.palette { finishFocusTransfer() }
         }
 
         private func awaitsOpeningField(for event: NSEvent, in window: NSWindow) -> Bool {
@@ -146,7 +146,6 @@ struct WindowKeys: NSViewRepresentable {
 
         init(workspace: Workspace) {
             self.workspace = workspace
-            searchRequests = [.work: workspace.work.searchRequest, .personal: workspace.personal.searchRequest]
             super.init(frame: .zero)
         }
 
@@ -171,8 +170,11 @@ struct WindowKeys: NSViewRepresentable {
 
         func filter(_ event: NSEvent) -> NSEvent? {
             guard let window, window === event.window else { return event }
-            trackSearchRequest(for: event)
+            trackOpeningField()
             guard event.type == .keyDown else {
+                if let opening, !workspace.palette, let root = window.contentView {
+                    FieldAnchor.field(for: opening, in: root, layout: false)?.waiting = false
+                }
                 opening = nil
                 return event
             }
@@ -209,8 +211,6 @@ struct WindowKeys: NSViewRepresentable {
 
         private func handle(_ event: NSEvent, editing: Bool, composing: Bool) -> Bool {
             let session = workspace.session
-            let search = session.searchRequest
-            let draft = session.editor?.id
             let wasInZen = session.zen
             guard workspace.handleKey(event, editing: editing, composing: composing) else { return false }
             guard workspace.session === session else {
@@ -218,15 +218,7 @@ struct WindowKeys: NSViewRepresentable {
                 return true
             }
             if !wasInZen, session.zen { finishFocusTransfer() }
-            if search != session.searchRequest {
-                searchRequests[workspace.space] = session.searchRequest
-                opening = .search(session.searchRequest)
-            } else if draft != session.editor?.id {
-                opening = session.editor.map { .draft($0.id) }
-            } else {
-                return true
-            }
-            if opening != nil, !workspace.palette { finishFocusTransfer() }
+            trackOpeningField()
             return true
         }
 

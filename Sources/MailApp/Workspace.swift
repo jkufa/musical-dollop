@@ -15,7 +15,10 @@ final class SpaceSession {
     var answeredFocusSetup: Bool { includedInFocusSetup != nil }
     var ruleDraft: RuleDraft?
     var searching = false
-    var searchRequest = 0
+    var searchRequest = 0 {
+        didSet { openingField = .search(searchRequest) }
+    }
+    @ObservationIgnored var openingField: OpeningField?
     @ObservationIgnored weak var draftBeforeSearch: DraftEditor?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
@@ -32,6 +35,7 @@ final class SpaceSession {
     @ObservationIgnored var readingPlaces = ReadingPlaces()
     var editor: DraftEditor? {
         didSet {
+            if editor !== oldValue { openingField = editor.map { .draft($0.id) } }
             if editor != nil { cancelSearch() }
         }
     }
