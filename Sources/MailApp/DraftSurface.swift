@@ -98,7 +98,10 @@ private struct DraftCard: ViewModifier, Animatable {
         let card = DraftOutline(inset: inset, radius: 10 + 2 * expansion)
         let previewOpacity = max(0, 1 - Double(expansion) / 0.2)
         let editorOpacity = min(1, max(0, (Double(expansion) - 0.16) / 0.2))
-        DraftLayout(extent: extent, editing: editing, otherHeight: editing ? foldedHeight : expandedSize.height) {
+        DraftLayout(
+            extent: extent, editing: editing, otherHeight: editing ? foldedHeight : expandedSize.height,
+            conversation: workspace.showsConversation ? DraftLayout.visibleConversation : 0
+        ) {
             content.opacity(editing ? editorOpacity : 1)
         }
         .overlay(alignment: .bottom) {
@@ -145,12 +148,15 @@ private nonisolated struct DraftOutline: InsettableShape {
 
 private nonisolated struct DraftLayout: Layout {
     static let gap: CGFloat = 12
+    static let visibleConversation: CGFloat = 198
     let extent: DraftExtent
     let editing: Bool
     let otherHeight: CGFloat
+    let conversation: CGFloat
 
     private func contentProposal(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: proposal.width, height: proposal.height.map { max(0, $0 - 2 * Self.gap) })
+        ProposedViewSize(
+            width: proposal.width, height: proposal.height.map { max(0, $0 - 2 * Self.gap - conversation) })
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
@@ -164,11 +170,10 @@ private nonisolated struct DraftLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let view = subviews.first else { return }
-        let size = view.sizeThatFits(contentProposal(proposal))
         view.place(
             at: CGPoint(x: bounds.midX, y: bounds.maxY - Self.gap),
             anchor: .bottom,
-            proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            proposal: ProposedViewSize(width: bounds.width, height: contentProposal(proposal).height))
     }
 }
 
