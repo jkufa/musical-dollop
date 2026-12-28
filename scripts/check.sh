@@ -74,8 +74,9 @@ if [[ ! -f Package.swift ]]; then
     exit 0
 fi
 
+# Show the failed tests, which can be far from the end of the log. For anything else, show the end.
 fail_with_log() {
-    tail -60 "$1" >&2
+    grep -E ' (recorded an issue|failed after) ' "$1" >&2 || tail -60 "$1" >&2
     echo "Full log: $1" >&2
     return 1
 }
