@@ -49,18 +49,26 @@ struct SurfaceColorTests {
     func unselectedShortcutsStayReadableOverMail(backdrop: MailBackdrop, variant: PaletteVariant) throws {
         let workspace = Workspace()
         workspace.showPalette()
-        let titles = workspace.paletteOptions.prefix(8).map(\.id)
+        let commands = workspace.paletteOptions.prefix(8).map(\.id)
         let surface = OffscreenSurface(
             Palette(workspace: workspace).transaction { $0.disablesAnimations = true }.over(backdrop, variant),
             size: CGSize(width: 600, height: 520), dark: variant.scheme == .dark)
         defer { surface.close() }
-        let image = try surface.compositedImage()
-        for (index, command) in titles.enumerated() where !command.paletteHint.isEmpty {
-            let row = CGRect(x: 71, y: 100 + 53 + 6 + CGFloat(index) * 38, width: 458, height: 36)
-            let hint = CGRect(x: row.maxX - 32, y: row.minY + 4, width: 20, height: 28)
-            let name = CGRect(x: row.minX + 40, y: row.minY + 4, width: 30, height: 28)
-            #expect(image.textContrast(in: hint) >= 4.5, "\(command) hint over \(backdrop), \(variant)")
-            #expect(image.textContrast(in: name) >= 4.5, "\(command) over \(backdrop), \(variant)")
+        for style in [NSScroller.Style.overlay, .legacy] {
+            let list = try surface.contentArea(withScrollBars: style)
+            let widthTakenFromRows =
+                style == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+            #expect(list == CGRect(x: 65, y: 100 + 53, width: 470 - widthTakenFromRows, height: 316))
+            let image = try surface.compositedImage()
+            for (index, command) in commands.enumerated() where !command.paletteHint.isEmpty {
+                let row = CGRect(
+                    x: list.minX + 6, y: list.minY + 6 + CGFloat(index) * 38, width: list.width - 12, height: 36)
+                let hint = CGRect(x: row.maxX - 32, y: row.minY + 4, width: 20, height: 28)
+                let name = CGRect(x: row.minX + 40, y: row.minY + 4, width: 30, height: 28)
+                let context: Comment = "\(command) over \(backdrop), \(variant), legacy scroll bar: \(style == .legacy)"
+                #expect(image.textContrast(in: hint) >= 4.5, context)
+                #expect(image.textContrast(in: name) >= 4.5, context)
+            }
         }
     }
 
@@ -451,6 +459,17 @@ struct OffscreenSurface {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
         return try SurfaceImage(compositing: host)
+    }
+
+    func contentArea(withScrollBars style: NSScroller.Style) throws -> CGRect {
+        func find(in view: NSView) -> NSScrollView? {
+            view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first
+        }
+        let scroll = try #require(find(in: host))
+        scroll.scrollerStyle = style
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        return scroll.convert(scroll.contentView.frame, to: host)
     }
 
     func updatedImage() async throws -> SurfaceImage {
