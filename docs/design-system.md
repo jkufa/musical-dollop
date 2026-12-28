@@ -5,6 +5,8 @@ A screen can assemble an entire conversation without declaring `@Environment(\.m
 
 [Semantic colors](semantic-colors.md) lists the color roles, their measured contrast,
 and the boundary between Delight’s interface and sender-styled mail.
+Use the [interface review rubric](interface-review.md) to evaluate the controls together
+in a running build.
 
 ## Where a change belongs
 
