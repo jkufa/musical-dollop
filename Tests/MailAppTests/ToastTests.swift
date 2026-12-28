@@ -455,6 +455,28 @@ struct ToastTests {
     }
 
     @Test(arguments: [false, true])
+    func anExpiredToastStaysGoneWhenMotionReturns(fadeInterrupted: Bool) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: !fadeInterrupted)
+        defer { toasts.close() }
+        workspace.run(.settle)
+        #expect(!toasts.shape.isEmpty)
+        workspace.session.expireNotice(at: .distantFuture)
+        #expect(toasts.shape.isEmpty != fadeInterrupted)
+        toasts.motion.reduced = true
+        #expect(toasts.shape.isEmpty)
+        toasts.motion.reduced = false
+        for _ in 0..<5 {
+            #expect(toasts.shape.isEmpty)
+            RunLoop.letSwiftUIApplyPendingState()
+        }
+        workspace.run(.settle)
+        #expect(toasts.controls == ["Undo settle", "Dismiss"])
+        workspace.session.expireNotice(at: .distantFuture)
+        #expect(!toasts.shape.isEmpty && toasts.nativeControls.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
     func controlsHeldPastExpiryDoNothing(reduceMotion: Bool) throws {
         let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
@@ -554,6 +576,22 @@ private struct Underlay: NSViewRepresentable {
 }
 
 @MainActor
+@Observable
+private final class MotionSetting {
+    var reduced: Bool
+
+    init(reduced: Bool) { self.reduced = reduced }
+}
+
+private struct MotionChoice: ViewModifier {
+    let setting: MotionSetting
+
+    func body(content: Content) -> some View {
+        content.environment(\._accessibilityReduceMotion, setting.reduced)
+    }
+}
+
+@MainActor
 private struct ToastSurface {
     private struct Control {
         let title: String
@@ -561,14 +599,16 @@ private struct ToastSurface {
     }
 
     private static let backdropWithoutGreen = Color(cgColor: CGColor(srgbRed: 1, green: 0, blue: 1, alpha: 1))
+    let motion: MotionSetting
     private let window: KeyTestWindow
     private let host: NSView
 
     init(_ workspace: Workspace, reduceMotion: Bool, above view: NSView = NSView()) {
         _ = NSApplication.shared
+        motion = MotionSetting(reduced: reduceMotion)
         host = NSHostingView(
             rootView: MailToasts(workspace: workspace)
-                .environment(\._accessibilityReduceMotion, reduceMotion)
+                .modifier(MotionChoice(setting: motion))
                 .environment(\.accessibilityEnabled, true)
                 .frame(width: 600, height: 300)
                 .background { Underlay(view: view) }

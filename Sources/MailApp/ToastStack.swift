@@ -76,7 +76,10 @@ struct ToastStack<Content: View>: View {
         .transaction(value: expired) { $0.animation = nil }
         .onAppear { restored = true }
         .onChange(of: visible?.id, initial: true) { _, _ in
-            if !expired { latestNotice = visible }
+            if !expired || reduceMotion { latestNotice = visible }
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            if expired { latestNotice = nil }
         }
     }
 
