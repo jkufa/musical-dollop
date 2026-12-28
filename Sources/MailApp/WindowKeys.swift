@@ -135,13 +135,13 @@ struct WindowKeys: NSViewRepresentable {
             let session = workspace.session
             let search = session.searchRequest
             let draft = session.editor?.id
-            let listHadFocus = !session.zen && window?.firstResponder is ConversationTable
+            let wasInZen = session.zen
             guard workspace.handleKey(event, editing: editing, composing: composing) else { return false }
             guard workspace.session === session else {
                 opening = nil
                 return true
             }
-            if listHadFocus, session.zen { finishFocusTransfer() }
+            if !wasInZen, session.zen { finishFocusTransfer() }
             if search != session.searchRequest {
                 opening = .search(session.searchRequest)
             } else if draft != session.editor?.id {

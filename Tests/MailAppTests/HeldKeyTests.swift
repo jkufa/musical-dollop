@@ -470,12 +470,17 @@ extension HotkeyTests {
         #expect(app.window.firstResponder === search && search.hasMarkedText())
     }
 
-    @Test(arguments: [false, true])
-    func thePaletteKeepsFocusWhenZenHidesTheFocusedList(reduceMotion: Bool) async throws {
+    @Test(arguments: [false, true], [false, true])
+    func thePaletteKeepsFocusWhenZenHidesTheFocusedList(reduceMotion: Bool, searching: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)
         defer { app.close() }
         app.window.activate()
-        try app.focus(ConversationTable.self)
+        if searching {
+            try app.press("f", 3, .command)
+            try app.focusPalette()
+        } else {
+            try app.focus(ConversationTable.self)
+        }
         try app.queue("z", 6, [.option, .command])
         try app.queue("k", 40, .command)
         for (letter, code) in [("z", UInt16(6)), ("e", 14), ("n", 45)] { try app.type(letter, code) }
