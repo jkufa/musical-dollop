@@ -375,8 +375,17 @@ struct ReadingPlaceTests {
 
     @Test(arguments: [0, 1, 2, 3, 8])
     func scrollingOnArrivalContinuesFromThePlace(framesShown: Int) async throws {
+        try await checkArrival(framesShown: framesShown, scrollBar: NSScroller.preferredScrollerStyle)
+    }
+
+    @Test func scrollingOnArrivalContinuesAsTheScrollBarNarrowsTheText() async throws {
+        try await checkArrival(framesShown: 0, scrollBar: .legacy)
+    }
+
+    private func checkArrival(framesShown: Int, scrollBar: NSScroller.Style) async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 30, earlier: 12)])
         defer { app.close() }
+        try app.scroll.scrollerStyle = scrollBar
         try app.expandAll()
         try await app.settle()
         let place = try app.bringMarkIntoView()
@@ -384,6 +393,7 @@ struct ReadingPlaceTests {
         try await app.settle()
         app.workspace.run(.space(.work))
         app.layOut()
+        try app.scroll.scrollerStyle = scrollBar
         for frame in 0..<framesShown {
             try await app.nextFrame()
             #expect(try app.markTop() == place, "Frame \(frame), offset \(app.offset)")

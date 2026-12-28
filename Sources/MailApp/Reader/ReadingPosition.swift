@@ -224,8 +224,8 @@ final class ReadingPosition: NSObject {
     }
 
     private func keepPlace() {
-        guard holding, !scrolling, scroll != nil, let place else { return }
-        if !applyPlace(), lookup == nil { lookUp(place.message) }
+        guard holding, !scrolling || layingOut, scroll != nil, let place else { return }
+        if !applyPlace(), !scrolling, lookup == nil { lookUp(place.message) }
     }
 
     private func lookUp(_ message: MailMessage.ID) {
