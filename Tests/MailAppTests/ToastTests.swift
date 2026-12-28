@@ -395,9 +395,11 @@ struct ToastTests {
                 RunLoop.letSwiftUIApplyPendingState()
                 toasts.layout()
             }
+            let target = toasts.target(at: control)
+            try #require(target === below, "\(String(describing: target)) would take the click")
             let clicks = below.clicks
             try toasts.click(control)
-            #expect(below.clicks == clicks + 1, "\(String(describing: toasts.target(at: control))) took the click")
+            #expect(below.clicks == clicks + 1)
             #expect(workspace.inbox.selected == settled && workspace.session.noticeExpired)
             return !toasts.shape.isEmpty
         }
