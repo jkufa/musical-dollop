@@ -20,6 +20,9 @@ const (
 	pace = 250 * time.Millisecond
 	// claimTimeout bounds a slow disk. A claim that misses it is refused.
 	claimTimeout = 3 * time.Second
+	// lingerTimeout bounds how long a refused sender can take to finish its body. With claimTimeout and the
+	// header timeout it stays inside the server's ReadTimeout, so it never gives a connection more time.
+	lingerTimeout = time.Second
 )
 
 // Outcomes the gateway counts. The first group is visible to the relay. The rest is sealed.
@@ -86,21 +89,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, status, outcomeMisdirected)
 		return
 	}
-	select {
-	case h.slots <- struct{}{}:
-		defer func() { <-h.slots }()
-	default:
-		h.refuse(w, http.StatusServiceUnavailable, outcomeBusy)
+	release, refusal := h.admit(r.Context())
+	if refusal != "" {
+		h.turnAway(w, r, refusal)
 		return
 	}
-	if !h.arrivals.Allow() {
-		h.refuse(w, http.StatusServiceUnavailable, outcomeBusy)
-		return
-	}
-	if paused, err := h.paused(r.Context()); paused || err != nil {
-		h.refuse(w, http.StatusServiceUnavailable, outcomeStopped)
-		return
-	}
+	defer release()
 	sealed, err := io.ReadAll(io.LimitReader(r.Body, wire.SealedRequestBytes+1))
 	if err != nil {
 		h.refuse(w, http.StatusBadRequest, outcomeMisdirected)
@@ -150,6 +144,45 @@ func (h *handler) refuse(w http.ResponseWriter, status int, outcome string) {
 	h.tally.add(outcome, 0)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
+}
+
+// admit takes a slot for a request, or names the outcome that refuses it. A refusal holds no slot.
+func (h *handler) admit(ctx context.Context) (release func(), refusal string) {
+	select {
+	case h.slots <- struct{}{}:
+		release = func() { <-h.slots }
+	default:
+		return nil, outcomeBusy
+	}
+	if !h.arrivals.Allow() {
+		release()
+		return nil, outcomeBusy
+	}
+	if paused, err := h.paused(ctx); paused || err != nil {
+		release()
+		return nil, outcomeStopped
+	}
+	return release, ""
+}
+
+// turnAway sends a bare 503 before the body is read. If an HTTP/1 connection closes while its sender is
+// still writing, the sender can see a broken pipe and lose the answer. So a closing connection answers first, then
+// the rest of one small body is read and dropped. HTTP/2 ends a stream early without closing the connection,
+// and a sender that expects 100 Continue holds its body back.
+func (h *handler) turnAway(w http.ResponseWriter, r *http.Request, outcome string) {
+	if r.ProtoMajor != 1 {
+		h.refuse(w, http.StatusServiceUnavailable, outcome)
+		return
+	}
+	control := http.NewResponseController(w)
+	// net/http can read the body too, before or after it answers. This deadline covers those reads as well.
+	bounded := control.SetReadDeadline(time.Now().Add(lingerTimeout)) == nil
+	w.Header().Set("Content-Length", "0") // Flushing would otherwise start a chunked reply.
+	h.refuse(w, http.StatusServiceUnavailable, outcome)
+	if !bounded || r.Header.Get("Expect") != "" || control.Flush() != nil {
+		return
+	}
+	_, _ = io.CopyN(io.Discard, r.Body, wire.SealedRequestBytes+1) // The answer has left, so a failure changes nothing.
 }
 
 func (h *handler) paused(ctx context.Context) (bool, error) {
