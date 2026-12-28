@@ -37,6 +37,7 @@ struct DraftSurface: View {
                 editing: editing, workspace: workspace, expandedSize: expandedSize, foldedHeight: foldedHeight
             )
         )
+        .id(workspace.composingNew)
         .onChange(of: target) { _, target in
             withAnimation(moves ? motion : nil) { shown = target }
         }

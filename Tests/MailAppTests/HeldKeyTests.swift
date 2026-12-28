@@ -617,8 +617,8 @@ extension TestWindow {
                 eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
     }
 
-    func type(_ key: String, _ code: UInt16) throws {
-        let event = try event(key, code, [])
+    func type(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+        let event = try event(key, code, flags)
         NSApp.sendEvent(event)
         window.sendEvent(event)
     }

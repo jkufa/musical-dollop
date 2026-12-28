@@ -538,7 +538,6 @@ struct HotkeyTests {
         let recipient = try #require(FieldAnchor.field(for: .draft(message.id), in: app.host))
         #expect(!recipient.waiting && recipient.control.currentEditor() === app.window.firstResponder)
         app.window.sendEvent(try app.keyDown("x", 7))
-        try await app.waitUntilStill(recipient.control)
         app.window.sendEvent(try app.keyDown("\t", 48))
         app.window.sendEvent(try app.keyDown("y", 16))
         await app.settle()
@@ -566,6 +565,78 @@ struct HotkeyTests {
             #expect(app.window.firstResponder === app.table)
         }
         #expect(workspace.editor?.editingHeader == false)
+    }
+
+    enum Opening: CaseIterable {
+        case messageFromList, messageDuringReplySlide, reply
+    }
+
+    @Test(arguments: Opening.allCases, [(false, false), (false, true), (true, false), (true, true)])
+    func fastTabsAndLettersStayInTheOpeningDraft(
+        opening: Opening, options: (reduceMotion: Bool, copies: Bool)
+    ) async throws {
+        let app = TestWindow(reduceMotion: options.reduceMotion)
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        if opening == .messageDuringReplySlide { try app.press("r", 15, .command) }
+        workspace.run(opening == .reply ? .reply : .compose)
+        let editor = try #require(workspace.editor)
+        editor.draft.recipient = ""
+        editor.extraFields = options.copies
+        await app.settle()
+
+        let headers: [WritableKeyPath<Draft, String>] =
+            [\.recipient] + (options.copies ? [\.copies, \.blindCopies] : []) + (opening == .reply ? [] : [\.subject])
+        if opening == .reply { for _ in headers { try app.type("\u{19}", 48, .shift) } }
+        for _ in headers {
+            try app.type("e", 14)
+            try app.type("\t", 48)
+        }
+        try app.type("e", 14)
+        #expect(headers.map { editor.draft[keyPath: $0] } == headers.map { _ in "e" } && editor.draft.body == "e")
+        for _ in headers {
+            try app.type("\u{19}", 48, .shift)
+            try app.type("v", 9)
+        }
+        await app.settle()
+        #expect(headers.map { editor.draft[keyPath: $0] } == headers.map { _ in "v" } && editor.draft.body == "e")
+        #expect(workspace.editor === editor && !workspace.palette)
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    @Test func aNewMessageOpensInPlaceDuringAReplysSlide() throws {
+        let frames = try [false, true].map { reduceMotion in
+            let app = TestWindow(reduceMotion: reduceMotion)
+            defer { app.close() }
+            try app.press("r", 15, .command)
+            try app.press("n", 45, .command)
+            let body = try #require(app.workspace.editor?.bodyView)
+            return body.convert(body.bounds, to: app.host)
+        }
+        #expect(frames[0] == frames[1])
+    }
+
+    @Test func aCompositionInAnOpeningMessageSurvivesUntilTab() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("r", 15, .command)
+        app.workspace.run(.compose)
+        await app.settle()
+        let message = try #require(app.workspace.editor)
+        let recipient = try app.searchEditor()
+        let end = NSRange(location: NSNotFound, length: 0)
+        recipient.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+        await app.settle()
+        #expect(app.window.firstResponder === recipient && recipient.hasMarkedText())
+        recipient.insertText("缶", replacementRange: end)
+        try app.type("\t", 48)
+        try app.type("e", 14)
+        #expect(message.draft.recipient == "缶" && message.draft.subject == "e")
     }
 
     @Test(arguments: [false, true])
@@ -1263,18 +1334,6 @@ final class TestWindow {
             await Task.yield()
             host.needsLayout = true
             host.layoutSubtreeIfNeeded()
-        }
-    }
-
-    func waitUntilStill(_ view: NSView) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        var frames: [CGRect] = []
-        while frames.count < 10 || Set(frames.suffix(10).map(\.debugDescription)).count > 1 {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(10))
-            host.needsLayout = true
-            host.layoutSubtreeIfNeeded()
-            frames.append(view.convert(view.bounds, to: host))
         }
     }
 
