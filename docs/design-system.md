@@ -162,7 +162,7 @@ Offscreen images show only what fits in the window. Materials are approximate.
 
 ## Check a styling change
 
-Use the same sample conversation in light and dark appearances. Switch density with ⌘⇧D
+Use the same sample conversation in light and dark appearances. Switch density with ⇧⌘D
 while editing a reply. Check that the selected row stays in view and the draft keeps its focus
 and insertion point. With Reduce Motion enabled, the same actions should reach the same result.
 

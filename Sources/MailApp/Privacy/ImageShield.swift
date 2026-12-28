@@ -11,14 +11,20 @@ struct ImageShield: View {
     var body: some View {
         ZStack {
             if let notice {
-                Button(notice.title, systemImage: notice.symbol) { presented = true }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .font(theme.metadataFont)
-                    .help(notice.title)
-                    .popover(isPresented: $presented, arrowEdge: .bottom) {
-                        ImageDetails(notice: notice, workspace: workspace)
-                    }
+                Button {
+                    presented = true
+                } label: {
+                    Label(notice.title, systemImage: notice.symbol)
+                        .frame(width: theme.toolTarget, height: theme.toolTarget)
+                        .contentShape(.rect)
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .font(theme.metadataFont)
+                .help(notice.title)
+                .popover(isPresented: $presented, arrowEdge: .bottom) {
+                    ImageDetails(notice: notice, workspace: workspace)
+                }
             }
         }
         .task(id: workspace.privacy.noticeKey(for: message)) {

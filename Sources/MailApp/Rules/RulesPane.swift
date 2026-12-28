@@ -4,6 +4,28 @@ import SwiftUI
 enum SettingsSection: String, CaseIterable {
     case accounts = "Accounts"
     case rules = "Rules"
+
+    static let inset: CGFloat = 20
+}
+
+struct SettingsProblem: View {
+    let message: String
+
+    var body: some View {
+        Divider()
+        ProblemLabel(message).announced()
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SettingsSection.inset).padding(.vertical, 10)
+    }
+}
+
+extension ProblemLabel {
+    func announced() -> some View {
+        onChange(of: message, initial: true) {
+            AccessibilityNotification.Announcement("Error: \(message)").post()
+        }
+    }
 }
 
 struct RulesPane: View {
@@ -11,6 +33,8 @@ struct RulesPane: View {
     @Binding var draft: RuleDraft?
     @Binding var chosen: MailSpace?
     @State private var problem: String?
+
+    private static let borderlessPopUpTextInset: CGFloat = 11
 
     private var choices: [Workspace] {
         let connected = MailSpace.allCases.compactMap { accounts.connected[$0] }
@@ -27,7 +51,10 @@ struct RulesPane: View {
                 RuleEditor(workspace: workspace, draft: draft) { self.draft = nil }
                     .id(draft.id)
             } else {
-                list(workspace)
+                VStack(spacing: 0) {
+                    list(workspace)
+                    if let problem { SettingsProblem(message: problem) }
+                }
             }
         }
     }
@@ -43,7 +70,7 @@ struct RulesPane: View {
                 HStack {
                     account(workspace)
                     Spacer()
-                    Button("New Rule", systemImage: "plus") { draft = RuleDraft() }
+                    Button("New Rule", systemImage: "plus") { draft = RuleDraft() }.fixedSize()
                 }
                 if workspace.session.mail.canUndoRule {
                     HStack {
@@ -66,12 +93,13 @@ struct RulesPane: View {
                     Text("This is sample mail. Connect an account to sort your own mail as it arrives.")
                         .foregroundStyle(.secondary)
                 }
-                if let problem { ProblemLabel(problem) }
             }
             if !rules.isEmpty || preferences.isEmpty {
                 Section {
                     if rules.isEmpty {
                         Text("No rules yet. Create one here or from an email’s ••• menu.").foregroundStyle(.secondary)
+                            .accessibilityLabel(
+                                "No rules yet. Create one here or from an email’s More Actions menu.")
                     }
                     ForEach(rules) { rule in
                         RuleRow(rule: rule) {
@@ -83,6 +111,7 @@ struct RulesPane: View {
                     if rules.count > 1 {
                         Text("The most specific rule wins. If two are equally specific, the newest wins.")
                             .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -109,6 +138,7 @@ struct RulesPane: View {
                 } footer: {
                     Text("Your rules take priority over these choices. Editing one turns it into a rule.")
                         .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -123,6 +153,8 @@ struct RulesPane: View {
                 }
             }
             .labelsHidden().lineLimit(1).truncationMode(.middle)
+            .padding(.leading, -Self.borderlessPopUpTextInset)
+            .help(workspace.sender)
             .accessibilityLabel("Account")
             .onChange(of: chosen) { problem = nil }
         } else {
@@ -163,7 +195,9 @@ private struct RuleRow<Action: View>: View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: rule.title).font(.headline).lineLimit(2)
-                if let source = rule.source { Text(verbatim: "From " + source).lineLimit(1).truncationMode(.middle) }
+                if let source = rule.source {
+                    Text(verbatim: "From " + source).lineLimit(1).truncationMode(.middle).help(source)
+                }
                 Text(verbatim: rule.effect).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)

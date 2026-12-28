@@ -53,15 +53,20 @@ Try this in the main window with **Use Sample Mail** in Accounts.
 
 1. Select Ari’s conversation in Work. Press **V**, type “Projects” and press Return. The whole
    conversation gets one category and stays in Focus. Go to All Mail to see the category beside the time.
-2. Return to Focus and press **⌘⇧F** to remove the email in the preview. An earlier message can
+2. Return to Focus and press **⇧⌘F** to remove the email in the preview. An earlier message can
    keep the conversation in Focus. Look for the newer reply count. The reader shows the earlier match
-   and the latest email. **⌘R** and **⌘⇧R** target the latest email. To reply to a specific message
+   and the latest email. **⌘R** and **⇧⌘R** target the latest email. To reply to a specific message
    or change its Focus status, right-click its header.
 3. Press **E** in Focus to settle the conversation. Find it in Projects or All Mail and press **⌘Z**
    to undo. Settle never teaches a preference. Focus and category corrections share one undo step.
 4. Click **+** beside Categories to create one. Right-click a category to edit its emoji and color.
    Creating one from the reader’s category menu also assigns the current conversation.
    Work starts with Projects and Personal with Family. Both include Jobs, Travel, Shopping and Reading.
+
+Click the category beside the subject to see the current assignment, or press **V** to filter
+the choices. The checkmark shows where the conversation is filed, including **Uncategorized**.
+The highlight shows what Return will choose. While you’re writing, fold the draft with Escape
+before changing the category.
 
 The [Focus Lab](#try-focus-with-sample-mail) is a separate experiment with scripted sorting,
 learning, rules and outage recovery. Its sample decisions do not transfer to Delight.
@@ -97,7 +102,7 @@ step requires a Jev key or changes your settings for Delight suggestions.
    in Rules or press **⌘Z** while viewing the same account.
 
 You can also start from an email’s **••• → Create Rule…** menu, search for “rule” in **⌘K**,
-or use the notice after **⌘⇧F**. If a rule already matches, choose **Edit Rule…**.
+or use the notice after **⇧⌘F**. If a rule already matches, choose **Edit Rule…**.
 Choose a sender and subject for a recurring notification. Leave either the category or Focus
 at **No change** to decide just one. A correction on its own changes only the selected email.
 
@@ -120,7 +125,7 @@ See [how local rules work](docs/focus.md#local-rules) for matching and precedenc
 4. **Turn Off** in Accounts stops requests, clears pending suggestions and removes the saved key.
    Approved choices stay on this Mac. Unreviewed suggestions last for the current session.
 
-Press **⌘⇧A** to open suggestions for the email in the row preview. If **Ask Delight** is highlighted,
+Press **⇧⌘A** to open suggestions for the email in the row preview. If **Ask Delight** is highlighted,
 press **Return** to send the request. The menu stays open while Delight checks and shows the result
 as soon as it’s ready. Opening the menu during a request shows its progress without sending another.
 
@@ -130,7 +135,7 @@ press **↓ Return** to approve Shopping, then **↑ Return** to dismiss the sug
 email from Focus.
 
 **Esc** closes the menu and keeps any choice you’ve made. If you’re still waiting, the request
-continues in the background. Look for the result on the email or press **⌘⇧A** to return to it.
+continues in the background. Look for the result on the email or press **⇧⌘A** to return to it.
 For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
 suggestions under that header.
 
@@ -194,21 +199,25 @@ Send and Send Later are unavailable until the selected file finishes loading.
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 
+Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
+When sending is paused for a connected account, **Enable Sending…** opens the account settings.
+You can keep writing without enabling delivery.
+
 Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
 sender to read one message, or choose Expand All. The latest message stays open.
 
-1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⌘⇧R to reply to everyone. Type a line, move
+1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⇧⌘R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
 2. Press ⌘2 to switch to Personal, then E to settle the only thread. Check the Focus heading and
    press ⌘Z to bring the conversation back.
 3. Press ⌘1 and ⌘R. Check the From address and type another word at the restored caret.
-4. Press ⌘⇧S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
+4. Press ⇧⌘S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
    and choose a time. Find the message in Outbox and try a different time or Undo Send.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
-6. In Work’s Focus list try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
-   wait for the count to update, scroll down, switch Spaces and come back. Press ⌘⇧L again to restore the smaller sample.
+6. In Work’s Focus list try V, then select Projects. Undo it. Press ⇧⌘L to try 10,000 threads,
+   wait for the count to update, scroll down, switch Spaces and come back. Press ⇧⌘L again to restore the smaller sample.
 
 | Key | Action |
 | --- | --- |
@@ -222,19 +231,19 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | ⌘, | Open Accounts |
 | ⌥⌘R | Refresh the current connected inbox |
 | ⌘N | Start a new message from this Space |
-| ⌘R / ⌘⇧R | Reply or resume a reply / Reply All when there are other recipients |
+| ⌘R / ⇧⌘R | Reply or resume a reply / Reply All when there are other recipients |
 | E / V | Settle in Focus / Change the conversation’s category |
-| ⌘⇧F | Add or remove the email shown in the row preview from Focus |
-| ⌘⇧A | Ask Delight or review suggestions for the email in the row preview |
+| ⇧⌘F | Add or remove the email shown in the row preview from Focus |
+| ⇧⌘A | Ask Delight or review suggestions for the email in the row preview |
 | ⌘Z | Undo text edits while writing or undo a Focus, category, rule or filing change in this Space |
 | ⌘Return | Confirm the checked removals in Focus setup. In the composer, queue Send |
 | ⌥⌘U | Undo Send during the countdown in the current Space |
-| ⌘⇧S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
+| ⇧⌘S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
 | ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
-| ⌘⇧D | Switch between one and two preview lines |
-| ⌘⌥S | Toggle the sidebar, or leave Zen Mode and show it |
-| ⌘⇧L | Switch between the curated inbox and 10,000 generated threads |
+| ⇧⌘D | Switch between one and two preview lines |
+| ⌥⌘S | Toggle the sidebar, or leave Zen Mode and show it |
+| ⇧⌘L | Switch between the curated inbox and 10,000 generated threads |
 
 Drafts, Outbox and Reminders are separate sections in each Space. Open one from the
 sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move through the list.
@@ -247,6 +256,9 @@ list has focus. **Increase Contrast** or **Differentiate Without Color** in Syst
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer.
+
+Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
+search takes a moment. Press Escape to close the search.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.
@@ -352,7 +364,8 @@ works. Toasts fade when they time out and close immediately when you dismiss the
 
 Errors stay until dismissed or replaced. They show a red symbol beside the message, as do errors in
 Accounts, Rules and image settings. After a filing toast closes, ⌘Z still undoes the
-last filing when you’re browsing mail.
+last filing when you’re browsing mail. The Edit menu and ⌘K name the available action,
+such as **Undo settle**. While you’re editing text, ⌘Z undoes the text edit.
 
 ## Test delivery with sample mail
 

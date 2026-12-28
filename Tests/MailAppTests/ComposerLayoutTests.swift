@@ -1,0 +1,261 @@
+import AppKit
+import MailCore
+import SwiftUI
+import Testing
+
+@testable import MailApp
+
+private let longSender = "avery.studio+printmaking.workshops.and.open.studios@northside-community.example"
+private let longAlias = "exhibitions.and.gallery.visits+spring.programme@northside-community.example"
+
+private struct IdleClient: MailProviderClient {
+    func inbox(limit _: Int) -> [RemoteMessage] { [] }
+    func submit(_: OutgoingMail) throws { throw ProviderError.offline }
+}
+
+@MainActor
+@Suite(.serialized)
+struct ComposerLayoutTests {
+    @Test(arguments: [false, true], [false, true])
+    func everyActionFitsTheNarrowReader(reply: Bool, paused: Bool) throws {
+        let workspace = connected(alias: longAlias, sending: !paused)
+        workspace.run(reply ? .reply : .compose)
+        let narrow = ComposerSurface(workspace, width: 380)
+        let narrowActions = narrow.actions
+        narrow.close()
+        let wide = ComposerSurface(workspace, width: 900)
+        defer { wide.close() }
+        let card = CGRect(x: 16, y: 0, width: 348, height: 502)
+        let titles = [reply ? "Send & Settle" : "Send", "Send later…", "Attach file", "iCloud", "Discard draft"]
+        for title in titles + (paused ? ["Enable Sending…"] : []) {
+            let action = try #require(narrowActions[title])
+            #expect(card.contains(action), "\(title)")
+            #expect(try action.size == #require(wide.actions[title]).size, "\(title)")
+        }
+        #expect((narrowActions["Enable Sending…"] != nil) == paused)
+        let row = try titles.map { try #require(narrowActions[$0]) }
+        for (leading, trailing) in zip(row, row.dropFirst()) { #expect(leading.maxX <= trailing.minX) }
+    }
+
+    @Test(arguments: [String?.none, longAlias])
+    func aLongSenderStaysOnOneLineWithItsFullAddress(alias: String?) throws {
+        let workspace = connected(alias: alias)
+        workspace.run(.reply)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let sender = try #require(surface.elements.first { $0.label == "From" })
+        let fold = try #require(surface.actions["Fold draft"])
+        #expect(sender.value == alias ?? longSender)
+        #expect(sender.frame.height < 20)
+        #expect(sender.frame.maxX <= fold.minX)
+        let textInset: CGFloat = 2
+        #expect(try abs(sender.frame.minX - #require(surface.fields.first).minX - textInset) <= 1)
+    }
+
+    @Test func theChosenSenderIsShownAndAMissingOneAsksForAChoice() async throws {
+        let workspace = connected(alias: "studio@example.com")
+        workspace.run(.reply)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        func sender() async throws -> String {
+            await Task.yield()
+            return try #require(surface.elements.first { $0.label == "From" }).value
+        }
+        #expect(try await sender() == "studio@example.com")
+        workspace.editor?.draft.from = longSender
+        #expect(try await sender() == longSender)
+        workspace.editor?.draft.from = "retired@example.com"
+        #expect(try await sender() == "Choose a sender")
+        #expect(!workspace.canSendDraft)
+    }
+
+    @Test(arguments: [false, true])
+    func pausingSendingLeavesTheDraftInPlace(reply: Bool) async throws {
+        let workspace = connected()
+        workspace.run(reply ? .reply : .compose)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let body = try #require(workspace.editor?.bodyView)
+        body.insertText("See you at ten.", replacementRange: body.selectedRange())
+        body.setSelectedRange(NSRange(location: 7, length: 0))
+        let before = (surface.fields, surface.frame(of: body.enclosingScrollView), surface.actions)
+        workspace.connection?.sendingEnabled = false
+        await Task.yield()
+        let after = (surface.fields, surface.frame(of: body.enclosingScrollView), surface.actions)
+        #expect(surface.elements.contains { $0.value == "Sending is paused" })
+        #expect(after.0 == before.0)
+        #expect(after.1.minY == before.1.minY)
+        #expect(after.1.height < before.1.height)
+        for (title, frame) in before.2 { #expect(after.2[title] == frame, "\(title)") }
+        #expect(workspace.editor?.bodyView === body)
+        #expect(body.window != nil)
+        #expect(body.selectedRange() == NSRange(location: 7, length: 0))
+        body.undo(nil)
+        #expect(workspace.editor?.draft.body.isEmpty == true)
+    }
+
+    @Test func emptyCopyFieldsOpenAndCloseWithoutMovingTheRecipient() async throws {
+        let workspace = Workspace()
+        workspace.run(.compose)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let closed = surface.fields
+        let recipient = try #require(closed.first)
+        let toggle = try #require(surface.actions["Show Cc and Bcc"])
+        #expect(toggle.height >= MailTheme(density: .comfortable).toolTarget)
+        try surface.press("Show Cc and Bcc")
+        await Task.yield()
+        #expect(workspace.editor?.extraFields == true)
+        let open = surface.fields
+        #expect(open.count == closed.count + 2)
+        #expect(open.first == recipient)
+        #expect(open.allSatisfy { $0.minX == recipient.minX })
+        #expect(surface.actions["Hide Cc and Bcc"] == toggle)
+        try surface.press("Hide Cc and Bcc")
+        await Task.yield()
+        #expect(surface.fields == closed)
+
+        workspace.editor?.extraFields = true
+        workspace.editor?.draft.blindCopies = "sam@example.com"
+        await Task.yield()
+        #expect(surface.actions["Hide Cc and Bcc"] == nil)
+        #expect(surface.actions["Show Cc and Bcc"] == nil)
+        #expect(surface.fields.count == open.count)
+    }
+
+    @Test func repliesUseTheWholeReaderWidth() throws {
+        let workspace = Workspace()
+        workspace.run(.reply)
+        for width in [380.0, 900] {
+            let surface = ComposerSurface(workspace, width: width)
+            defer { surface.close() }
+            #expect(try surface.frame(of: #require(workspace.editor).bodyView.enclosingScrollView).width == width - 64)
+        }
+    }
+
+    @Test func foldedDraftsPreviewTheWholeLineAndSayHowToResume() throws {
+        let workspace = Workspace()
+        workspace.run(.reply)
+        let editor = try #require(workspace.editor)
+        editor.draft.body = "\n\n  One two three four five six\nseven eight nine ten eleven   twelve"
+        workspace.run(.fold)
+        let surface = ComposerSurface(workspace, width: 380)
+        defer { surface.close() }
+        let resume = try #require(surface.elements.first { $0.label == "Resume draft" })
+        #expect(resume.value == "One two three four five six seven eight nine ten eleven twelve")
+        #expect(resume.frame.width == 348)
+        try surface.press("Resume draft")
+        #expect(workspace.editor === editor)
+
+        editor.draft.body = String(repeating: "a", count: 1_000)
+        #expect(editor.draft.foldedPreview.count == 240)
+        editor.draft.body = " \n"
+        #expect(editor.draft.foldedPreview == editor.draft.subject)
+    }
+
+    private func connected(alias: String? = nil, sending: Bool = true) -> Workspace {
+        let identity = MailIdentity(provider: .iCloud, address: longSender)
+        let store = ConnectedStore(
+            identity: identity, client: IdleClient(), folder: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        let mailbox = ConnectedMailbox(identity: identity, store: store)
+        mailbox.alias = alias
+        mailbox.sendingEnabled = sending
+        return Workspace(
+            PreparedWorkspace(
+                work: AccountMail(space: .work, threads: []),
+                personal: AccountMail(space: .personal, threads: SampleMail.inbox(count: 1)), file: nil,
+                database: try? MailDatabase()),
+            connection: mailbox)
+    }
+}
+
+@MainActor
+private struct ComposerSurface {
+    struct Element {
+        let object: NSObject
+        let role: String
+        let label: String
+        let value: String
+        let frame: CGRect
+    }
+
+    private let window: NSWindow
+    private let host: NSView
+
+    init(_ workspace: Workspace, width: CGFloat, height: CGFloat = 502) {
+        _ = NSApplication.shared
+        host = NSHostingView(
+            rootView: DraftSurface(workspace: workspace)
+                .environment(\._accessibilityReduceMotion, true)
+                .environment(\.accessibilityEnabled, true)
+                .frame(width: width, height: height, alignment: .bottom)
+                .background(.background))
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless,
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        layout()
+    }
+
+    var actions: [String: CGRect] {
+        let buttons = elements.filter { $0.role == NSAccessibility.Role.button.rawValue && !$0.label.isEmpty }
+        return Dictionary(buttons.map { ($0.label, $0.frame) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    var fields: [CGRect] {
+        func fields(in view: NSView) -> [NSTextField] {
+            view.subviews.flatMap { ($0 as? NSTextField).map { [$0] } ?? fields(in: $0) }
+        }
+        layout()
+        return fields(in: host).filter(\.isEditable).map(frame).sorted { $0.minY < $1.minY }
+    }
+
+    func frame(of view: NSView?) -> CGRect {
+        layout()
+        return view.map { $0.convert($0.bounds, to: host) } ?? .zero
+    }
+
+    func press(_ title: String) throws {
+        let button = try #require(elements.first { $0.label == title })
+        _ = button.object.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        layout()
+    }
+
+    var elements: [Element] {
+        layout()
+        return elements(in: host)
+    }
+
+    private func layout() {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+
+    private func elements(in element: Any) -> [Element] {
+        guard let element = element as? NSObject else { return [] }
+        func attribute(_ name: Selector) -> Any? {
+            element.responds(to: name) ? element.perform(name)?.takeUnretainedValue() : nil
+        }
+        let label = [
+            #selector(NSAccessibilityProtocol.accessibilityLabel),
+            #selector(NSAccessibilityProtocol.accessibilityTitle),
+        ]
+        .lazy.compactMap { attribute($0) as? String }.first { !$0.isEmpty }
+        let screen = (element.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero
+        let frame = host.convert(window.convertFromScreen(screen), from: nil)
+        let own = Element(
+            object: element,
+            role: attribute(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String ?? "",
+            label: label ?? "",
+            value: attribute(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String ?? "",
+            frame: frame)
+        let children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
+        return [own] + children.flatMap(elements)
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+}

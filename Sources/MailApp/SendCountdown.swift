@@ -36,19 +36,20 @@ struct SendCountdown: View {
     var body: some View {
         if let item = pending.first {
             HStack(spacing: 10) {
-                if workspace.session.showingCountdown { UndoSettle(workspace: workspace) }
+                if workspace.session.showingCountdown { UndoFiling(workspace: workspace) }
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let seconds = max(0, Int(ceil(item.due.timeIntervalSince(context.date))))
                     DeliveryLabel(
                         title: !workspace.sendingAllowed
                             ? "Paused" : seconds > 0 ? "Sending in \(seconds)s" : "Sending",
-                        symbol: "clock", workspace: workspace, reserving: "Sending in 00s")
+                        symbol: "clock", workspace: workspace, reserving: "Sending in 00s"
+                    )
+                    .accessibilityAddTraits(.updatesFrequently)
                 }
                 .toastLabel(for: .countdown)
                 if pending.count == 1 && workspace.session.submittingSend == nil {
-                    Button(MailCommand.undoSend.label) { workspace.run(.recall(item.id)) }
+                    ToastAction(title: MailCommand.undoSend.label) { workspace.run(.recall(item.id)) }
                         .fontWeight(.semibold)
-                        .foregroundStyle(.tint)
                         .help("Undo Send (\(MailCommand.undoSend.shortcut))")
                         .id(item.id)
                 } else {
@@ -69,20 +70,19 @@ struct SendProgress: View {
     var body: some View {
         let session = workspace.session
         HStack(spacing: 10) {
-            if session.showingDelivery && !session.showingCountdown { UndoSettle(workspace: workspace) }
+            if session.showingDelivery && !session.showingCountdown { UndoFiling(workspace: workspace) }
             DeliveryLabel(title: "Sending…", symbol: "paperplane", workspace: workspace)
                 .toastLabel(for: .sending)
         }
     }
 }
 
-private struct UndoSettle: View {
+private struct UndoFiling: View {
     let workspace: Workspace
 
     var body: some View {
         if let notice = workspace.session.notice, notice.undoFiling {
-            Button("Undo settle") { workspace.act(on: notice) { workspace.run(.undo) } }
-                .foregroundStyle(.tint)
+            ToastAction(title: workspace.title(for: .undo)) { workspace.act(on: notice) { workspace.run(.undo) } }
                 .id(notice.id)
         }
     }

@@ -96,6 +96,16 @@ package struct DesignCatalog {
                 name: "rowInset", usage: "Leading and trailing edge of an inbox row", value: theme.rowInset,
                 kind: .spacing),
             DesignMeasure(
+                name: "textColumn", usage: "Leading edge of list text", value: theme.textColumn, kind: .spacing),
+            DesignMeasure(
+                name: "iconColumn", usage: "Sidebar icon column", value: theme.iconColumn, kind: .width),
+            DesignMeasure(
+                name: "iconGap", usage: "Sidebar icon to label spacing", value: theme.iconGap, kind: .spacing),
+            DesignMeasure(
+                name: "toolTarget", usage: "Side of a toolbar button", value: theme.toolTarget, kind: .height),
+            DesignMeasure(
+                name: "categoryWidth", usage: "Widest reader category", value: theme.categoryWidth, kind: .width),
+            DesignMeasure(
                 name: "readerInset", usage: "Edge of the reader", value: theme.readerInset, kind: .spacing),
             DesignMeasure(
                 name: "toastBottomInset", usage: "Below a toast, clear of the composer", value: theme.toastBottomInset,

@@ -469,6 +469,7 @@ struct InboxRow: View, Equatable {
                     .font(theme.senderFont)
                     .replacingStyle(with: colors.text)
                     .lineLimit(1)
+                    .layoutPriority(1)
                     .overlay(alignment: .leading) {
                         if unread {
                             Circle()
@@ -481,17 +482,16 @@ struct InboxRow: View, Equatable {
                     Text(thread.messages.count, format: .number)
                         .accessibilityLabel("\(thread.messages.count) messages")
                         .font(theme.metadataFont).foregroundStyle(colors.detail)
+                        .fixedSize()
                 }
                 Spacer(minLength: 0)
                 if let focus {
                     if showsCategory, let name = focus.category {
-                        Text(verbatim: name + "  ·").font(theme.metadataFont).foregroundStyle(colors.detail)
-                            .lineLimit(1).truncationMode(.tail).frame(maxWidth: 105, alignment: .trailing)
+                        note(colors) {
+                            Text(verbatim: name).lineLimit(1).frame(minWidth: 44, maxWidth: 105, alignment: .trailing)
+                        }
                     } else if focus.newerCount > 0 {
-                        let count = focus.newerCount
-                        Text(count == 1 ? "1 newer reply  ·" : "\(count) newer replies  ·")
-                            .font(theme.metadataFont.weight(.medium)).foregroundStyle(colors.detail)
-                            .lineLimit(1).fixedSize()
+                        note(colors) { newerReplies(focus.newerCount).fontWeight(.medium) }
                     }
                 }
                 Text(verbatim: (focus?.message ?? thread.latest).timestamp)
@@ -514,7 +514,7 @@ struct InboxRow: View, Equatable {
                 .lineLimit(theme.previewLines, reservesSpace: true)
         }
         .padding(.vertical, theme.rowVerticalPadding)
-        .padding(.leading, theme.rowInset + 12)
+        .padding(.leading, theme.textColumn)
         .padding(.trailing, theme.rowInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
@@ -524,12 +524,29 @@ struct InboxRow: View, Equatable {
         }
         .overlay(alignment: .bottom) {
             if !selected && !aboveSelection {
-                divider.padding(.leading, theme.rowInset + 12)
+                divider.padding(.leading, theme.textColumn)
             }
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "Unread" : "Read")
+    }
+
+    private func note(_ colors: InboxRowColors, @ViewBuilder label: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            label()
+            Text(verbatim: "·").fixedSize().accessibilityHidden(true)
+        }
+        .font(theme.metadataFont)
+        .foregroundStyle(colors.detail)
+    }
+
+    private func newerReplies(_ count: Int) -> some View {
+        let full = count == 1 ? "1 newer reply" : "\(count) newer replies"
+        return ViewThatFits(in: .horizontal) {
+            Text(verbatim: full).fixedSize()
+            Text("\(count) newer").fixedSize().accessibilityLabel(full)
+        }
     }
 
     @ViewBuilder private var divider: some View {

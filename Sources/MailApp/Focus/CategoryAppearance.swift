@@ -82,16 +82,24 @@ struct CategoryLabel: View {
 }
 
 struct CategoryAppearancePicker: View {
+    private enum Choice: Hashable {
+        case emoji(String)
+        case customEmoji
+        case color(CategoryColor)
+    }
+
     @Binding var appearance: CategoryAppearance
+    var focusesSelection = false
+    @FocusState private var focused: Choice?
     @State private var enteringEmoji = false
     @State private var input = ""
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 2, verticalSpacing: 6) {
+        Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 8) {
             GridRow {
                 Text("Emoji").padding(.trailing, 6)
                 ForEach(CategoryAppearance.emojiChoices, id: \.self) { emoji in
-                    choice(selected: appearance.emoji == emoji) {
+                    choice(.emoji(emoji), selected: appearance.emoji == emoji) {
                         appearance.emoji = emoji
                     } label: {
                         Text(emoji)
@@ -103,7 +111,7 @@ struct CategoryAppearancePicker: View {
             GridRow {
                 Text("Color")
                 ForEach(CategoryColor.allCases, id: \.self) { color in
-                    choice(selected: appearance.color == color) {
+                    choice(.color(color), selected: appearance.color == color) {
                         appearance.color = color
                     } label: {
                         Circle().fill(color.tint).frame(width: 16, height: 16)
@@ -113,11 +121,16 @@ struct CategoryAppearancePicker: View {
                 }
             }
         }
+        .onAppear { if focusesSelection { focused = selectedEmoji } }
+    }
+
+    private var selectedEmoji: Choice {
+        CategoryAppearance.emojiChoices.contains(appearance.emoji) ? .emoji(appearance.emoji) : .customEmoji
     }
 
     private var customChoice: some View {
         let custom = !CategoryAppearance.emojiChoices.contains(appearance.emoji)
-        return choice(selected: custom) {
+        return choice(.customEmoji, selected: custom) {
             input = ""
             enteringEmoji = true
         } label: {
@@ -149,12 +162,13 @@ struct CategoryAppearancePicker: View {
     }
 
     private func choice(
-        selected: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View
+        _ value: Choice, selected: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View
     ) -> some View {
         Button(action: action) {
             label()
                 .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .contentShape(.rect)
+                .contentShape(.focusEffect, .circle)
                 .overlay {
                     if selected {
                         Circle().strokeBorder(.primary, lineWidth: 1.5)
@@ -162,6 +176,7 @@ struct CategoryAppearancePicker: View {
                 }
         }
         .buttonStyle(.plain)
+        .focused($focused, equals: value)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -197,6 +197,23 @@ struct ToastTests {
         #expect(toasts.controls == ["Undo settle", "Dismiss"])
     }
 
+    @Test func noticeAndCountdownActionsHaveFullHeightTargets() throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true)
+        defer { toasts.close() }
+        let size = MailTheme(density: .comfortable).toolTarget
+        workspace.run(.settle)
+        for title in ["Undo settle", "Dismiss"] {
+            let target = try #require(toasts.frame(of: title))
+            #expect(target.height >= size && target.width >= size)
+        }
+        _ = try #require(workspace.sendReply())
+        for title in ["Undo settle", "Undo Send"] {
+            let target = try #require(toasts.frame(of: title))
+            #expect(target.height >= size && target.width >= size)
+        }
+    }
+
     @Test(arguments: [1, 10])
     func undoSettleNeverTakesThePlaceOfUndoSend(delay: Int) throws {
         let workspace = Workspace()

@@ -222,6 +222,11 @@ struct MailTheme: Equatable {
 
     var previewLines: Int { density == .compact ? 1 : 2 }
     var rowInset: CGFloat { 16 }
+    var textColumn: CGFloat { rowInset + 12 }
+    var iconColumn: CGFloat { 17 }
+    var iconGap: CGFloat { 10 }
+    var categoryWidth: CGFloat { 132 }
+    var toolTarget: CGFloat { 28 }
     var rowVerticalPadding: CGFloat { density == .compact ? 7 : 12 }
     var readerInset: CGFloat { 28 }
     var composerWidth: CGFloat { 550 }

@@ -16,6 +16,8 @@ struct DesignCatalogTests {
         "rowVerticalPadding": \.rowVerticalPadding, "readerInset": \.readerInset, "composerWidth": \.composerWidth,
         "readerWidth": \.readerWidth, "toastWidth": \.toastWidth, "toastBottomInset": \.toastBottomInset,
         "toolbarHeight": \.toolbarHeight, "messagePointSize": \.messagePointSize,
+        "textColumn": \.textColumn, "iconColumn": \.iconColumn, "iconGap": \.iconGap,
+        "categoryWidth": \.categoryWidth, "toolTarget": \.toolTarget,
     ]
 
     @Test func catalogListsEveryFontAndMeasureInTheTheme() throws {

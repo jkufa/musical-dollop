@@ -1,0 +1,399 @@
+import SwiftUI
+import Testing
+
+@testable import MailApp
+@testable import MailCore
+
+@MainActor
+@Suite(.serialized)
+struct ReaderControlTests {
+    private nonisolated static let longName = "Northside Community Printmaking Workshop Newsletters and Events"
+    private nonisolated static let longSubject =
+        "A change to the entrance for this weekend’s open studio and a note about collecting prints"
+
+    private let message = MailMessage(
+        id: 1, sender: "Elena Rossi", address: "workshop@example.com", timestamp: "9:54 AM", body: .plain("Hello"))
+
+    private func thread(_ subject: String = "Plans", latest: MailMessage? = nil) -> MailThread {
+        MailThread(id: 42, subject: subject, preview: "Hello", unread: false, latest: latest ?? message)
+    }
+
+    private func workspace(_ thread: MailThread, category: String?) throws -> Workspace {
+        let workspace = Workspace(threads: [thread])
+        if let category {
+            if !workspace.categoryNames.contains(category) {
+                try workspace.saveCategory(category, appearance: CategoryAppearance(emoji: "🖼️", color: .teal))
+            }
+            workspace.categorize(thread: thread.id, as: category)
+        }
+        try #require(workspace.session.mail.focusRow(for: thread).category == category)
+        return workspace
+    }
+
+    @Test(arguments: [324, 380, 680] as [CGFloat])
+    func categoryHugsItsNameWithOneNearbyChevron(width: CGFloat) throws {
+        let thread = thread()
+        let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: width)
+        defer { app.close() }
+        let category = try app.category
+        #expect(category.frame.width < 90)
+        #expect(abs(category.frame.maxX - (width - 28)) <= 0.5)
+        #expect(category.frame.height >= 28)
+        let ink = try app.inkRuns(in: category.frame)
+        let chevron = try #require(ink.last)
+        let name = try #require(ink.dropLast().last)
+        #expect((2...8).contains(chevron.lowerBound - name.upperBound), "Ink \(ink)")
+        #expect(chevron.upperBound - chevron.lowerBound <= 10)
+        let target = category.frame.insetBy(dx: 1, dy: 1)
+        for corner in [
+            CGPoint(x: target.minX, y: target.minY), CGPoint(x: target.maxX, y: target.minY),
+            CGPoint(x: target.minX, y: target.maxY), CGPoint(x: target.maxX, y: target.maxY),
+        ] {
+            #expect(app.opensCategory(at: corner), "No target at \(corner)")
+        }
+        #expect(category.frame.maxX - chevron.upperBound <= 2)
+        let subject = CGRect(x: 44, y: 28, width: 20, height: 24)
+        let letters = CGRect(x: name.upperBound - 14, y: 28, width: 14, height: 24)
+        #expect(abs(try app.lowestInk(in: subject) - app.lowestInk(in: letters)) <= 0.5)
+    }
+
+    @Test(arguments: ["Travel", nil] as [String?])
+    func aShortCategoryLeavesRoomForTheSubjectAtMinimumWidth(name: String?) throws {
+        let thread = thread("Friday’s studio walkthrough")
+        let app = ReaderSurface(thread, in: try workspace(thread, category: name), width: 380)
+        defer { app.close() }
+        let subject = try #require(app.element(thread.subject))
+        let category = try app.category
+        #expect(subject.frame.height < 30)
+        #expect(subject.frame.maxX + 8 <= category.frame.minX)
+    }
+
+    @Test(arguments: [324, 380, 680] as [CGFloat], ["Travel", longName])
+    func longSubjectsWrapBesideTheCategory(width: CGFloat, name: String) throws {
+        let long = thread(Self.longSubject)
+        let app = ReaderSurface(long, in: try workspace(long, category: name), width: width)
+        defer { app.close() }
+        let category = try app.category
+        let subject = try #require(app.element(Self.longSubject))
+        #expect(category.frame.width <= 132)
+        #expect(abs(category.frame.maxX - (width - 28)) <= 0.5)
+        #expect(subject.frame.minX >= 26 && subject.frame.maxX + 4 <= category.frame.minX)
+        #expect(subject.frame.height > 30)
+        #expect(category.frame.midY < subject.frame.minY + 22)
+        #expect(try app.inkRuns(in: category.frame).last.map { category.frame.maxX - $0.upperBound <= 2 } == true)
+
+        let short = thread("Plans")
+        let single = ReaderSurface(short, in: try workspace(short, category: name), width: width)
+        defer { single.close() }
+        #expect(try single.category.frame.minY == category.frame.minY)
+        #expect(try single.category.frame.width == category.frame.width)
+    }
+
+    @Test(arguments: ["Travel", longName, nil] as [String?])
+    func replyingKeepsTheNameInPlaceAndHidesTheChevron(name: String?) throws {
+        let thread = thread()
+        let workspace = try workspace(thread, category: name)
+        let app = ReaderSurface(thread, in: workspace, width: 380)
+        defer { app.close() }
+        let before = try app.category
+        let ink = try app.inkRuns(in: before.frame)
+        let image = try app.image()
+        #expect(before.enabled)
+
+        workspace.run(.reply)
+        try #require(workspace.editor != nil)
+        app.layout()
+        let after = try app.category
+        #expect(!after.enabled)
+        #expect(after.frame == before.frame)
+        #expect(after.value == before.value)
+        #expect(after.help?.contains("Close the draft") == true)
+        #expect(try app.inkRuns(in: after.frame) == ink.dropLast())
+        let label = CGRect(
+            x: before.frame.minX, y: before.frame.minY,
+            width: try #require(ink.dropLast().last).upperBound - before.frame.minX, height: before.frame.height)
+        let background = image.color(at: CGPoint(x: 4, y: 4))
+        #expect(
+            try app.image().strongestColor(in: label, on: background)
+                == image.strongestColor(in: label, on: background))
+
+        workspace.run(.fold)
+        app.layout()
+        #expect(try app.category.enabled)
+        #expect(try app.inkRuns(in: before.frame) == ink)
+    }
+
+    @Test func categoryNamesItselfAndItsValue() throws {
+        let thread = thread()
+        let workspace = try workspace(thread, category: Self.longName)
+        let app = ReaderSurface(thread, in: workspace, width: 380)
+        defer { app.close() }
+        #expect(try app.category.value == Self.longName)
+        #expect(try app.category.help?.contains(Self.longName) == true)
+        workspace.categorize(thread: thread.id, as: nil)
+        app.layout()
+        #expect(try app.category.value == "Uncategorized")
+        #expect(try app.category.frame.height >= 28)
+        #expect(try app.inkRuns(in: app.category.frame).count == 2)
+    }
+
+    @Test func choicesMarkAndAssignEveryCategory() throws {
+        let thread = thread()
+        let workspace = try workspace(thread, category: "Travel")
+        var current: String? { workspace.session.mail.focusRow(for: thread).category }
+        func withChoices<Result>(_ body: (HostedView) throws -> Result) rethrows -> Result {
+            let surface = HostedView(
+                VStack { ReaderCategoryChoices(workspace: workspace, thread: thread.id, current: current) },
+                size: CGSize(width: 240, height: 320))
+            defer { surface.close() }
+            return try body(surface)
+        }
+        func choose(_ title: String) throws {
+            try withChoices { surface in
+                let choice = try #require(surface.elements.first { $0.label == title }, "Missing \(title)")
+                #expect(choice.enabled)
+                choice.press()
+                surface.layout()
+            }
+        }
+        func options() -> [String?] {
+            withChoices { $0.elements.filter { $0.role == "AXRadioButton" && $0.label != nil }.map(\.label) }
+        }
+        func checked() -> [String?] {
+            withChoices { $0.elements.filter { $0.role == "AXRadioButton" && $0.value == "1" }.map(\.label) }
+        }
+
+        #expect(options() == workspace.categoryNames + ["Uncategorized"])
+        #expect(checked() == ["Travel"])
+        try choose("Jobs")
+        #expect(current == "Jobs")
+        #expect(checked() == ["Jobs"])
+
+        try choose("Edit Appearance…")
+        #expect(workspace.session.categorySettings.editing == "Jobs")
+        #expect(workspace.focusSheetOpen)
+        workspace.focusSheetOpen = false
+
+        try choose("Uncategorized")
+        #expect(current == nil)
+        #expect(checked() == ["Uncategorized"])
+        #expect(withChoices { !$0.elements.contains { $0.label == "Edit Appearance…" } })
+        try choose("New Category…")
+        #expect(workspace.session.categorySettings.editing == nil)
+        #expect(workspace.session.categorySettings.targetThread == thread.id)
+    }
+
+    @Test func historyControlsUseTheWholeRowAtMinimumWidth() throws {
+        let thread = try #require(SampleMail.work().first)
+        let app = ReaderSurface(thread, in: try workspace(thread, category: nil), width: 380)
+        defer { app.close() }
+        let count = thread.messages.count - 1
+        let disclosure = try #require(app.element("\(count) earlier messages"))
+        let expand = try #require(app.element("Expand all earlier messages"))
+        #expect(disclosure.frame.height >= 28)
+        #expect(expand.frame.height >= 28)
+        #expect(disclosure.frame.maxX < expand.frame.minX)
+    }
+
+    @Test func longSendersKeepTheAvatarAtTheTop() throws {
+        func avatarTop(_ sender: String) throws -> (top: CGFloat, height: CGFloat) {
+            let message = MailMessage(
+                id: 1, sender: sender, address: "workshop@example.com", timestamp: "9:54 AM", body: .plain("Hello"))
+            let thread = thread(latest: message)
+            let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: 380)
+            defer { app.close() }
+            let name = try #require(app.element(sender))
+            let image = try app.image()
+            let background = image.color(at: CGPoint(x: 4, y: 4))
+            let column = CGRect(x: 45, y: name.frame.minY - 12, width: 0.5, height: 0.5)
+            let top = try #require(
+                stride(from: CGFloat.zero, to: 80, by: 0.5).first { offset in
+                    image.strongestColor(in: column.offsetBy(dx: 0, dy: offset), on: background)
+                        .differs(from: background, by: 4)
+                })
+            return (top - 12, name.frame.height)
+        }
+        let short = try avatarTop("Elena Rossi")
+        let long = try avatarTop("Elena Rossi · Northside Community Printmaking Workshop")
+        #expect(long.height > short.height * 1.9)
+        #expect(abs(long.top - short.top) <= 0.5)
+        #expect(abs(long.top) <= 2)
+    }
+
+    @Test func longAddressesStayClearOfTheImageShield() async throws {
+        try await PrivateMail.run { mail in
+            let address = "northside-community-printmaking-workshop-newsletters@mail.example.com"
+            let raw = """
+                From: Elena Rossi <\(address)>
+                To: reader@example.org
+                Subject: Prints
+                Date: Mon, 28 Dec 2026 09:54:00 +0000
+                Message-ID: <prints@example.com>
+                Content-Type: text/html; charset=utf-8
+
+                <p>Hello</p><img src="\(PictureMailbox.source("prints"))" alt="Print" width="40">
+                """
+            await mail.mailbox.replace([
+                RemoteMessage(id: "prints", threadID: "prints", raw: Data(raw.utf8), unread: true)
+            ])
+            let workspace = try await mail.connect(await mail.center())
+            await mail.refresh(workspace)
+            let thread = try #require(workspace.receivedThreads.first { $0.subject == "Prints" })
+            let title = try #require(await workspace.privacy.notice(for: thread.latest)?.title)
+            let app = ReaderSurface(thread, in: workspace, width: 380)
+            defer { app.close() }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while app.element(title) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                RunLoop.letSwiftUIApplyPendingState()
+                app.layout()
+            }
+            let shield = try #require(app.element(title)).frame
+            let line = try #require(app.element(address)).frame
+            #expect(shield.width >= 28 && shield.height >= 28)
+            #expect(line.height > 20)
+            #expect(line.maxX <= shield.minX, "Address \(line), shield \(shield)")
+            #expect(shield.maxX <= 352.5)
+        }
+    }
+}
+
+@MainActor
+private struct ReaderElement {
+    let role: String?
+    let label: String?
+    let value: String?
+    let help: String?
+    let enabled: Bool
+    let frame: CGRect
+    let children: [Any]
+    private let object: NSObject
+
+    var texts: [String] { [label, value].compactMap(\.self) }
+
+    func press() { _ = object.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) }
+
+    init?(_ object: Any?, in host: NSView) {
+        guard let object = object as? NSObject, object.responds(to: NSSelectorFromString("accessibilityFrame")),
+            let window = host.window
+        else { return nil }
+        func attribute(_ name: Selector) -> Any? {
+            object.responds(to: name) ? object.perform(name)?.takeUnretainedValue() : nil
+        }
+        let screen = (object.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue ?? .zero
+        let value = attribute(#selector(NSAccessibilityProtocol.accessibilityValue))
+        role = attribute(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String
+        label = attribute(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String
+        self.value = value as? String ?? (value as? NSNumber)?.stringValue
+        help = attribute(#selector(NSAccessibilityProtocol.accessibilityHelp)) as? String
+        enabled = (object.value(forKey: "accessibilityEnabled") as? Bool) ?? true
+        frame = host.convert(window.convertFromScreen(screen), from: nil)
+        self.object = object
+        children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
+    }
+}
+
+@MainActor
+private final class HostedView {
+    let window: NSWindow
+    let host: NSView
+
+    init(_ view: some View, size: CGSize) {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        host.appearance = NSAppearance(named: .aqua)
+        window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        self.host = host
+        layout()
+    }
+
+    var elements: [ReaderElement] {
+        func descendants(_ object: Any) -> [ReaderElement] {
+            ReaderElement(object, in: host).map { [$0] + $0.children.flatMap(descendants) } ?? []
+        }
+        return descendants(host)
+    }
+
+    func element(at point: CGPoint) -> ReaderElement? {
+        ReaderElement(
+            host.accessibilityHitTest(window.convertPoint(toScreen: host.convert(point, to: nil))), in: host)
+    }
+
+    func layout() {
+        RunLoop.letSwiftUIApplyPendingState()
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func close() {
+        #expect(!window.isVisible)
+        window.contentView = nil
+        window.close()
+    }
+}
+
+@MainActor
+private struct ReaderSurface {
+    private let surface: HostedView
+
+    init(_ thread: MailThread, in workspace: Workspace, width: CGFloat) {
+        surface = HostedView(
+            ThreadReader(thread: thread, reading: false, replying: false, workspace: workspace),
+            size: CGSize(width: width, height: 500))
+    }
+
+    func layout() { surface.layout() }
+    func close() { surface.close() }
+    func image() throws -> SurfaceImage { try SurfaceImage(surface.host) }
+
+    var category: ReaderElement {
+        get throws {
+            let trailing = CGPoint(x: surface.host.bounds.width - 28 - 12, y: 42)
+            let element = try #require(surface.element(at: trailing))
+            try #require(element.role == NSAccessibility.Role.menuButton.rawValue)
+            try #require(element.label == "Category")
+            return element
+        }
+    }
+
+    func opensCategory(at point: CGPoint) -> Bool { surface.element(at: point)?.label == "Category" }
+
+    func element(_ text: String) -> ReaderElement? {
+        let bounds = surface.host.bounds
+        return stride(from: 30, to: min(bounds.height, 300), by: 6).lazy
+            .flatMap { top in stride(from: 32, to: bounds.width - 28, by: 8).lazy.map { CGPoint(x: $0, y: top) } }
+            .compactMap { surface.element(at: $0) }
+            .first { $0.texts.contains(text) }
+    }
+
+    func lowestInk(in area: CGRect) throws -> CGFloat {
+        let image = try image()
+        let background = image.color(at: CGPoint(x: 4, y: 4))
+        return try #require(
+            stride(from: area.maxY - 0.5, through: area.minY, by: -0.5).first { top in
+                let row = CGRect(x: area.minX, y: top, width: area.width, height: 0.5)
+                return image.strongestColor(in: row, on: background).contrast(with: background) > 2
+            })
+    }
+
+    func inkRuns(in frame: CGRect) throws -> [ClosedRange<CGFloat>] {
+        let image = try image()
+        let background = image.color(at: CGPoint(x: 4, y: 4))
+        return stride(from: frame.minX, to: frame.maxX, by: 0.5)
+            .filter { left in
+                let column = CGRect(x: left, y: frame.minY, width: 0.5, height: frame.height)
+                return image.strongestColor(in: column, on: background).differs(from: background, by: 24)
+            }
+            .reduce(into: []) { runs, left in
+                if let last = runs.last, left - last.upperBound < 2 {
+                    runs[runs.count - 1] = last.lowerBound...(left + 0.5)
+                } else {
+                    runs.append(left...(left + 0.5))
+                }
+            }
+    }
+}

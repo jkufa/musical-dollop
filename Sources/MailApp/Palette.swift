@@ -7,6 +7,15 @@ struct PaletteOption: Identifiable {
 
 struct Palette: View {
     @Bindable var workspace: Workspace
+    @State private var spokenStep: MailCommand?
+    @State private var spoken: PaletteSpeech?
+    @Environment(\.announcer) private var announce
+    @Environment(\.mailTheme) private var theme
+
+    init(workspace: Workspace) {
+        self.workspace = workspace
+        _spokenStep = State(initialValue: workspace.step)
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -24,24 +33,7 @@ struct Palette: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close commands")
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    if let step = workspace.step {
-                        Button("Back", systemImage: "chevron.left") { workspace.showPalette() }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                        Text(workspace.title(for: step)).foregroundStyle(.secondary)
-                    } else {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
-                    PaletteSearch(
-                        prompt: workspace.step == nil ? "Search commands" : "Filter", step: workspace.step,
-                        showing: workspace.palette, text: $workspace.query
-                    )
-                    .padding(.bottom, 1)
-                }
-                .padding(16)
+                header
                 Divider()
                 if let preview = workspace.suggestionPreview {
                     suggestionHeader(preview)
@@ -49,11 +41,14 @@ struct Palette: View {
                 ScrollViewReader { reader in
                     let options = workspace.paletteOptions
                     let index = workspace.highlight
-                    let selected = options.indices.contains(index) ? options[index].id : nil
+                    let highlighted = options.indices.contains(index) ? options[index] : nil
+                    let selected = highlighted?.id
+                    let current = workspace.currentChoice
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(options) { option in
-                                commandButton(option, selected: selected == option.id)
+                                commandButton(
+                                    option, selected: selected == option.id, current: current == option.id)
                             }
                             if workspace.awaitingSuggestion {
                                 askingRow
@@ -63,10 +58,13 @@ struct Palette: View {
                                     .padding(18)
                             }
                         }
-                        .padding(6)
+                        .padding(PaletteLayout.listInset)
                         .id(VerticalEdge.top)
                     }
                     .frame(height: min(316, CGFloat(max(1, options.count)) * 38 + 12))
+                    .task(id: speech(for: highlighted, isCurrent: selected != nil && current == selected)) {
+                        await speak(speech(for: highlighted, isCurrent: selected != nil && current == selected))
+                    }
                     .onChange(of: selected) { _, command in
                         if let command { reader.scrollTo(command) }
                     }
@@ -96,7 +94,75 @@ struct Palette: View {
         guard workspace.step == .suggestions else { return }
         let message = workspace.suggestionPreview.map { $0.announcement ?? "" } ?? emptyMessage
         guard !message.isEmpty else { return }
-        AccessibilityNotification.Announcement(message).post()
+        spokenStep = .suggestions
+        announce(message)
+    }
+
+    private func speech(for option: PaletteOption?, isCurrent: Bool) -> PaletteSpeech? {
+        guard workspace.palette else { return nil }
+        if let option {
+            let name = option.title.withoutEllipsis
+            return PaletteSpeech(
+                step: workspace.step, command: option.id, message: isCurrent ? name + ", current category" : name)
+        }
+        let unavailable = workspace.step == .suggestions && workspace.suggestionPreview == nil
+        guard workspace.results.isEmpty, !workspace.awaitingSuggestion, !unavailable else { return nil }
+        return PaletteSpeech(step: workspace.step, command: nil, message: emptyMessage)
+    }
+
+    private func speak(_ speech: PaletteSpeech?) async {
+        guard let speech else { return }
+        do { try await Task.sleep(for: PaletteSpeech.pause) } catch { return }
+        guard speech != spoken else { return }
+        let arrived = spokenStep != speech.step
+        spoken = speech
+        spokenStep = speech.step
+        announce(arrived ? stepTitle + ". " + speech.message : speech.message)
+    }
+
+    private var stepTitle: String { workspace.step.map { workspace.title(for: $0).withoutEllipsis } ?? "Commands" }
+
+    private var header: some View {
+        HStack(spacing: PaletteLayout.iconGap) {
+            if workspace.step == nil {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(theme.colors.secondaryText)
+                    .frame(width: PaletteLayout.iconColumn)
+                    .accessibilityHidden(true)
+            } else {
+                Button("Back", systemImage: "chevron.left") { workspace.showPalette() }
+                    .buttonStyle(ToolbarIconStyle())
+                    .help("Back to commands")
+                    .padding(.horizontal, (PaletteLayout.iconColumn - theme.toolTarget) / 2)
+                Text(stepTitle)
+                    .font(.title3.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+                Divider().frame(height: 16)
+            }
+            PaletteSearch(
+                prompt: workspace.step == nil ? "Search commands" : "Filter", name: searchName, step: workspace.step,
+                showing: workspace.palette, text: $workspace.query
+            )
+            .padding(.bottom, 1)
+        }
+        .padding(.horizontal, PaletteLayout.listInset + PaletteLayout.rowInset)
+        .frame(height: PaletteLayout.headerHeight)
+    }
+
+    private var searchName: String {
+        switch workspace.step {
+        case nil: "Search commands"
+        case .move: "Filter categories"
+        case .jump: "Filter sections"
+        case .undoSend: "Filter messages to undo"
+        case .suggestions: "Filter suggestions"
+        case .snooze: "Filter snooze times"
+        case .followUp: "Filter reminder times"
+        case .schedule: "Filter send times"
+        default: "Filter"
+        }
     }
 
     private var askingRow: some View {
@@ -117,7 +183,7 @@ struct Palette: View {
         if workspace.step == .suggestions && workspace.suggestionPreview == nil {
             return "Suggestions for this email are no longer available."
         }
-        return "No matching commands"
+        return workspace.step == nil ? "No matching commands" : "No matches"
     }
 
     private func suggestionHeader(_ preview: SuggestionPreview) -> some View {
@@ -143,12 +209,12 @@ struct Palette: View {
         .padding(.bottom, 4)
     }
 
-    private func commandButton(_ option: PaletteOption, selected: Bool) -> some View {
+    private func commandButton(_ option: PaletteOption, selected: Bool, current: Bool) -> some View {
         let command = option.id
         return CommandRow(
             command: command, title: option.title, selected: selected,
             showsReturn: selected && (!workspace.query.isEmpty || workspace.step == .suggestions),
-            appearance: workspace.appearance(for:)
+            current: current, appearance: workspace.appearance(for:)
         ) {
             if case .suggestion = command, JevMessageActions.isRepeatedClick() { return }
             workspace.run(command)
@@ -156,8 +222,29 @@ struct Palette: View {
     }
 }
 
+private enum PaletteLayout {
+    static let listInset: CGFloat = 6
+    static let rowInset: CGFloat = 12
+    static let iconColumn: CGFloat = 20
+    static let iconGap: CGFloat = 8
+    static let headerHeight: CGFloat = 52
+}
+
+private struct PaletteSpeech: Equatable {
+    static let pause = Duration.milliseconds(250)
+
+    let step: MailCommand?
+    let command: MailCommand?
+    let message: String
+}
+
+extension String {
+    fileprivate var withoutEllipsis: String { hasSuffix("…") ? String(dropLast()) : self }
+}
+
 private struct PaletteSearch: NSViewRepresentable {
     let prompt: String
+    let name: String
     let step: MailCommand?
     let showing: Bool
     @Binding var text: String
@@ -167,6 +254,7 @@ private struct PaletteSearch: NSViewRepresentable {
     func updateNSView(_ field: PaletteField, context: Context) {
         field.edited = { text = $0 }
         field.placeholderString = prompt
+        field.setAccessibilityLabel(name)
         field.appearance = NSAppearance(named: context.environment.colorScheme == .dark ? .darkAqua : .aqua)
         let stepped = field.step != step
         field.step = step
@@ -224,46 +312,94 @@ struct CommandRow: View {
     let title: String
     let selected: Bool
     var showsReturn = false
+    var current = false
     let appearance: (String) -> CategoryAppearance
     let action: () -> Void
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
-        let colors = theme.colors.commandSelection
         Button(action: action) {
-            HStack {
-                switch command {
-                case .category(let name), .categorize(.some(let name)):
-                    categoryLabel(name).lineLimit(1)
-                default:
-                    Image(systemName: command.symbol)
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
-                    if case .suggestion(.categorize(let name), _) = command {
-                        Text("Categorize as \(categoryLabel(name).text)").lineLimit(1)
-                    } else {
-                        Text(title).lineLimit(1)
-                    }
-                }
-                Spacer()
+            HStack(spacing: PaletteLayout.iconGap) {
+                icon.frame(width: PaletteLayout.iconColumn)
+                name.lineLimit(1)
+                Spacer(minLength: 0)
                 Text(showsReturn ? "↩" : command.paletteHint)
                     .foregroundStyle(
-                        selected ? AnyShapeStyle(colors.detail) : AnyShapeStyle(theme.colors.secondaryText))
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 7).fill(colors.fill).strokeBorder(colors.outline)
+                        selected
+                            ? AnyShapeStyle(theme.colors.commandSelection.detail)
+                            : AnyShapeStyle(theme.colors.secondaryText))
+                if current {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .accessibilityHidden(true)
                 }
             }
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CommandRowStyle(selected: selected))
+        .accessibilityValue(current ? "Current category" : "", isEnabled: current)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func categoryLabel(_ name: String) -> CategoryLabel {
-        CategoryLabel(name: name, appearance: appearance(name), highlighted: selected)
+    private var category: String? {
+        switch command {
+        case .category(let name), .categorize(.some(let name)): name
+        default: nil
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let category {
+            Text(verbatim: appearance(category).emoji).fixedSize().accessibilityHidden(true)
+        } else {
+            Image(systemName: command.symbol).accessibilityHidden(true)
+        }
+    }
+
+    private var name: Text {
+        if let category {
+            let name = Text(verbatim: category)
+            return selected ? name : name.foregroundStyle(appearance(category).color.label)
+        }
+        if case .suggestion(.categorize(let name), _) = command {
+            let label = CategoryLabel(name: name, appearance: appearance(name), highlighted: selected)
+            return Text("Categorize as \(label.text)")
+        }
+        return Text(title)
+    }
+}
+
+private struct CommandRowStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        CommandRowSurface(label: configuration.label, selected: selected, pressed: configuration.isPressed)
+    }
+}
+
+private struct CommandRowSurface<Content: View>: View {
+    let label: Content
+    let selected: Bool
+    let pressed: Bool
+    @State private var hovering = false
+    @Environment(\.mailTheme) private var theme
+
+    private var feedback: AnyShapeStyle {
+        if pressed { return AnyShapeStyle(.quaternary) }
+        return hovering && !selected ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)
+    }
+
+    var body: some View {
+        let colors = theme.colors.commandSelection
+        let shape = RoundedRectangle(cornerRadius: 7)
+        label
+            .padding(.horizontal, PaletteLayout.rowInset)
+            .frame(height: 36)
+            .background {
+                if selected { shape.fill(colors.fill).strokeBorder(colors.outline) }
+                shape.fill(feedback)
+            }
+            .contentShape(.rect)
+            .contentShape(.focusEffect, shape)
+            .onHover { hovering = $0 }
     }
 }

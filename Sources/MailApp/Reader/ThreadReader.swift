@@ -60,17 +60,18 @@ struct ThreadReader: View {
     }
 
     private var subject: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(verbatim: thread.subject)
                 .font(theme.subjectFont)
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 6)
             if let workspace {
                 Spacer(minLength: 8)
                 ReaderCategory(workspace: workspace, thread: thread)
+                    .layoutPriority(1)
             }
         }
-        .padding(.bottom, 6)
     }
 
     private func column(@ViewBuilder content: () -> some View) -> some View {
@@ -196,17 +197,23 @@ private struct EarlierMessages: View {
                         DisclosureChevron(expanded: visible)
                             .animation(motion.feedback, value: visible)
                     }
+                    .frame(minHeight: theme.toolTarget)
+                    .contentShape(.rect)
                 }
                 .accessibilityValue(visible ? "Expanded" : "Collapsed")
                 .help(visible ? "Hide earlier messages" : "Show earlier messages")
                 Spacer()
-                Button(allExpanded ? "Collapse All" : "Expand All") {
+                Button {
                     history.toggleAll(messages)
+                } label: {
+                    Text(allExpanded ? "Collapse All" : "Expand All")
+                        .frame(minHeight: theme.toolTarget)
+                        .contentShape(.rect)
                 }
                 .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
             }
             .buttonStyle(.borderless)
-            .padding(.vertical, 8)
+            .padding(.vertical, 2)
             Divider()
         }
 
@@ -283,7 +290,7 @@ private struct ReaderHeader: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if expanded, let workspace {
-                ImageShield(workspace: workspace, message: message).padding(.bottom, 13)
+                ImageShield(workspace: workspace, message: message).padding(.bottom, 8)
             }
         }
         .contextMenu {
@@ -339,7 +346,7 @@ private struct MessageHeader: View {
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Text(verbatim: initials)
                 .font(theme.metadataFont.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -369,7 +376,9 @@ private struct MessageHeader: View {
                 Text(verbatim: expanded ? message.address : snippet)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(expanded ? 2 : 1)
+                    .truncationMode(expanded ? .middle : .tail)
+                    .padding(.trailing, expanded ? theme.toolTarget + 4 : 0)
             }
         }
         .padding(.vertical, 15)

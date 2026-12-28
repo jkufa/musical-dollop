@@ -1,0 +1,357 @@
+import AppKit
+import MailCore
+import SwiftUI
+import Testing
+
+@testable import MailApp
+
+@MainActor
+@Suite(.serialized)
+struct PaletteFeedbackTests {
+    @Test func undoHasOneNameInTheMenuPaletteAndToast() throws {
+        let workspace = Workspace()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: Announcements())
+        defer { toasts.close() }
+        func expectUndo(_ name: String) {
+            #expect(workspace.title(for: .undo) == name)
+            #expect(workspace.paletteOptions.first { $0.id == .undo }?.title == name)
+            #expect(toasts.buttons.contains { $0.name == name })
+        }
+        let source = workspace.inbox.selected
+        workspace.run(.settle)
+        expectUndo("Undo settle")
+        workspace.showPalette(step: .move)
+        workspace.run(.categorize("Travel"))
+        expectUndo("Undo change")
+        workspace.run(.undo)
+        #expect(workspace.title(for: .undo) == "Undo settle")
+        workspace.run(.file(.projects))
+        expectUndo("Undo filing")
+        workspace.run(.undo)
+        workspace.run(.undo)
+        #expect(workspace.inbox.selected == source)
+        #expect(!workspace.enabled(.undo))
+    }
+
+    @Test func undoStaysSearchableByFiling() {
+        let workspace = Workspace()
+        workspace.run(.settle)
+        workspace.showPalette()
+        workspace.query = "filing"
+        #expect(workspace.results == [.undo])
+        workspace.query = "settle"
+        #expect(workspace.results.first == .settle)
+    }
+
+    @Test(arguments: [String?.none, "Travel"], [false, true])
+    func onlyTheCurrentCategoryIsCheckedWhileTheHighlightMoves(category: String?, dark: Bool) async throws {
+        let workspace = Workspace()
+        workspace.showPalette(step: .move)
+        #expect(workspace.currentChoice == .categorize(nil))
+        if let category {
+            workspace.run(.categorize(category))
+            #expect(workspace.currentChoice == nil)
+            workspace.showPalette(step: .move)
+        }
+        let choice = MailCommand.categorize(category)
+        #expect(workspace.currentChoice == choice)
+        #expect(workspace.highlight == 0 && workspace.results.first != choice)
+        let row = try #require(workspace.results.firstIndex(of: choice))
+        let surface = OffscreenSurface(
+            Palette(workspace: workspace).background(.background).transaction { $0.disablesAnimations = true },
+            size: CGSize(width: 910, height: 550), dark: dark)
+        defer { surface.close() }
+        for highlight in [0, row] {
+            workspace.highlight = highlight
+            let image = try await surface.updatedImage()
+            let checked = workspace.results.indices.prefix(8).filter { index in
+                let top = 159 + CGFloat(index) * 38
+                let background = image.color(at: CGPoint(x: 640, y: top + 18))
+                let mark = image.strongestColor(
+                    in: CGRect(x: 656, y: top + 8, width: 18, height: 20), on: background)
+                return mark.contrast(with: background) >= 4.5
+            }
+            #expect(checked == [row])
+        }
+    }
+
+    @Test func theCheckmarkIsSpokenApartFromSelection() {
+        func row(current: Bool, selected: Bool) -> FeedbackSurface.Control? {
+            let row = CommandRow(
+                command: .categorize("Travel"), title: "Travel", selected: selected, current: current,
+                appearance: CategoryAppearance.suggested, action: { () })
+            let surface = FeedbackSurface(row, announcements: Announcements())
+            defer { surface.close() }
+            return surface.buttons.first
+        }
+        for selected in [false, true] {
+            let current = row(current: true, selected: selected)
+            #expect(current?.name == "Travel" && current?.value == "Current category")
+            #expect(current?.selected == selected)
+            let other = row(current: false, selected: selected)
+            #expect(other?.name == "Travel" && other?.value != "Current category")
+            #expect(other?.selected == selected)
+        }
+    }
+
+    @Test func theCurrentCategoryBelongsToTheTargetedThread() throws {
+        let workspace = Workspace()
+        let target = try #require(workspace.inbox.selected?.id)
+        workspace.showPalette(step: .move)
+        workspace.run(.categorize("Travel"))
+        workspace.showPalette(step: .move)
+        workspace.select(4)
+        #expect(workspace.inbox.selected?.id != target)
+        #expect(workspace.currentChoice == .categorize("Travel"))
+        #expect(workspace.results.isEmpty)
+    }
+
+    @Test func everyStepNamesItsField() throws {
+        let workspace = Workspace()
+        workspace.showPalette()
+        let surface = FeedbackSurface(Palette(workspace: workspace), announcements: Announcements())
+        defer { surface.close() }
+        let steps: [(MailCommand?, String)] = [
+            (nil, "Search commands"), (.move, "Filter categories"), (.jump, "Filter sections"),
+            (.snooze, "Filter snooze times"), (.followUp, "Filter reminder times"), (nil, "Search commands"),
+        ]
+        let field = try #require(surface.paletteField)
+        for (step, name) in steps {
+            workspace.showPalette(step: step)
+            surface.layout()
+            #expect(surface.paletteField === field)
+            #expect(field.accessibilityLabel() == name)
+        }
+    }
+
+    @Test func highlightSpeechWaitsForMovementToSettle() async throws {
+        let workspace = Workspace()
+        workspace.showPalette(step: .move)
+        workspace.run(.categorize("Travel"))
+        workspace.showPalette(step: .move)
+        let announcements = Announcements()
+        let surface = FeedbackSurface(Palette(workspace: workspace), announcements: announcements)
+        defer { surface.close() }
+        let first = try #require(workspace.paletteOptions.first?.title)
+        try await surface.settle()
+        #expect(announcements.messages == [first])
+        let travel = try #require(workspace.results.firstIndex(of: .categorize("Travel")))
+        for _ in 0..<travel {
+            workspace.moveHighlight(by: 1)
+            surface.layout()
+        }
+        try await surface.settle()
+        #expect(announcements.messages == [first, "Travel, current category"])
+        for text in ["t", "tr", "tra"] {
+            workspace.query = text
+            surface.layout()
+        }
+        workspace.query = "travel"
+        try await surface.settle()
+        #expect(announcements.messages == [first, "Travel, current category"])
+        workspace.query = "nothing here"
+        try await surface.settle()
+        #expect(announcements.messages.last == "No matches")
+        workspace.showPalette()
+        try await surface.settle()
+        #expect(announcements.messages.last == "Commands. Jump to section")
+        #expect(announcements.messages.count == 4)
+    }
+
+    @Test(arguments: [MailCommand?.none, .move, .jump])
+    func paletteFitsTheSmallestWindow(step: MailCommand?) throws {
+        let workspace = Workspace()
+        workspace.showPalette(step: step)
+        let surface = OffscreenSurface(
+            Palette(workspace: workspace).background(.background).transaction { $0.disablesAnimations = true },
+            size: CGSize(width: 910, height: 550), dark: false)
+        defer { surface.close() }
+        let image = try surface.image()
+        let scrim = image.color(at: CGPoint(x: 10, y: 545))
+        #expect(!image.color(at: CGPoint(x: 455, y: 545)).differs(from: scrim, by: 12))
+        #expect(image.color(at: CGPoint(x: 455, y: 110)).differs(from: scrim, by: 12))
+    }
+
+    @Test func resultsAreAnnouncedOnceAndNeverReplayed() {
+        let workspace = Workspace()
+        let announcements = Announcements()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        workspace.run(.settle)
+        toasts.layout()
+        #expect(announcements.messages == ["Settled"])
+        workspace.run(.space(.personal))
+        toasts.layout()
+        workspace.run(.space(.work))
+        toasts.layout()
+        #expect(announcements.messages == ["Settled"])
+        toasts.close()
+        let reopened = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { reopened.close() }
+        #expect(reopened.buttons.contains { $0.name == "Undo settle" })
+        #expect(announcements.messages == ["Settled"])
+        workspace.run(.settle)
+        reopened.layout()
+        #expect(announcements.messages == ["Settled", "Settled"])
+    }
+
+    @Test func aCountdownIsAnnouncedAtItsStartOnly() async throws {
+        let workspace = Workspace()
+        let announcements = Announcements()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { toasts.close() }
+        workspace.run(.reply)
+        workspace.editor?.draft.body = "Tomorrow works."
+        workspace.undoDelay = 20
+        workspace.send()
+        toasts.layout()
+        let start = "Queued and settled · Simulation. Sending in 20 seconds."
+        #expect(announcements.messages == [start])
+        for _ in 0..<12 {
+            try await Task.sleep(for: .milliseconds(100))
+            toasts.layout()
+        }
+        workspace.run(.space(.personal))
+        toasts.layout()
+        workspace.run(.space(.work))
+        toasts.layout()
+        let notice = try #require(workspace.session.notice)
+        workspace.session.notice = MailNotice(notice.text, delivery: notice.delivery)
+        toasts.layout()
+        #expect(announcements.messages == [start])
+        workspace.process(now: try #require(workspace.session.outbox.first).due)
+        toasts.layout()
+        #expect(announcements.messages == [start, "Sent · Simulation"])
+    }
+
+    @Test func persistentErrorsAreUrgentAndSpokenOnce() {
+        let workspace = Workspace()
+        let announcements = Announcements()
+        workspace.storageWarning = "Couldn’t open saved mail."
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        #expect(announcements.messages == ["Error: Couldn’t open saved mail."])
+        for _ in 0..<3 {
+            workspace.session.notice = MailNotice("Can’t check delivery. Check the Outbox.", isError: true)
+            toasts.layout()
+        }
+        toasts.close()
+        let reopened = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { reopened.close() }
+        #expect(
+            announcements.messages
+                == ["Error: Couldn’t open saved mail.", "Error: Can’t check delivery. Check the Outbox."])
+        #expect(announcements.urgent == [true, true])
+        workspace.storageWarning = nil
+        reopened.layout()
+        workspace.storageWarning = "Couldn’t open saved mail."
+        reopened.layout()
+        #expect(announcements.messages.count == 3)
+    }
+
+    @Test func anErrorFromAnotherSpaceIsHeardWhenItFirstAppears() {
+        let workspace = Workspace()
+        let announcements = Announcements()
+        let toasts = FeedbackSurface(MailToasts(workspace: workspace), announcements: announcements)
+        defer { toasts.close() }
+        workspace.personal.notice = MailNotice("Couldn’t send a message.", isError: true)
+        toasts.layout()
+        #expect(announcements.messages.isEmpty)
+        for space in [MailSpace.personal, .work, .personal] {
+            workspace.run(.space(space))
+            toasts.layout()
+        }
+        #expect(announcements.messages == ["Error: Couldn’t send a message."])
+    }
+}
+
+@MainActor
+private final class Announcements {
+    private(set) var messages: [String] = []
+    private(set) var urgent: [Bool] = []
+
+    var announcer: Announcer {
+        Announcer { message, urgent in
+            self.messages.append(message)
+            self.urgent.append(urgent)
+        }
+    }
+}
+
+@MainActor
+private struct FeedbackSurface {
+    struct Control {
+        let name: String
+        let value: String?
+        let selected: Bool
+    }
+
+    private let window: NSWindow
+    private let host: NSView
+
+    init(_ content: some View, announcements: Announcements) {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 0, width: 910, height: 550)
+        host = NSHostingView(
+            rootView:
+                content
+                .environment(\.announcer, announcements.announcer)
+                .environment(\._accessibilityReduceMotion, true)
+                .environment(\.accessibilityEnabled, true)
+                .frame(width: frame.width, height: frame.height))
+        window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        layout()
+    }
+
+    var paletteField: PaletteField? {
+        func find(in view: NSView) -> PaletteField? {
+            view as? PaletteField ?? view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        return find(in: host)
+    }
+
+    var buttons: [Control] {
+        layout()
+        return controls(in: host)
+    }
+
+    func layout() {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func settle() async throws {
+        layout()
+        for _ in 0..<6 {
+            try await Task.sleep(for: .milliseconds(100))
+            layout()
+        }
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    private func controls(in element: Any) -> [Control] {
+        guard let element = element as? NSObject else { return [] }
+        func attribute(_ name: Selector) -> Any? {
+            element.responds(to: name) ? element.perform(name)?.takeUnretainedValue() : nil
+        }
+        let role = attribute(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String
+        let name = [
+            #selector(NSAccessibilityProtocol.accessibilityLabel),
+            #selector(NSAccessibilityProtocol.accessibilityTitle),
+        ]
+        .lazy.compactMap { attribute($0) as? String }.first { !$0.isEmpty }
+        let value = attribute(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String
+        let selected =
+            element.responds(to: #selector(NSAccessibilityProtocol.isAccessibilitySelected))
+            && element.value(forKey: "accessibilitySelected") as? Bool == true
+        let children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
+        let own =
+            role == NSAccessibility.Role.button.rawValue
+            ? [Control(name: name ?? "", value: value, selected: selected)] : []
+        return own + children.flatMap(controls)
+    }
+}

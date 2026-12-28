@@ -13,7 +13,7 @@ struct CommandGuide: View {
             }
             Divider()
             HStack {
-                Text("⌘ Command     ⌥ Option     ⌃ Control     ⇧ Shift     ⇥ Tab     ↩ Return")
+                Text("⌃ Control     ⌥ Option     ⇧ Shift     ⌘ Command     ⇥ Tab     ↩ Return")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Done") { dismiss() }
@@ -57,7 +57,7 @@ struct CommandGuide: View {
                 row(.toggleFocus, "Add to or remove from Focus")
                 row(.suggestions, "Delight suggestions")
                 row(.move)
-                row(.undo, "Undo change")
+                row(.undo, "Undo filing or change")
                 row("Create rule, block or unsubscribe", "•••")
             }
             group("View", symbol: "sidebar.left") {
@@ -85,7 +85,7 @@ struct CommandGuide: View {
             group("Drafts and timing", symbol: "clock") {
                 row(MailCommand.snooze.label, "⌘K or •••")
                 row(MailCommand.followUp.label, "⌘K or •••")
-                row("Resume writing", "Drafts")
+                row("Resume writing", "↩ in Drafts")
                 row("Manage sends", "Outbox")
                 row("Change a reminder", "Reminders")
                 note("Change the Undo Send delay in the Message menu.")
@@ -95,9 +95,12 @@ struct CommandGuide: View {
 
     private func group<Content: View>(_ title: String, symbol: String, @ViewBuilder rows: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: symbol)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 20).accessibilityHidden(true)
+                Text(title).accessibilityAddTraits(.isHeader)
+            }
+            .font(.headline)
+            .frame(height: 20)
             Divider()
             rows()
         }

@@ -102,7 +102,9 @@ private struct ReviewRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help(expanded ? "Hide preview" : "Show preview")
-                .accessibilityLabel((expanded ? "Hide preview of " : "Show preview of ") + item.subject)
+                .accessibilityLabel(
+                    (expanded ? "Hide preview of " : "Show preview of ")
+                        + (item.subject.isEmpty ? "email with no subject" : item.subject))
             }
             if expanded {
                 let text = preview()

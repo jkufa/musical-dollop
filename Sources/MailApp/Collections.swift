@@ -152,7 +152,12 @@ extension Workspace {
 struct CollectionList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
-    @FocusState private var searching: Bool
+
+    private var query: Binding<String> {
+        Binding(
+            get: { workspace.session.collectionSearch ?? "" },
+            set: { workspace.session.collectionSearch = $0 })
+    }
 
     private var selection: Binding<String?> {
         Binding(
@@ -164,46 +169,45 @@ struct CollectionList: View {
 
     var body: some View {
         if workspace.session.collectionSearch != nil {
-            HStack {
-                TextField(
-                    "Search this section",
-                    text: Binding(
-                        get: { workspace.session.collectionSearch ?? "" },
-                        set: { workspace.session.collectionSearch = $0 })
-                )
-                .focused($searching)
-                .modifier(
-                    FieldFocus(
-                        workspace: workspace, value: true, trigger: .search(workspace.session.searchRequest),
-                        resting: false,
-                        focus: $searching)
-                )
-                .textFieldStyle(.plain)
-                .onSubmit { searching = false }
-                .onExitCommand { workspace.session.collectionSearch = nil }
-                Button("Close search", systemImage: "xmark.circle.fill") { workspace.session.collectionSearch = nil }
-                    .buttonStyle(.borderless).labelStyle(.iconOnly)
+            SearchBar(workspace: workspace, text: query) {
+                workspace.session.collectionSearch = nil
             }
-            .padding(12)
             Divider()
         }
         ScrollViewReader { proxy in
             List(workspace.collectionItems, selection: selection) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title).font(theme.senderFont).lineLimit(1)
-                    Text(verbatim: item.subject).font(theme.listSubjectFont).lineLimit(1)
-                    Text(verbatim: item.detail).font(theme.previewFont)
-                        .foregroundStyle(.secondary).lineLimit(theme.previewLines)
-                }
-                .padding(.vertical, theme.rowVerticalPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .tag(item.id)
+                CollectionRow(item: item)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 0))
+                    .tag(item.id)
             }
             .listStyle(.inset)
             .onChange(of: selection.wrappedValue, initial: true) { _, value in
                 if let value { proxy.scrollTo(value) }
             }
         }
+    }
+}
+
+private struct CollectionRow: View {
+    let item: CollectionItem
+    @Environment(\.mailTheme) private var theme
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: item.title).font(theme.senderFont).lineLimit(1)
+            Text(verbatim: item.subject).font(theme.listSubjectFont).lineLimit(1)
+            Text(verbatim: item.detail).font(theme.previewFont)
+                .foregroundStyle(detail)
+                .lineLimit(theme.previewLines)
+        }
+        .padding(.vertical, theme.rowVerticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var detail: AnyShapeStyle {
+        prominence == .increased
+            ? AnyShapeStyle(.primary.opacity(0.9)) : AnyShapeStyle(theme.colors.inboxRow(.ordinary).detail)
     }
 }
 
@@ -354,15 +358,25 @@ private struct DraftPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("From  \(draft.from ?? sender)")
-            Text("To  \(draft.recipient)")
-            if !draft.copies.isEmpty { Text("Cc  \(draft.copies)") }
-            if !draft.blindCopies.isEmpty { Text("Bcc  \(draft.blindCopies)") }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+                field("From", draft.from ?? sender)
+                field("To", draft.recipient)
+                if !draft.copies.isEmpty { field("Cc", draft.copies) }
+                if !draft.blindCopies.isEmpty { field("Bcc", draft.blindCopies) }
+            }
             ForEach(Array(draft.attachmentNames.enumerated()), id: \.offset) { _, name in
                 Label(name, systemImage: "paperclip")
             }
             Divider().padding(.vertical, 8)
             Text(verbatim: draft.body).font(theme.messageFont)
         }.textSelection(.enabled)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(verbatim: value.isEmpty ? "No recipient" : value)
+                .foregroundStyle(value.isEmpty ? .secondary : .primary)
+        }
     }
 }

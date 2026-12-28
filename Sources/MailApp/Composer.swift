@@ -9,106 +9,190 @@ struct Composer: View {
     @FocusState private var activeHeader: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            identity
-            Divider()
-            field("To", text: $editor.draft.recipient)
-            if editor.extraFields {
-                field("Cc", text: $editor.draft.copies)
-                field("Bcc", text: $editor.draft.blindCopies)
-            }
-            if editor.draft.threadID == nil {
-                field("Subject", text: $editor.draft.subject)
-            } else if !workspace.showsConversation {
-                Text(verbatim: editor.draft.subject).font(.headline).lineLimit(2)
-            }
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            header
             Divider()
             DraftText(editor: editor, covered: workspace.palette)
-                .frame(minHeight: 68, idealHeight: 128, maxHeight: editor.draft.threadID == nil ? .infinity : 170)
+                .frame(minHeight: 68, idealHeight: bodyHeight(128), maxHeight: isReply ? bodyHeight(170) : .infinity)
             AttachmentStrip(editor: editor)
+            if !workspace.sendingAllowed { pausedStatus }
             actions
         }
         .padding(16)
-        .frame(maxWidth: editor.draft.threadID == nil ? theme.composerWidth : .infinity)
+        .frame(maxWidth: isReply ? .infinity : theme.composerWidth)
         .onChange(of: workspace.session.searchRequest) { editor.bodyView.focusOnOpen = false }
         .onChange(of: activeHeader) { _, field in editor.editingHeader = field != nil }
         .onDisappear { editor.editingHeader = false }
     }
 
+    private static let spacing: CGFloat = 10
+    private static let iconInset: CGFloat = 6
+
+    private var isReply: Bool { editor.draft.threadID != nil }
+
     private var openingHeader: String? {
-        editor.draft.threadID == nil && editor.draft.recipient.isEmpty ? "To" : nil
+        !isReply && editor.draft.recipient.isEmpty ? "To" : nil
     }
 
-    private var identity: some View {
-        HStack {
-            Text("From").foregroundStyle(.secondary)
-            let sender = editor.draft.from ?? workspace.defaultSender
-            if workspace.connection?.alias != nil || !workspace.senderChoices.contains(sender) {
-                Menu {
-                    ForEach(workspace.senderChoices, id: \.self) { choice in
-                        Button(choice) { editor.draft.from = choice }
-                    }
-                } label: {
-                    if workspace.senderChoices.contains(sender) {
-                        Text(verbatim: sender)
-                    } else {
-                        Text("Choose a sender")
-                    }
-                }.menuStyle(.borderlessButton).fixedSize().font(theme.senderFont)
-            } else {
-                Text(verbatim: sender).font(theme.senderFont)
+    private func bodyHeight(_ height: CGFloat) -> CGFloat {
+        workspace.sendingAllowed ? height : height - theme.toolTarget - Self.spacing
+    }
+
+    private var header: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
+            row("From") {
+                SenderPicker(workspace: workspace, editor: editor)
+                Spacer(minLength: 0)
+                if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty { copiesToggle }
+                ToolButton(.fold, workspace: workspace).padding(.trailing, -Self.iconInset)
             }
-            Spacer(minLength: 4)
-            if editor.draft.copies.isEmpty && editor.draft.blindCopies.isEmpty {
-                Button("Cc, Bcc") { editor.extraFields.toggle() }.buttonStyle(.borderless)
+            row("To") {
+                field("To", text: $editor.draft.recipient)
             }
-            ToolButton(.fold, workspace: workspace)
+            if editor.extraFields {
+                row("Cc") { field("Cc", text: $editor.draft.copies) }
+                row("Bcc") { field("Bcc", text: $editor.draft.blindCopies) }
+            }
+            if !isReply {
+                row("Subject") { field("Subject", text: $editor.draft.subject) }
+            } else if !workspace.showsConversation {
+                row("Subject") {
+                    Text(verbatim: editor.draft.subject).fontWeight(.semibold).lineLimit(2)
+                        .help(editor.draft.subject)
+                }
+            }
         }
+    }
+
+    private func row(_ label: String, @ViewBuilder value: () -> some View) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
+            HStack(alignment: .firstTextBaseline, spacing: 8, content: value)
+                .frame(maxWidth: .infinity, minHeight: theme.toolTarget, alignment: .leading)
+        }
+    }
+
+    private var copiesToggle: some View {
+        let title = editor.extraFields ? "Hide Cc and Bcc" : "Show Cc and Bcc"
+        return Button {
+            editor.extraFields.toggle()
+        } label: {
+            ZStack(alignment: .trailing) {
+                Text("Cc, Bcc").opacity(editor.extraFields ? 0 : 1)
+                Text("Hide").opacity(editor.extraFields ? 1 : 0)
+            }
+            .frame(minHeight: theme.toolTarget)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private func field(_ label: String, text: Binding<String>) -> some View {
-        HStack {
-            Text(label).foregroundStyle(.secondary)
-            TextField("", text: text).accessibilityLabel(label)
-                .textFieldStyle(.plain)
-                .labelsHidden()
-                .focused($activeHeader, equals: label)
-                .modifier(
-                    FieldFocus(
-                        workspace: workspace, value: label, opens: label == openingHeader, trigger: .draft(editor.id),
-                        resting: nil, focus: $activeHeader))
+        TextField("", text: text).accessibilityLabel(label)
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .focused($activeHeader, equals: label)
+            .modifier(
+                FieldFocus(
+                    workspace: workspace, value: label, opens: label == openingHeader, trigger: .draft(editor.id),
+                    resting: nil, focus: $activeHeader))
+    }
+
+    private var pausedStatus: some View {
+        HStack(spacing: 8) {
+            Label("Sending is paused", systemImage: "pause.circle").foregroundStyle(.secondary)
+            Button("Enable Sending…") { workspace.accounts?.presented = true }
+                .controlSize(.small)
+                .help("Open account settings to enable sending")
         }
+        .font(theme.metadataFont)
+        .fixedSize()
+        .frame(height: theme.toolTarget)
     }
 
     private var actions: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 2) {
             Button {
                 workspace.send()
             } label: {
                 Label(workspace.settlesOnSend ? "Send & Settle" : "Send", systemImage: "paperplane")
             }
             .buttonStyle(.borderedProminent)
-            .help(workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)")
+            .fixedSize()
+            .help(sendHelp)
             .disabled(!editor.ready || !workspace.canSendDraft)
+            .padding(.trailing, 6)
             ToolButton(.schedule, workspace: workspace)
             AttachButton(editor: editor)
-            Spacer(minLength: 0)
-            if let connection = workspace.connection {
-                Button(connection.sendingEnabled ? connection.identity.provider.rawValue : "Enable sending…") {
-                    workspace.accounts?.presented = true
-                }.buttonStyle(.borderless).font(theme.metadataFont)
-            } else {
-                Text("Simulation").font(theme.metadataFont).foregroundStyle(.secondary)
-                    .help("No mail leaves this Mac.")
+            Spacer(minLength: 4)
+            Group {
+                if let connection = workspace.connection {
+                    Button(connection.identity.provider.rawValue) { workspace.accounts?.presented = true }
+                        .buttonStyle(.borderless)
+                        .help("Open account settings")
+                } else {
+                    Text("Simulation").foregroundStyle(.secondary).help("No mail leaves this Mac.")
+                }
             }
+            .font(theme.metadataFont)
+            .lineLimit(1)
+            .padding(.trailing, 4)
             Button("Discard draft", systemImage: "trash") { confirming = true }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
+                .buttonStyle(ToolbarIconStyle())
+                .padding(.trailing, -Self.iconInset)
                 .help("Discard draft")
                 .confirmationDialog("Discard this draft?", isPresented: $confirming) {
                     Button("Discard draft", role: .destructive) { workspace.finishDraft(nil) }
                 }
         }
+    }
+
+    private var sendHelp: String {
+        guard workspace.sendingAllowed else { return "Sending is paused" }
+        guard workspace.canSendDraft else { return "Choose a sender before sending" }
+        return workspace.connection == nil ? "Simulate send (⌘↩)" : "Send (⌘↩)"
+    }
+}
+
+private struct SenderPicker: View {
+    let workspace: Workspace
+    let editor: DraftEditor
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let sender = editor.draft.from ?? workspace.defaultSender
+        let available = workspace.senderChoices.contains(sender)
+        Group {
+            if workspace.connection?.alias != nil || !available {
+                Menu {
+                    ForEach(workspace.senderChoices, id: \.self) { choice in
+                        Toggle(
+                            choice,
+                            isOn: Binding(get: { choice == sender }, set: { _ in editor.draft.from = choice }))
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if available { Text(verbatim: sender) } else { Text("Choose a sender") }
+                        Image(systemName: "chevron.up.chevron.down").imageScale(.small).accessibilityHidden(true)
+                    }
+                    .contentShape(.rect)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .help(available ? sender : sender + " isn’t available. Choose another sender.")
+            } else {
+                Text(verbatim: sender).help(sender)
+            }
+        }
+        .font(theme.senderFont)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .accessibilityLabel("From")
+        .accessibilityValue(available ? sender : "Choose a sender")
     }
 }
 
@@ -123,6 +207,9 @@ struct FoldedDraft: View {
             DraftStrip(editor: editor).contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .help("Resume draft")
+        .accessibilityLabel("Resume draft")
+        .accessibilityValue(editor.draft.foldedPreview)
     }
 }
 
@@ -131,13 +218,20 @@ struct DraftStrip: View {
 
     var body: some View {
         HStack {
-            Label("Draft", systemImage: "pencil")
-            Text(verbatim: editor.draft.preview)
+            Label("Draft", systemImage: "pencil").fixedSize()
+            Text(verbatim: editor.draft.foldedPreview)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer()
             Image(systemName: "chevron.up").accessibilityHidden(true)
         }
         .padding(14)
+    }
+}
+
+extension Draft {
+    var foldedPreview: String {
+        let words = body.drop(while: \.isWhitespace).prefix(240).split(whereSeparator: \.isWhitespace)
+        return words.isEmpty ? preview : words.joined(separator: " ")
     }
 }

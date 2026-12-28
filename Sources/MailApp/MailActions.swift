@@ -17,7 +17,7 @@ struct AttachButton: View {
             }
         }
         .disabled(editor.importTask != nil)
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .buttonStyle(ToolbarIconStyle())
         .help("Attach file (5 MB total)")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
             switch result {
@@ -41,11 +41,19 @@ struct AttachmentStrip: View {
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(attachments) { file in
-                        Button(file.name, systemImage: "xmark.circle") {
+                        Button {
                             editor.draft.attachments?.removeAll { $0.id == file.id }
-                        }.help("Remove " + file.name)
+                        } label: {
+                            Label(file.name, systemImage: "xmark.circle")
+                                .lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: 220)
+                        }
+                        .accessibilityLabel("Remove " + file.name)
+                        .help("Remove " + file.name)
                     }
                 }
+                .padding(.horizontal, 1)
+                .padding(.vertical, 2)
             }.fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -56,16 +64,13 @@ struct SenderRules: View {
 
     var body: some View {
         if !workspace.session.mail.rules.isEmpty {
-            Menu("Hidden senders", systemImage: "person.crop.circle.badge.minus") {
+            NavigationMenu(title: "Hidden senders", symbol: "person.crop.circle.badge.minus") {
                 ForEach(workspace.session.mail.rules) { rule in
                     Button((rule.kind == .block ? "Unblock " : "Resubscribe to ") + rule.address) {
                         workspace.updateRule(rule, enabled: false)
                     }
                 }
             }
-            .menuStyle(.borderlessButton)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 6)
         }
     }
 }
@@ -75,7 +80,7 @@ struct SenderMenu: View {
     @State private var proposed: SenderRule?
 
     var body: some View {
-        Menu("Sender actions", systemImage: "ellipsis.circle") {
+        Menu("More Actions", systemImage: "ellipsis") {
             Group {
                 Button("Snooze…", systemImage: MailCommand.snooze.symbol) { workspace.run(.snooze) }
                     .disabled(!workspace.enabled(.snooze))
@@ -88,8 +93,9 @@ struct SenderMenu: View {
             }
             .labelStyle(.titleAndIcon)
         }
-        .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
+        .menuStyle(.button).buttonStyle(ToolbarIconStyle()).menuIndicator(.hidden).fixedSize()
         .disabled(!workspace.enabled(.move))
+        .help("More Actions")
         .confirmationDialog(
             "Hide this sender?",
             isPresented: Binding(

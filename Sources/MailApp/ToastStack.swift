@@ -79,6 +79,22 @@ struct ToastStack<Content: View>: View {
     }
 }
 
+struct ToastAction: View {
+    let title: String
+    let action: () -> Void
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .frame(minHeight: theme.toolTarget)
+                .contentShape(.rect)
+        }
+        .foregroundStyle(.tint)
+        .fixedSize()
+    }
+}
+
 struct ToastResize {
     let countsDown: Bool
     let animation: Animation?
@@ -135,7 +151,7 @@ extension View {
             self
             .buttonStyle(.borderless)
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
             .background {
                 shape.fill(.regularMaterial).shadow(color: .black.opacity(0.12), radius: 8, y: 3)
                     .separatorOutline(in: shape)

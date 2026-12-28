@@ -247,12 +247,17 @@ final class Workspace {
         case .reply: reply == nil ? "Reply" : "Resume reply"
         case .toggleFocus: focusActionTitle
         case .rule: ruleActionTitle
-        case .undo where session.mail.canUndoFocus: "Undo change"
+        case .undo: undoTitle
         case .recall(let id): session.undoableSends.first { $0.id == id }?.recallLabel ?? ""
         case .resume(let identifier): "Draft · " + (drafts.first { $0.id == identifier }?.draft.preview ?? "")
         case .tomorrow: "Tomorrow at " + deliveryTime(.tomorrow).formatted(date: .omitted, time: .shortened)
         default: command.label
         }
+    }
+
+    private var undoTitle: String {
+        if session.mail.canUndoFocus { return "Undo change" }
+        return session.mail.lastDestination == .settled ? "Undo settle" : MailCommand.undo.label
     }
 
     func enabled(_ command: MailCommand) -> Bool {
@@ -525,6 +530,7 @@ final class Workspace {
             option.title.localizedCaseInsensitiveContains(term)
                 || (option.id == .settle && "archive".localizedCaseInsensitiveContains(term))
                 || (option.id == .move && "move".localizedCaseInsensitiveContains(term))
+                || (option.id == .undo && option.id.label.localizedCaseInsensitiveContains(term))
                 || (option.id == .suggestions && "Ask Delight".localizedCaseInsensitiveContains(term))
         }
         guard let alias = MailCommand.letterCommand(for: term),
@@ -555,6 +561,13 @@ final class Workspace {
         let options = commands.filter { enabled($0) }.map { PaletteOption(id: $0, title: title(for: $0)) }
         guard step == nil else { return options }
         return options + drafts.map { PaletteOption(id: .resume($0.id), title: "Draft · " + $0.draft.preview) }
+    }
+
+    var currentChoice: MailCommand? {
+        guard step == .move, let target = categoryTarget, target.space == space,
+            let thread = session.mail.thread(target.thread)
+        else { return nil }
+        return .categorize(session.mail.focusRow(for: thread).category)
     }
 
     private var initialHighlight: Int {

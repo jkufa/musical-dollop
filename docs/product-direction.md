@@ -59,8 +59,8 @@ choice between scanning previews and expanding every reply. Keep the latest mess
 | Reply or Reply All | Default to the latest message. Let people reply to an earlier email from its header. |
 | Settle | Clear the current messages from Focus and advance. Undo restores the thread and selection. |
 | Change category | V opens the category picker. Update the entire conversation without changing Focus. |
-| Add to Focus or Remove from Focus | ⌘⇧F acts on the previewed email. Other emails in the conversation keep their own status. |
-| Delight suggestions | ⌘⇧A opens one menu to ask, wait and review. Results start unselected. Review category and Focus in either order. Esc closes the menu and lets any request finish in the background. |
+| Add to Focus or Remove from Focus | ⇧⌘F acts on the previewed email. Other emails in the conversation keep their own status. |
+| Delight suggestions | ⇧⌘A opens one menu to ask, wait and review. Results start unselected. Review category and Focus in either order. Esc closes the menu and lets any request finish in the background. |
 | Remind Me | Pick a time inside the palette. Escape returns to the preceding step. |
 
 Use Settle to finish a conversation in Focus. An immediate reply settles its
