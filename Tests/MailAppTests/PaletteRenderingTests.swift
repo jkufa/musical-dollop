@@ -19,7 +19,10 @@ struct PaletteRenderingTests {
                 DesignInboxRow(.conversation, density: .comfortable, selection: selection, unread: true)
                     .frame(height: height)
                     .environment(\._accessibilityDifferentiateWithoutColor, withoutColor)
-                    .overlay(alignment: .top) { Swatches([colors.inboxRow(selection).detail, colors.text]) }
+                    .overlay(alignment: .top) {
+                        let row = colors.inboxRow(selection)
+                        Swatches([row.detail, row.text])
+                    }
             }
         }
         let size = CGSize(width: 360, height: height * CGFloat(RowSelection.allCases.count))
@@ -30,17 +33,16 @@ struct PaletteRenderingTests {
             let middle = top + height / 2
             let outside = image.color(at: CGPoint(x: 2, y: middle))
             let fill = image.color(at: CGPoint(x: 10, y: middle))
-            let edge = image.color(at: CGPoint(x: 5.75, y: middle))
+            let edge = image.color(at: CGPoint(x: 6.5, y: middle))
             let dot = image.strongestColor(in: CGRect(x: 15, y: top + 8, width: 8, height: 26), on: fill)
             let text = try Swatches.colors(in: image, y: top + Swatches.side / 2, width: size.width, count: 2)
             #expect(dot.contrast(with: fill) >= 3, context)
             #expect(text.allSatisfy { $0.contrast(with: fill) >= 4.5 }, context)
-            if selection == .ordinary {
-                #expect(fill == outside && edge == outside, context)
-            } else {
-                #expect(fill != outside, context)
-                #expect(edge != fill && edge.contrast(with: fill) >= (outlined ? 3 : 1), context)
-                #expect(edge.contrast(with: outside) >= (outlined ? 3 : 1.5), context)
+            #expect((fill == outside) == (selection == .ordinary), context)
+            if selection == .ordinary || !outlined { #expect(edge == fill, context) }
+            if selection == .emphasized { #expect(edge.contrast(with: outside) >= 3, context) }
+            if selection == .unemphasized && outlined {
+                #expect(min(edge.contrast(with: fill), edge.contrast(with: outside)) >= 3, context)
             }
         }
     }

@@ -212,8 +212,8 @@ enum ContrastMark {
         self =
             switch pair.foreground {
             case .problem: .symbol
-            case .navigationFill, .selectionFill, .inactiveFill: .fill
-            case .cue where pair.id.hasPrefix("unread"): .dot
+            case .navigationFill, .selectionFill, .selectedRow, .inactiveFill: .fill
+            case _ where pair.id.hasPrefix("unread"): .dot
             case .separator: .line
             default: pair.use == .text ? .text : .outline
             }

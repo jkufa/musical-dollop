@@ -252,17 +252,17 @@ struct InboxListTests {
         let cell = try app.row(100)
         let viewport = app.table.visibleRect
         let height = app.table.rowHeight
-        func brightness(at edge: CGFloat, _ appearance: NSAppearance.Name) throws -> Int {
+        func fill(_ appearance: NSAppearance.Name) throws -> Pixel {
             app.window.appearance = NSAppearance(named: appearance)
             app.layout()
-            return try pixel(in: cell, at: edge).brightness
+            return try pixel(in: cell, at: 10)
         }
-        let outline = 5.5
-        #expect(try brightness(at: outline, .aqua) < brightness(at: outline, .darkAqua))
+        let focused = try [NSAppearance.Name.aqua, .darkAqua].map(fill)
         #expect(cell.rootView.selection == .emphasized)
         app.window.makeFirstResponder(app.field)
-        let fill = 10.0
-        #expect(try brightness(at: fill, .aqua) > brightness(at: fill, .darkAqua))
+        let unfocused = try [NSAppearance.Name.aqua, .darkAqua].map(fill)
+        #expect(unfocused[0].brightness > unfocused[1].brightness)
+        #expect(zip(focused, unfocused).allSatisfy { $0.alpha == 255 && $1.alpha == 255 && $0 != $1 })
         #expect(cell.rootView.selection == .unemphasized)
         #expect(try app.row(100) === cell)
         #expect(app.table.selectedRow == 100)
@@ -270,29 +270,27 @@ struct InboxListTests {
         #expect(app.table.rowHeight == height)
     }
 
-    @Test(
-        arguments: [NSAppearance.Name.aqua, .darkAqua],
-        [SelectionHighlight.Edge.ring(grained: true), .outline(width: 1), .outline(width: 2)])
-    func eachSelectionDrawsItsOwnFillAndEdge(appearance: NSAppearance.Name, edge: SelectionHighlight.Edge) throws {
+    @Test(arguments: PaletteVariant.all, [false, true])
+    func eachSelectionDrawsItsOwnFillAndOutline(variant: PaletteVariant, withoutColor: Bool) throws {
         let app = try ListWindow(rows: 1, selected: 0)
         defer { app.close() }
-        app.window.appearance = NSAppearance(named: appearance)
+        app.window.appearance = NSAppearance(named: variant.scheme == .dark ? .darkAqua : .aqua)
         let thread = try app.row(0).rootView.thread
         let colors = try RowSelection.allCases.map { selection in
             let row = NSHostingView(
                 rootView: InboxRow(thread: thread, theme: MailTheme(density: .comfortable), selection: selection)
-                    .environment(\._colorSchemeContrast, edge == .outline(width: 1) ? .increased : .standard)
-                    .environment(\._accessibilityDifferentiateWithoutColor, edge == .outline(width: 2)))
+                    .environment(\._colorSchemeContrast, variant.contrast)
+                    .environment(\._accessibilityDifferentiateWithoutColor, withoutColor))
             app.window.contentView = row
             row.frame = NSRect(x: 0, y: 0, width: 360, height: row.fittingSize.height)
             row.layoutSubtreeIfNeeded()
-            return (edge: try pixel(in: row, at: 5.75), fill: try pixel(in: row, at: 10))
+            return (edge: try pixel(in: row, at: 6.5), fill: try pixel(in: row, at: 10))
         }
         #expect(colors.map { $0.fill.alpha > 0 } == [false, true, true])
         #expect(colors.map { $0.edge.alpha > 0 } == [false, true, true])
         #expect(Set(colors.map(\.fill)).count == 3)
-        #expect(Set(colors.map(\.edge)).count == 3)
-        #expect(colors.dropFirst().allSatisfy { $0.fill != $0.edge })
+        let outlined = withoutColor || variant.contrast == .increased
+        #expect(colors.dropFirst().allSatisfy { ($0.fill != $0.edge) == outlined })
     }
 
     @Test(arguments: Density.allCases)
@@ -381,22 +379,38 @@ struct InboxListTests {
         #expect(rows.map { row in rows.count { $0 == row } } == [1, 1, 1])
     }
 
-    @Test func accessibilitySettingsSwapTheRingForAnOutline() {
-        func edge(
+    @Test func accessibilitySettingsAddAnOutline() {
+        func width(
             _ selection: RowSelection = .emphasized, _ contrast: ColorSchemeContrast = .standard,
-            differentiate: Bool = false, scale: CGFloat = 2
-        ) -> SelectionHighlight.Edge {
-            SelectionHighlight.Edge(
-                selection, contrast: contrast, differentiateWithoutColor: differentiate, displayScale: scale)
+            differentiate: Bool = false
+        ) -> CGFloat? {
+            SelectionHighlight.outlineWidth(selection, contrast: contrast, differentiateWithoutColor: differentiate)
         }
-        #expect(edge() == .ring(grained: true))
-        #expect(edge(.unemphasized) == .ring(grained: true))
-        #expect(edge(scale: 1) == .ring(grained: false))
-        #expect(edge(.emphasized, .increased) == .outline(width: 1))
-        #expect(edge(.unemphasized, .increased) == .outline(width: 1))
-        #expect(edge(differentiate: true) == .outline(width: 2))
-        #expect(edge(.unemphasized, differentiate: true) == .outline(width: 1))
-        #expect(edge(.emphasized, .increased, differentiate: true) == .outline(width: 2))
+        #expect(width() == nil)
+        #expect(width(.unemphasized) == nil)
+        #expect(width(.emphasized, .increased) == 1)
+        #expect(width(.unemphasized, .increased) == 1)
+        #expect(width(differentiate: true) == 2)
+        #expect(width(.unemphasized, differentiate: true) == 1)
+        #expect(width(.emphasized, .increased, differentiate: true) == 2)
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func aSuggestionStaysReadableOnTheSelectedRow(appearance: NSAppearance.Name) throws {
+        let ink = MailColors().inboxRow(.emphasized).detail
+        let surface = OffscreenSurface(
+            HStack(spacing: 0) {
+                JevIndicator(style: ink).frame(width: 40, height: 40)
+                Rectangle().fill(ink).frame(width: 40, height: 40)
+            }
+            .background(MailColors().inboxRow(.emphasized).fill),
+            size: CGSize(width: 80, height: 40), dark: appearance == .darkAqua)
+        defer { surface.close() }
+        let image = try surface.image()
+        let fill = image.color(at: CGPoint(x: 2, y: 2))
+        let symbol = image.strongestColor(in: CGRect(x: 8, y: 8, width: 24, height: 24), on: fill)
+        #expect(symbol.contrast(with: fill) >= 3)
+        #expect(!symbol.differs(from: image.color(at: CGPoint(x: 60, y: 20)), by: 12))
     }
 
     @Test func theDividerAboveTheSelectionFollowsIt() throws {

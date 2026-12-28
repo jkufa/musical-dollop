@@ -14,19 +14,6 @@ struct InboxList: NSViewRepresentable {
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
-    @Environment(\.displayScale) private var displayScale
-
-    private var selectionIsOpaque: Bool {
-        switch SelectionHighlight.Edge(
-            .emphasized, contrast: contrast, differentiateWithoutColor: differentiateWithoutColor,
-            displayScale: displayScale)
-        {
-        case .ring: true
-        case .outline: false
-        }
-    }
 
     private var section: Section {
         Section(space: space, mailbox: mail?.mailbox, category: mail?.selectedCategory, search: mail?.search)
@@ -166,7 +153,7 @@ struct InboxList: NSViewRepresentable {
         }
 
         private func isCovered(_ move: RowMove) -> Bool {
-            list?.selectionIsOpaque == true && list?.selectedIndex == move.row
+            list?.selectedIndex == move.row
         }
 
         private func canAnimate(_ move: RowMove, revealing: Bool) -> Bool {
@@ -480,7 +467,7 @@ struct InboxRow: View, Equatable {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: (focus?.message ?? thread.latest).sender)
                     .font(theme.senderFont)
-                    .replacingStyle(with: theme.colors.text)
+                    .replacingStyle(with: colors.text)
                     .lineLimit(1)
                     .overlay(alignment: .leading) {
                         if unread {
@@ -515,10 +502,10 @@ struct InboxRow: View, Equatable {
             HStack(spacing: 6) {
                 Text(thread.subject)
                     .font(theme.listSubjectFont)
-                    .replacingStyle(with: theme.colors.text)
+                    .replacingStyle(with: colors.text)
                     .lineLimit(1)
                 if workspace?.hasJevSuggestion(in: thread) == true {
-                    JevIndicator().environment(\.mailTheme, theme)
+                    JevIndicator(style: selection == .emphasized ? colors.detail : nil).environment(\.mailTheme, theme)
                 }
             }
             Text(verbatim: focus?.preview ?? thread.preview)
@@ -532,8 +519,7 @@ struct InboxRow: View, Equatable {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
             if selected {
-                SelectionHighlight(
-                    selection: selection, colors: colors, background: theme.colors.listBackground)
+                SelectionHighlight(selection: selection, colors: colors)
             }
         }
         .overlay(alignment: .bottom) {

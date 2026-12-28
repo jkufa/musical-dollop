@@ -216,12 +216,13 @@ struct RowMoveTests {
         try app.use(pointer, at: NSPoint(x: 42, y: 96), expecting: 2)
     }
 
-    @Test(arguments: [
-        "e", "ee", "eee", "eeeeee", "e.z", "ee.zz", "eee.zzz", "e.zj", "e.zjj", "e.zk", "e.zjje", "ee.zzjj", "ee.zze",
-        "ezj", "eezz",
-    ])
-    func onlyTheSelectedConversationCoversTheNext(keys: String) async throws {
-        let app = MovingList(count: 60)
+    @Test(
+        arguments: [
+            "e", "ee", "eee", "eeeeee", "e.z", "ee.zz", "eee.zzz", "e.zj", "e.zjj", "e.zk", "e.zjje", "ee.zzjj",
+            "ee.zze", "ezj", "eezz",
+        ], Density.allCases)
+    func onlyTheSelectedConversationCoversTheNext(keys: String, density: Density) async throws {
+        let app = MovingList(count: 60, density: density)
         defer { app.close() }
         app.select(26, offset: 170)
         try await app.play(keys)
@@ -353,28 +354,77 @@ struct RowMoveTests {
         #expect(app.table.numberOfRows == 20 && app.table.selectedRow == 0)
     }
 
-    @Test(arguments: [CGFloat(1), 2])
-    func aSeeThroughSelectionNeverSlidesOverText(scale: CGFloat) throws {
+    @Test(arguments: [CGFloat(1), 2], [ColorSchemeContrast.standard, .increased])
+    func filingAndUndoMoveUnderEverySelection(scale: CGFloat, contrast: ColorSchemeContrast) throws {
         let before = AccountMail(space: .work, threads: SampleMail.work(count: 20))
         var after = before
         after.file(in: .settled)
         let thread = before.inbox.threads[0].id
         let leaves = try #require(FilingMove(thread, from: before, to: after))
         let returns = try #require(FilingMove(thread, from: after, to: before))
-        for contrast in [ColorSchemeContrast.standard, .increased] {
-            let app = BareList(before, BareList.Settings(contrast: contrast, scale: scale))
+        for (focused, differentiates) in [(true, false), (true, true), (false, false), (false, true)] {
+            let app = BareList(
+                before, BareList.Settings(contrast: contrast, differentiates: differentiates, scale: scale))
             defer { app.close() }
+            if focused { app.focus() }
+            let selection = focused ? RowSelection.emphasized : .unemphasized
+            #expect(app.selection == selection)
             app.show(after, move: leaves)
-            #expect(app.ghosts.map(\.isHidden) == [contrast == .increased])
+            #expect(app.ghosts.map(\.isHidden) == [false] && !app.slidingRows.isEmpty)
+            #expect(app.selection == selection)
             let ghost = try #require(app.ghosts.first)
             ghost.prepareForReuse()
             #expect(!ghost.isHidden && ghost.alphaValue == 1 && ghost.layer?.zPosition == 0)
             app.table.reloadData()
             app.show(after, move: nil)
             app.show(before, move: returns)
-            #expect(app.slidingRows.isEmpty == (contrast == .increased))
+            #expect(!app.slidingRows.isEmpty && app.selection == selection)
             #expect(app.table.numberOfRows == 20 && app.table.selectedRow == 0)
         }
+    }
+
+    @Test(arguments: PaletteVariant.all, [CGFloat(1), 2])
+    func onlyASelectedRowHidesTheTextUnderIt(variant: PaletteVariant, scale: CGFloat) throws {
+        for density in Density.allCases {
+            for differentiates in [false, true] {
+                let hides = try RowSelection.allCases.map { selection in
+                    let pictures = try [false, true].map { covering in
+                        try RowPicture(
+                            selection, covering: covering, density: density, variant: variant,
+                            differentiates: differentiates, scale: scale)
+                    }
+                    return pictures[0].inside == pictures[1].inside
+                }
+                #expect(hides == RowSelection.allCases.map { $0 != .ordinary })
+            }
+        }
+    }
+
+    enum FocusChange: CaseIterable {
+        case window, palette
+    }
+
+    @Test(arguments: FocusChange.allCases)
+    func losingFocusMidMoveKeepsTheTextApart(change: FocusChange) async throws {
+        let app = MovingList(count: 60)
+        defer { app.close() }
+        app.select(26, offset: 170)
+        try await app.play("e.z")
+        #expect(try app.row(26).rootView.selection == .emphasized)
+        try #require(!app.visibleRowsInMotion.isEmpty)
+        switch change {
+        case .window: app.window.deactivate()
+        case .palette: try app.openPalette()
+        }
+        app.layout()
+        #expect(try app.row(26).rootView.selection == .unemphasized)
+        #expect(!app.visibleRowsInMotion.isEmpty)
+        for _ in 0..<5 {
+            app.advance(by: 0.03)
+            #expect(app.collisions.isEmpty)
+        }
+        try await app.play(".")
+        app.expectContent()
     }
 
     @Test func arrivingMailKeepsTheScrolledConversationInPlace() throws {
@@ -442,10 +492,11 @@ private final class MovingList {
     let table: ConversationTable
     private let app: TestWindow
 
-    var window: NSWindow { app.window }
+    var window: KeyTestWindow { app.window }
 
-    init(count: Int = 12, reduceMotion: Bool = false) {
+    init(count: Int = 12, density: Density = .comfortable, reduceMotion: Bool = false) {
         workspace = Workspace(threads: SampleMail.work(count: count))
+        if workspace.density != density { workspace.run(.density) }
         app = TestWindow(workspace: workspace, reduceMotion: reduceMotion)
         guard let table = app.table else { preconditionFailure("The window has no conversation list") }
         self.table = table
@@ -528,6 +579,12 @@ private final class MovingList {
     }
 
     func row(_ index: Int) throws -> NSHostingView<InboxRow> { try app.row(index) }
+
+    func openPalette() throws {
+        workspace.showPalette()
+        layout()
+        try app.focusPalette()
+    }
 
     func select(_ row: Int, offset: CGFloat) {
         workspace.select(workspace.inbox.threads[row].id)
@@ -651,6 +708,7 @@ private final class BareList {
         var disablesAnimations = false
         var reduceMotion = false
         var contrast = ColorSchemeContrast.standard
+        var differentiates = false
         var scale: CGFloat = 2
     }
 
@@ -681,6 +739,13 @@ private final class BareList {
 
     var slidingRows: [InboxRowView] { rowViews.filter { $0.layer?.animation(forKey: "position") != nil } }
 
+    var selection: RowSelection? { rowViews.first { table.row(for: $0) == table.selectedRow }?.selection }
+
+    func focus() {
+        window.activate()
+        window.makeFirstResponder(table)
+    }
+
     func show(_ mail: AccountMail, move: FilingMove?) {
         host.rootView = Self.root(mail, move: move, settings)
         host.layoutSubtreeIfNeeded()
@@ -701,7 +766,50 @@ private final class BareList {
             .disabled(!settings.enabled)
             .environment(\._accessibilityReduceMotion, settings.reduceMotion)
             .environment(\._colorSchemeContrast, settings.contrast)
+            .environment(\._accessibilityDifferentiateWithoutColor, settings.differentiates)
             .environment(\.displayScale, settings.scale)
             .transaction { $0.disablesAnimations = settings.disablesAnimations })
+    }
+}
+
+@MainActor
+private struct RowPicture {
+    let inside: [[UInt8]]
+
+    init(
+        _ selection: RowSelection, covering: Bool, density: Density, variant: PaletteVariant, differentiates: Bool,
+        scale: CGFloat
+    ) throws {
+        let theme = MailTheme(density: density)
+        let threads = SampleMail.work(count: 2)
+        let host = NSHostingView(
+            rootView: InboxRow(thread: threads[0], theme: theme, selection: selection)
+                .background(alignment: .top) {
+                    if covering {
+                        InboxRow(thread: threads[1], theme: theme, selection: .ordinary).offset(y: 9)
+                    }
+                }
+                .background(theme.colors.listBackground)
+                .environment(\._colorSchemeContrast, variant.contrast)
+                .environment(\._accessibilityDifferentiateWithoutColor, differentiates)
+                .environment(\.displayScale, scale))
+        host.appearance = NSAppearance(named: variant.scheme == .dark ? .darkAqua : .aqua)
+        host.frame = NSRect(x: 0, y: 0, width: 360, height: host.fittingSize.height.rounded(.up))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width * scale),
+                pixelsHigh: Int(host.bounds.height * scale), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32))
+        bitmap.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try #require(bitmap.bitmapData)
+        let columns = Int(14 * scale)..<Int((host.bounds.width - 14) * scale)
+        let rows = Int(2 * scale)..<Int((host.bounds.height - 2) * scale)
+        inside = rows.map { row in
+            Array(
+                UnsafeBufferPointer(
+                    start: data + row * bitmap.bytesPerRow + columns.lowerBound * 4, count: columns.count * 4))
+        }
     }
 }

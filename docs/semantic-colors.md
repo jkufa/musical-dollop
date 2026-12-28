@@ -20,10 +20,11 @@ Circle().fill(colors.unread)
 | Role | Standard | Increased contrast |
 | --- | --- | --- |
 | `inboxRow(.ordinary)` | No fill or outline. Dot is the accent mixed 40% toward `.primary`. | Dot is mixed 60%. |
-| `inboxRow(.emphasized)` | Accent at 14% for the fill. Outline and dot are the accent mixed 40%. | Fill at 20%. Outline and dot are mixed 60%. |
+| `inboxRow(.emphasized)` | The accent as a [solid fill](#the-solid-fill). Text and dot are white, or black on a light accent. The outline is `.primary`. | A deeper fill, so text reaches 7:1. |
 | `inboxRow(.unemphasized)` | System unemphasized selection background. Outline is `.primary` at 55%. Dot is mixed 40%. | Outline is `.primary`. Dot is mixed 60%. |
-| `inboxRow(_:).detail` | `.primary` at 78% for the preview, timestamp and counts. | `.primary` |
-| `commandSelection` | The emphasized row’s fill, outline and detail values. | The same increased values. |
+| `inboxRow(_:).text` | `.primary` for the sender and subject. White or black on the solid fill. | The same |
+| `inboxRow(_:).detail` | `.primary` at 78% for the preview, timestamp and counts. The text color at 90% on the solid fill. | Full strength |
+| `commandSelection` | Accent at 14% for the fill, and mixed 40% toward `.primary` for the outline. Detail is `.primary` at 78%. | Fill at 20%. Outline is mixed 60%. Detail is `.primary`. |
 | `navigationSelection` | `.quaternary` fill with no outline. | Adds a `.primary` outline. |
 | `problemSymbol` | System red mixed 5% toward `.primary` | The same mix. macOS adjusts its system red. |
 | `listBackground` | System control background | The same |
@@ -40,16 +41,15 @@ the selected sidebar mailbox and the command under the Return key alone.
 `NSTableRowView` selection and [emphasis](https://developer.apple.com/documentation/appkit/nstablerowview/isemphasized)
 drive `RowSelection`. An unselected row is `.ordinary`. A selected row is `.emphasized` while
 the list has focus and `.unemphasized` after focus moves, even if the window stays key.
-The rounded tint is quiet, so [SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) adds an edge around it.
+[SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) draws the rounded fill.
 
-- By default the edge is a soft ring, about 1.5 points wide, in the row’s outline color at reduced strength. Fine grain
-  breaks up its outer half on Retina displays. Other displays skip the grain, because each speck would be twice the size.
-- With Increase Contrast or Differentiate Without Color, a solid outline replaces the ring. Differentiate Without
-  Color also makes the focused row’s outline 2 points wide.
-- **The ring is below 3:1 on purpose.** See [the selection exception](#the-selection-exception).
-- The row above the selection hides its divider so the line doesn’t run beside the ring.
+- While the list has focus, the fill is the accent. After focus moves, it’s the gray macOS uses for an unfocused selection.
+- Increase Contrast and Differentiate Without Color add an outline. Differentiate Without Color makes the
+  focused row’s outline 2 points wide.
+- The row above the selection hides its divider so the line doesn’t run beside the fill.
+- A Delight suggestion’s symbol takes the detail color on the solid fill.
 
-Sender and subject keep the default foreground.
+On other rows, sender and subject keep the default foreground.
 [NetNewsWire’s timeline](https://github.com/Ranchero-Software/NetNewsWire/blob/68a1b42d24aec7af1e51564161727201598cb805/Mac/MainWindow/Timeline/TimelineTableRowView.swift#L30-L49)
 handles the same distinction.
 
@@ -60,6 +60,18 @@ Its title and any category name use the row foreground.
 
 **Errors.** [ProblemLabel](../Sources/MailApp/ProblemLabel.swift) puts a red symbol beside
 primary text, so an error is recognizable without its color.
+
+### The solid fill
+
+macOS puts white text on every accent. On its yellow selection that measures about 2.1:1.
+[SolidSelection](../Sources/MailApp/SeedPalette/SolidSelection.swift) keeps the accent’s hue and changes only its luminance.
+
+1. Text is white if white reaches 3:1 on the untouched accent. Otherwise it’s black. Darkening yellow far enough
+   for white text would turn it brown. Yellow, orange and green get black text.
+2. The fill moves to a luminance where the text passes and, at standard contrast, the fill stands out from the list by 3:1.
+3. With increased contrast, the text gets 7:1 and the outline separates the row from the list.
+
+The accent is always read at standard contrast. macOS darkens some accents for Increase Contrast, which could switch the text color.
 
 ## How colors adapt
 
@@ -96,7 +108,7 @@ standard and increased contrast. Each set is fitted on its own.
 
 | Neutrals | Made from the seed | Kept from macOS |
 | --- | --- | --- |
-| Native | Links and tint, outlines, dots, selection fills, sidebar fill and outline | Backgrounds, text, dividers, the unfocused row, materials |
+| Native | Links and tint, outlines, dots, the selected row and its text, command and sidebar fills, sidebar outline | Backgrounds, text, dividers, the unfocused row, materials |
 | Tinted | All of those, plus backgrounds, text, dividers and the unfocused row | Materials |
 
 The problem symbol keeps its red hue and changes only in lightness. Category colors never change.
@@ -114,7 +126,7 @@ Each arrow on the page opens `ContrastSpecimen`, which draws the pair’s own st
 - Text needs 4.5:1 for AA and 7:1 for AAA. Outlines, dots and symbols need 3:1 and read **Pass**, because the text levels don’t apply.
 - Comparisons use the exact ratio. The displayed ratio rounds down, so 4.499 reads 4.49:1 and fails.
 - **System color** means macOS supplies the whole pair and the seed can’t change it.
-- **Advisory** pairs are shown without counting as failures. The sidebar fill, inbox row fills and row dividers are advisory because other cues carry their meaning.
+- **Advisory** pairs are shown without counting as failures. The sidebar fill, the gray inbox row fill and row dividers are advisory because other cues carry their meaning.
 - If no lightness satisfies a pair, the closest value stays and the page reports the failure.
 
 ### What it can’t promise
@@ -143,10 +155,9 @@ eight system accents, including graphite.
 | --- | --- | --- |
 | Ordinary row: detail on the list | 7.23 | 16.29 |
 | Ordinary row: dot on the list | 4.26 | 9.44 |
-| Emphasized: outline against the list | 4.26 | 9.44 |
-| Emphasized: outline against the fill | 3.99 | 7.54 |
-| Emphasized: detail on the fill | 6.11 | 9.70 |
-| Emphasized: dot on the fill | 3.99 | 7.54 |
+| Emphasized: fill against the list | 3.07 | 2.29, with an outline |
+| Emphasized: sender and subject on the fill | 5.35 | 7.22 |
+| Emphasized: detail on the fill | 4.58 | 7.22 |
 | Unemphasized: outline against the list | 4.61 | 16.29 |
 | Unemphasized: outline against the fill | 3.36 | 9.44 |
 | Unemphasized: detail on the fill | 5.19 | 9.44 |
@@ -158,10 +169,13 @@ eight system accents, including graphite.
 | Problem symbol on the list | 3.91 | 6.01 |
 | Problem symbol in a group box | 3.11 | 4.39 |
 
-Yellow in light mode sets the lowest standard value for every dot and accent outline. The emphasized
-fill alone measures 1.07:1 to 1.42:1 against the list, so selection needs an edge. At standard contrast,
-the sender has at least 1.42 times the contrast of the detail in every inbox state. With Increase
-Contrast they share a color, and the sender’s weight sets it apart.
+The emphasized rows were computed for the system accents, including graphite, over `#FFFFFF` and `#1E1E1E`.
+The dot uses the same color as the sender.
+
+Yellow in light mode sets the lowest standard value for every other dot and accent outline. At standard contrast,
+the sender has at least 1.42 times the contrast of the detail on ordinary and unemphasized rows. On the solid
+fill there’s less room, so the sender’s weight and a 90% detail color set them apart. With Increase
+Contrast they share a color everywhere.
 
 macOS darkens its accents for Increase Contrast in dark mode. Yellow outlines and dots lose some
 contrast there and stay at 5.50:1 or higher. Every other pair in the table gains contrast.
@@ -176,15 +190,13 @@ Category labels have these lowest ratios across all nine colors at standard cont
 | Palette material, offscreen | 6.19 | 6.43 |
 | Group box | 5.91 | 4.79 |
 
-### The selection exception
+### The unfocused exception
 
-Delight chose the soft ring for its look, knowing it misses the 3:1 target. At its strongest, against the list with
-the default accent, it measures about 2.3:1 in light and 2.4:1 in dark. After focus moves it measures 1.7:1 and 2.1:1.
-Yellow is lower. The outer half is fainter still.
+After focus moves, the gray fill measures about 1.4:1 against the list in light and 1.8:1 in dark. That’s below the
+3:1 target, and it matches how macOS shows an unfocused selection. The reader still shows the open conversation.
 
-People who need a stronger cue get one from Increase Contrast or Differentiate Without Color. The outline rows in the
-table above describe that outline, and the registry still requires 3:1 from it. Differentiate Without Color
-uses the standard column. Don’t strengthen the ring to pass 3:1. Change the outline colors only if the outline fails.
+People who need a stronger cue get an outline from Increase Contrast or Differentiate Without Color. The registry
+requires 3:1 from that outline. Differentiate Without Color uses the standard column in the table above.
 
 ### How the probe works
 
@@ -207,7 +219,7 @@ No system setting was changed.
 for nine SwiftUI accents.
 
 - Inbox and command pairs meet the targets in light and dark, with standard and increased colors.
-- The sender stays stronger than the detail at standard contrast.
+- The sender is never weaker than the detail, and is clearly stronger off the solid fill at standard contrast.
 - The problem symbol reaches 3:1 on the window, list and group box backgrounds.
 - Increased colors strengthen the sampled cues and detail text, unless a cue already passes 7:1.
 - A known gray and a saturated blue read back unchanged.
@@ -221,7 +233,8 @@ the red symbol beside primary text.
 The `SeedPalette` tests check conversion, hex input and every generated pair across a grid of seeds, including black,
 white, gray and neon. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
 commands, sidebar, toasts and errors with five seeds and measures pixels without using the registry’s ratios.
-It requires 3:1 from the row’s solid outline and a lower floor from the default ring.
+It requires 3:1 from the focused row’s edge and from every outline.
+[SolidSelectionTests](../Tests/MailAppTests/SolidSelectionTests.swift) checks the fill and text for each system accent.
 [InboxListTests](../Tests/MailAppTests/InboxListTests.swift) switches palettes and checks that rows, selection and scroll position stay put.
 
 The increased colors come from `color(for:)`, so these tests need no system setting. They don’t check
@@ -233,8 +246,9 @@ Use sample mail, and try each check in light and dark.
 
 - [ ] With the blue, yellow and graphite accents in System Settings, select a conversation, start a reply
       and return to the list. Selection, unread dot and detail text stay clear in both states.
-- [ ] Turn on **Increase Contrast** while Delight is open. The selected row’s ring becomes a solid
-      outline and the selected sidebar item gains one. Turn it off and check that both return to normal.
+      Change the accent while a conversation is selected and check that its fill and text follow.
+- [ ] Turn on **Increase Contrast** while Delight is open. The selected row and the
+      selected sidebar item each gain an outline. Turn it off and check that both return to normal.
 - [ ] Turn on **Reduce Transparency** alone, then with Increase Contrast. Check the palette,
       sidebar and toasts.
 - [ ] Turn on **Differentiate Without Color**. The selected row gains a solid outline. Selection, unread mail and errors are recognizable

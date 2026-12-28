@@ -29,14 +29,22 @@ nonisolated struct PaletteStart {
         case .text, .detail, .secondaryText: Value(tinted(token, on: [.list]))
         case .inactiveOutline: Value(tinted(token, on: [.list, .inactiveFill]))
         case .separator: Value(tinted(.text, on: [.list]), opacity: system[token]?.opacity ?? 0)
-        case .action, .cue: Value(seed)
+        case .action, .cue, .navigationOutline:
+            Value(seed, opacity: token == .navigationOutline && !increased ? 0 : 1)
+        case .selectedRow, .selectedRowText, .selectedRowDetail: selectedRow(token)
         case .selectionFill:
             Value(wash(lightest: 0.82, darkest: 0.55, chromaScale: 1.6), opacity: increased ? 0.26 : 0.18)
         case .navigationFill: Value(wash(lightest: 0.62, darkest: 0.78, chromaScale: 0.7), opacity: 0.14)
-        case .navigationOutline: Value(seed, opacity: increased ? 1 : 0)
         case .problem: system[token].map { Value(OKLCH($0.base)) }
         case .material, .category, .link: nil
         }
+    }
+
+    private func selectedRow(_ token: PaletteToken) -> Value {
+        let selection = SolidSelection(accent: seed.srgb, dark: dark, increased: increased)
+        return Value(
+            OKLCH(token == .selectedRow ? selection.fill : selection.ink),
+            opacity: token == .selectedRowDetail ? SolidSelection.detailOpacity(increased: increased) : 1)
     }
 
     private func wash(lightest: Double, darkest: Double, chromaScale: Double) -> OKLCH {

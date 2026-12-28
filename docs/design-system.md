@@ -81,8 +81,8 @@ custom surface needs its own colors, or when a color depends on the one under it
    colors, the accent and `.primary` so they follow light and dark. Keep any literal color in `Theme.swift`.
 3. Read it in the view with `theme.colors` and pass the style to `.fill`, `.strokeBorder` or `.foregroundStyle`.
 4. Add the pair to [ColorContrastTests](../Tests/MailAppTests/ColorContrastTests.swift). Aim for 4.5:1 for text
-   and 3:1 for outlines and dots, with yellow and gray among the accents. The selected row’s default ring is
-   [a recorded exception](semantic-colors.md#the-selection-exception).
+   and 3:1 for outlines and dots, with yellow and gray among the accents. The gray row after focus moves is
+   [a recorded exception](semantic-colors.md#the-unfocused-exception).
    Read pixels with its sRGB helper.
 5. Record the value and the measurement in [Semantic colors](semantic-colors.md). Check materials by hand.
 
@@ -147,7 +147,7 @@ readable. **Contrast** lists every pair in light and dark with a sample, its rat
 opens a matching example at the top of its page, with that pair’s color, selection and background. Your selection,
 density, category color and dismissed toasts stay as they were. Close the example or change pages to clear it.
 
-Try sage with **Tinted neutrals** off and on, then yellow and black. Turn on simulated contrast to see the selected row’s ring become an outline.
+Try sage with **Tinted neutrals** off and on, then yellow and black. Turn on simulated contrast to see the selected row gain an outline.
 
 The seed lives in memory and disappears when the lab quits. Delight has no palette setting and never receives one.
 [Semantic colors](semantic-colors.md#a-palette-from-one-color) explains how the values are made and what can’t be promised.

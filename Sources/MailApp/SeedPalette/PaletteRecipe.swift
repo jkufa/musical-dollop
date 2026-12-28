@@ -60,7 +60,8 @@ nonisolated struct PaletteRecipe: Sendable {
     private static let surfaces: [PaletteToken] = [.list, .window, .inactiveFill]
     private static let ink: [PaletteToken] = [.text, .detail, .secondaryText, .inactiveOutline, .separator]
     private static let accents: [PaletteToken] = [
-        .selectionFill, .navigationFill, .cue, .action, .navigationOutline, .problem,
+        .selectedRow, .selectedRowText, .selectedRowDetail, .selectionFill, .navigationFill, .cue, .action,
+        .navigationOutline, .problem,
     ]
     private static let native = Self(neutrals: .native, pairs: ContrastPair.all)
     private static let tinted = Self(neutrals: .tinted, pairs: ContrastPair.all)
