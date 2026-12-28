@@ -364,8 +364,9 @@ conversation straight back.
 
 The command palette and toasts ease into place. When you open a reply, the message
 keeps its line breaks even if macOS adds a scroll bar. In a short window, the editor
-shrinks so you can still read the conversation. Adding recipients or attachments
-can leave less space for the message. Scroll the reader to see more, or press Escape
+leaves room for the message, including when the subject wraps. Adding recipients or
+attachments can leave less space for the conversation. In a taller window, attachments
+sit below the full editor. Scroll the reader to see more, or press Escape
 to fold the reply to a single line. Reopen it and your cursor returns to where you left it.
 
 Showing up to six collapsed messages fades in their headers. Expand one and its arrow

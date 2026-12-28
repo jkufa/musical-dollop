@@ -2,14 +2,16 @@ import SwiftUI
 
 struct DraftSurface: View {
     let workspace: Workspace
+    let extraSubjectHeight: CGFloat
     @Environment(\.mailTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown: DraftPresentation
     @State private var expandedSize = CGSize.zero
     @State private var foldedHeight: CGFloat = 0
 
-    init(workspace: Workspace) {
+    init(workspace: Workspace, extraSubjectHeight: CGFloat = 0) {
         self.workspace = workspace
+        self.extraSubjectHeight = extraSubjectHeight
         _shown = State(initialValue: DraftPresentation(workspace))
     }
 
@@ -34,7 +36,8 @@ struct DraftSurface: View {
         .modifier(
             DraftCard(
                 extent: moves ? shown.extent : target.extent, inset: theme.rowInset,
-                editing: editing, workspace: workspace, expandedSize: expandedSize, foldedHeight: foldedHeight
+                editing: editing, workspace: workspace, expandedSize: expandedSize, foldedHeight: foldedHeight,
+                conversation: workspace.showsConversation ? DraftLayout.visibleConversation + extraSubjectHeight : 0
             )
         )
         .id(workspace.composingNew)
@@ -87,6 +90,7 @@ private struct DraftCard: ViewModifier, Animatable {
     let workspace: Workspace
     let expandedSize: CGSize
     let foldedHeight: CGFloat
+    let conversation: CGFloat
 
     nonisolated var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(extent.expanded, extent.folded) }
@@ -100,7 +104,7 @@ private struct DraftCard: ViewModifier, Animatable {
         let editorOpacity = min(1, max(0, (Double(expansion) - 0.16) / 0.2))
         DraftLayout(
             extent: extent, editing: editing, otherHeight: editing ? foldedHeight : expandedSize.height,
-            conversation: workspace.showsConversation ? DraftLayout.visibleConversation : 0
+            conversation: conversation
         ) {
             content.opacity(editing ? editorOpacity : 1)
         }

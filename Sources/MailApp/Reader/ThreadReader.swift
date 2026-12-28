@@ -7,6 +7,7 @@ struct ThreadReader: View {
     let replying: Bool
     var workspace: Workspace?
     var asks = 0
+    var onSubjectHeight: ((CGFloat) -> Void)?
     @State private var history = ThreadHistory()
     @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
@@ -16,6 +17,7 @@ struct ThreadReader: View {
             ReaderScrollView(reading: reading, workspace: workspace) {
                 VStack(alignment: .leading, spacing: 0) {
                     subject
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { onSubjectHeight?($0) }
                     EarlierMessages(
                         thread: thread, workspace: workspace,
                         history: Binding {

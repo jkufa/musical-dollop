@@ -16,14 +16,17 @@ struct Composer: View {
             header
             Divider()
             VStack(alignment: .leading, spacing: Self.spacing) {
-                DraftText(editor: editor, covered: workspace.palette).frame(minHeight: editorMinimum)
+                DraftText(editor: editor, covered: workspace.palette)
+                    .frame(
+                        minHeight: editorMinimum, idealHeight: 128 - statusHeight,
+                        maxHeight: isReply ? Self.replyBodyHeight - statusHeight : .infinity)
                 AttachmentStrip(editor: editor)
                 if !workspace.sendingAllowed { sendingStatus }
             }
-            .frame(idealHeight: 128, maxHeight: isReply ? Self.replyBodyHeight : .infinity)
             actions
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, isReply ? Self.replyInset : 16)
         .frame(maxWidth: isReply ? .infinity : theme.composerWidth)
         .onChange(of: workspace.session.searchRequest) { editor.bodyView.focusOnOpen = false }
         .onChange(of: activeHeader) { _, field in editor.editingHeader = field != nil }
@@ -32,12 +35,15 @@ struct Composer: View {
 
     private static let spacing: CGFloat = 10
     private static let iconInset: CGFloat = 6
+    fileprivate static let replyInset: CGFloat = 12
 
     private var isReply: Bool { editor.draft.threadID != nil }
 
+    private var pausedStatusHeight: CGFloat { theme.toolTarget + Self.spacing }
+    private var statusHeight: CGFloat { workspace.sendingAllowed ? 0 : pausedStatusHeight }
+
     private var editorMinimum: CGFloat {
         guard isReply, workspace.connection?.sendingEnabled == true else { return Self.minimumBodyHeight }
-        let pausedStatusHeight = theme.toolTarget + Self.spacing
         return Self.minimumBodyHeight + pausedStatusHeight
     }
 
@@ -249,7 +255,8 @@ struct WrittenReply: View {
             Text(verbatim: draft.body).font(Font(theme.editorFont))
                 .frame(maxHeight: Composer.replyBodyHeight, alignment: .topLeading)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, Composer.replyInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, theme.rowInset)
     }

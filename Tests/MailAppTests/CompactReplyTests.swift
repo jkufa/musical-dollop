@@ -52,14 +52,19 @@ struct CompactReplyTests {
         try app.expectEverythingFits()
     }
 
-    @Test(arguments: compactHeights)
-    func aReplyLeavesTheLatestMessageReadableBelowAnEarlierPreview(height: CGFloat) throws {
+    @Test(arguments: compactHeights, [false, true])
+    func aReplyLeavesTheLatestMessageReadableBelowAnEarlierPreview(height: CGFloat, categorized: Bool) throws {
         let app = CompactWindow(height: height)
         defer { app.close() }
         app.workspace.select(6)
+        if categorized { app.workspace.categorize(thread: 6, as: "Projects") }
         app.layOut()
-        try #require(app.workspace.inbox.selected?.messages.count == 2)
+        let thread = try #require(app.workspace.inbox.selected)
+        try #require(thread.messages.count == 2)
+        if categorized { try #require(app.workspace.session.mail.focusRow(for: thread).category == "Projects") }
+        let original = try app.message
         app.run(.reply)
+        #expect(try app.message == original)
         let line = NSLayoutManager().defaultLineHeight(for: .preferredFont(forTextStyle: .title3))
         let visible = try app.reader.maxY - app.message.minY
         #expect(visible >= 2 * line + PlainMessage.lineSpacing)
@@ -96,6 +101,14 @@ struct CompactReplyTests {
         app.run(.reply)
         #expect(try app.editor.height == Self.fullEditor)
         try app.expectEverythingFits()
+        if height >= 780 {
+            let editor = try #require(app.workspace.editor)
+            try editor.draft.attach(name: "plan.txt", data: Data())
+            app.layOut()
+            #expect(try app.attachments != nil)
+            #expect(try app.editor.height == Self.fullEditor)
+            try app.expectEverythingFits()
+        }
     }
 
     @Test(arguments: [CGFloat(550), 780])

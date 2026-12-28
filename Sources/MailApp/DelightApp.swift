@@ -520,6 +520,7 @@ private struct ConversationList: View {
 private struct ReaderPane: View {
     let workspace: Workspace
     @State private var asks = 0
+    @State private var subjectHeight: CGFloat = 0
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -586,7 +587,8 @@ private struct ReaderPane: View {
             if let thread = workspace.inbox.selected {
                 ThreadReader(
                     thread: thread, reading: workspace.reading,
-                    replying: workspace.editor != nil, workspace: workspace, asks: asks
+                    replying: workspace.editor != nil, workspace: workspace, asks: asks,
+                    onSubjectHeight: { subjectHeight = $0 }
                 )
                 .id(thread.id)
             } else if !workspace.session.mail.search.isEmpty {
@@ -605,7 +607,7 @@ private struct ReaderPane: View {
                 readingSurface
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            DraftSurface(workspace: workspace)
+            DraftSurface(workspace: workspace, extraSubjectHeight: max(0, subjectHeight - theme.toolTarget))
                 .id(workspace.editor == nil ? workspace.inbox.selected?.id : workspace.editor?.threadID)
                 .layoutPriority(1)
         }
