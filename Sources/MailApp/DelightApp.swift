@@ -606,7 +606,7 @@ private struct ReaderPane: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             DraftSurface(workspace: workspace)
-                .id(workspace.editor?.threadID ?? workspace.inbox.selected?.id)
+                .id(workspace.editor == nil ? workspace.inbox.selected?.id : workspace.editor?.threadID)
                 .layoutPriority(1)
         }
     }

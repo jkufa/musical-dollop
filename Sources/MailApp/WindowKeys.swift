@@ -25,6 +25,7 @@ struct WindowKeys: NSViewRepresentable {
         private var searchBeforePalette = 0
         private var opening: OpeningField?
         private var responder: AnyCancellable?
+        private var endEditing: AnyCancellable?
         private weak var focusOutsideZen: NSView?
         private var readingInZen = false
 
@@ -160,7 +161,16 @@ struct WindowKeys: NSViewRepresentable {
                 self.monitor = nil
             }
             responder = window?.publisher(for: \.firstResponder).sink { [weak self] in self?.trackFocus($0) }
+            endEditing = nil
             guard window != nil else { return }
+            endEditing = NotificationCenter.default.publisher(for: NSText.didEndEditingNotification).sink {
+                [weak self] note in
+                guard let self, let text = note.object as? NSTextView, text.window === window,
+                    let field = text.delegate as? NSTextField, workspace.searchOpen,
+                    workspace.session.placeBeforeSearch?.view === field
+                else { return }
+                workspace.session.placeBeforeSearch?.selection = text.selectedRange()
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
                 guard let self else { return event }
                 return filter(event)

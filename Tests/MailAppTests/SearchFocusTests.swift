@@ -178,7 +178,8 @@ extension HotkeyTests {
         #expect(app.workspace.searchText.isEmpty && editor.draft.subject == "See eyou soon")
     }
 
-    @Test func escapeReturnsToASubjectShortenedWhileSearchWasOpen() async throws {
+    @Test(arguments: ["Hi", "Ask Sam soon"])
+    func escapeReturnsToTheLatestSubjectSelection(edited: String) async throws {
         let app = TestWindow()
         defer { app.close() }
         let editor = try await app.write("See you soon", in: .subject, besideResultsFor: "a", zen: false)
@@ -188,14 +189,32 @@ extension HotkeyTests {
         try await app.pause()
         let search = try #require((app.window.firstResponder as? NSTextView)?.delegate as? NSTextField)
         try #require(app.window.makeFirstResponder(subject))
-        try app.typeInSearch("Hi")
+        try app.typeInSearch(edited)
         try await app.pause()
         try #require(app.window.makeFirstResponder(search))
         try await app.pause()
         try app.press("\u{1b}", 53)
         try await app.pause()
         try app.type("e", 14)
-        #expect(editor.draft.subject == "Hie" && editor.draft.recipient.isEmpty)
+        #expect(editor.draft.subject == edited + "e" && editor.draft.recipient.isEmpty)
+    }
+
+    @Test func clearingAnEmptyResultKeepsTheSelectionInANewMessage() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let editor = try await app.write(
+            "See you soon", in: .subject, besideResultsFor: "No match in this inbox", zen: false)
+        try #require(app.workspace.inbox.selected == nil)
+        try app.searchEditor().setSelectedRange(NSRange(location: 4, length: 3))
+        try await app.openSearch(by: .key)
+        try await app.pause()
+        try app.press("\u{1b}", 53)
+        try await app.pause()
+        try #require(app.workspace.inbox.selected != nil && app.workspace.editor === editor)
+        try app.type("e", 14)
+        try await app.pause()
+        #expect(editor.draft.subject == "See e soon" && editor.draft.recipient.isEmpty)
+        #expect(app.workspace.session.mail.lastFiled == nil)
     }
 }
 
