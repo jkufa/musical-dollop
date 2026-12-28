@@ -6,8 +6,14 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct SeedPaletteSystemTests {
-    @Test(arguments: PaletteVariant.all)
-    func systemTableMatchesDrawnPixels(variant: PaletteVariant) throws {
+    @Test func systemTableFollowsReduceTransparency() {
+        let reduces = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        #expect(PaletteTable.system() == PaletteTable.system(reducesTransparency: reduces))
+        #expect(PaletteTable.system() != PaletteTable.system(reducesTransparency: !reduces))
+    }
+
+    @Test(arguments: PaletteVariant.all, [nil, false, true])
+    func systemTableMatchesDrawnPixels(variant: PaletteVariant, reducesTransparency: Bool?) throws {
         let colors = MailColors()
         let selected = colors.inboxRow(.emphasized)
         let inactive = colors.inboxRow(.unemphasized)
@@ -32,11 +38,12 @@ struct SeedPaletteSystemTests {
         }
         let surface = OffscreenSurface(
             swatches.background(Color(nsColor: .controlBackgroundColor))
-                .environment(\._colorSchemeContrast, variant.contrast),
+                .environment(\._colorSchemeContrast, variant.contrast)
+                .transformEnvironment(\._accessibilityReduceTransparency) { $0 = reducesTransparency ?? $0 },
             size: CGSize(width: side * CGFloat(samples.count + 2), height: side), dark: variant.scheme == .dark)
         defer { surface.close() }
         let image = try surface.image()
-        let table = PaletteTable.system()
+        let table = reducesTransparency.map(PaletteTable.system(reducesTransparency:)) ?? .system()
         let list = table[.list, variant].base
         let tokens = [.list] + samples.map(\.token) + [.material]
         for (index, token) in tokens.enumerated() {
