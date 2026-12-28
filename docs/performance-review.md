@@ -9,7 +9,7 @@ commands with many drafts also interrupted typing.
 Run the optimized benchmark by itself on a Mac with a window server.
 
 ```sh
-DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests
+DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter MailPerformanceTests
 cat .local/performance.json
 ```
 

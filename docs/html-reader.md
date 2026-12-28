@@ -93,7 +93,7 @@ The synthetic RSVP now keeps its stylesheet, padding, link and CID reference thr
 Run the [Release benchmark](../Tests/MailAppTests/HTMLPerformanceTests.swift) from the repository root with a window server available.
 
 ```sh
-DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests
+DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests
 ```
 
 The benchmark writes `.local/html-performance.json` and a WebKit snapshot at `.local/reader-notification.png`. It waits for the correct link, cell padding, paragraph margins, decoded logo, body height and footer position. The synthetic notice grew from 159 to 182 points when narrowed from 680 to 320 points and returned to 159 when widened.

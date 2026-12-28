@@ -161,7 +161,7 @@ All Mail includes settled conversations and messages without a category.
    **Review**, then **Add Mail → Urgent Reply to This Conversation**. That conversation drops out
    of the cleanup list and stays in Focus. Remove the remaining suggestions, then try Undo.
 
-Run `DELIGHT_BENCHMARK=1 swift test -c release --filter FocusPerformanceTests` to exercise
+Run `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter FocusPerformanceTests` to exercise
 individual arrivals, a burst, an outage, recovery and a timeout. The report in
 `.local/focus-performance.json` measures the local queue and database with synthetic responses.
 See [Focus decisions and testing](docs/focus.md) for the timing targets and limits of this trial.
@@ -442,9 +442,9 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `scripts/check.sh` | Check scripts, formatting and lint, then build and run every test. Tests run in several processes. Within each process, tests that open windows run in sequence so they can share the macOS event loop. |
 | `scripts/check.sh test <filter>...` | Build and run only the matching tests, such as `RowMoveTests`. Use this while editing. |
 | `scripts/queue.sh <command>` | Run another heavy command, such as `swift build -c release`, when its turn comes. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
-| `DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
+| `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `scripts/check.sh test RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
 | `scripts/check.sh test MailCoreTests` | Run only the headless core tests. |

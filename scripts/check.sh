@@ -105,13 +105,14 @@ run_tests() {
 
 # Offscreen AppKit and WebKit tests share their process’s main run loop. Competing windows can
 # steal focus or delay layout past another suite’s deadline. Tests in one process run in sequence,
-# and the slowest suites get a process each. The core tests have no windows, so they run in parallel.
+# and the slowest suites get a process each. The core tests could run in parallel, but that uses
+# several more cores at once and the check would still wait for the window tests.
 # “rest” skips exactly what the other processes run, so new suites and targets are always included.
 run_all_tests() {
     local core='^MailCoreTests\.' lab='^SwiftUILabTests\.' hotkeys='^MailAppTests\.HotkeyTests/'
     local privacy='^MailAppTests\.PrivacyTests/' rows='^MailAppTests\.RowMoveTests/'
     local pids=() pid status=0
-    run_tests core --filter "$core" & pids+=($!)
+    run_tests core --no-parallel --filter "$core" & pids+=($!)
     run_tests lab --no-parallel --filter "$lab" & pids+=($!)
     run_tests hotkeys --no-parallel --filter "$hotkeys" & pids+=($!)
     run_tests privacy --no-parallel --filter "$privacy" & pids+=($!)
