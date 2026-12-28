@@ -42,7 +42,7 @@ enum CollectionItem: Identifiable {
 
     var detail: String {
         switch self {
-        case .draft(let editor): editor.draft.body.isEmpty ? "Empty draft" : editor.draft.body
+        case .draft(let editor): editor.draft.detail
         case .delivery(let item): item.due.mailTime
         case .reminder(let item): item.due.mailTime
         }

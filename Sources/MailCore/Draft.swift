@@ -74,8 +74,25 @@ public struct Draft: Codable, Equatable, Sendable, Identifiable {
 
     public var preview: String {
         let words = body.split(maxSplits: 10, whereSeparator: \.isWhitespace).prefix(10)
-        return words.isEmpty ? (subject.isEmpty ? "New message" : subject) : words.joined(separator: " ")
+        guard words.isEmpty else { return words.joined(separator: " ") }
+        let known = [subject.isBlank ? nil : subject, attachmentCount].compactMap(\.self)
+        return known.isEmpty ? "New message" : known.joined(separator: " · ")
     }
+
+    public var detail: String {
+        guard body.isBlank else { return body }
+        let isEmpty = [recipient, copies, blindCopies, subject].allSatisfy(\.isBlank)
+        return attachmentCount ?? (isEmpty ? "Empty draft" : "No message text")
+    }
+
+    private var attachmentCount: String? {
+        guard let count = attachments?.count, count > 0 else { return nil }
+        return count == 1 ? "1 attachment" : "\(count) attachments"
+    }
+}
+
+extension String {
+    fileprivate var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }
 
 public struct MessagePreview: Codable, Sendable {

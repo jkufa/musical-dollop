@@ -7,6 +7,17 @@ struct SheetControl {
 
     init(_ element: NSObject) { self.element = element }
 
+    static func all(in element: Any) -> [SheetControl] {
+        guard let element = element as? NSObject else { return [] }
+        let control = SheetControl(element)
+        return [control] + (control.element.accessibilityChildren?() ?? []).flatMap(all)
+    }
+
+    var text: String {
+        let value = #selector(NSAccessibilityProtocol.accessibilityValue)
+        guard element.responds(to: value) else { return "" }
+        return element.perform(value)?.takeUnretainedValue() as? String ?? ""
+    }
     var role: NSAccessibility.Role? { element.accessibilityRole?() }
     var isSwitch: Bool { element.accessibilitySubrole?() == .switch }
     var isEnabled: Bool { element.isAccessibilityEnabled?() == true }

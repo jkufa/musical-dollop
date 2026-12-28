@@ -2,13 +2,18 @@ import MailCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension EnvironmentValues {
+    @Entry var suppliedAttachment: Result<URL, any Error>?
+}
+
 struct AttachButton: View {
     @Bindable var editor: DraftEditor
+    @Environment(\.suppliedAttachment) private var supplied
     @State private var choosing = false
 
     var body: some View {
         Button {
-            choosing = true
+            if let supplied { editor.attach(supplied) } else { choosing = true }
         } label: {
             if editor.importTask == nil {
                 Label("Attach file", systemImage: "paperclip")
@@ -19,12 +24,7 @@ struct AttachButton: View {
         .disabled(editor.importTask != nil)
         .buttonStyle(ToolbarIconStyle())
         .help("Attach file (5 MB total)")
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data]) { result in
-            switch result {
-            case .success(let url): editor.importFile(at: url)
-            case .failure: editor.importFailed = true
-            }
-        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.data], onCompletion: editor.attach)
         .alert("Can’t add file", isPresented: $editor.importFailed) {
             Button("OK", role: .cancel) { editor.importFailed = false }
         } message: {
