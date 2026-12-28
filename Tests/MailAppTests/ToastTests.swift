@@ -432,18 +432,65 @@ struct ToastTests {
 
     @Test func fadingLabelsKeepTheSizeOfTheirButtons() {
         let act = Workspace().clearNotice
-        func size(fading: Bool) -> CGSize {
-            let content = NoticeContent(notice: MailNotice("Settled"), dismiss: act) {
-                Button("Undo settle", action: act)
-            }
-            return NSHostingView(
-                rootView: content.buttonStyle(ExpiringButtonStyle())
-                    .environment(\.toastFading, fading)
-                    .toastSurface(arrives: false)
-            ).fittingSize
+        let content = NoticeContent(notice: MailNotice("Settled"), dismiss: act) {
+            Button("Undo settle", action: act)
         }
-        #expect(size(fading: false).width > 0)
-        #expect(size(fading: true) == size(fading: false))
+        func size(_ toast: some View) -> CGSize {
+            NSHostingView(rootView: toast.toastSurface(arrives: false)).fittingSize
+        }
+        #expect(size(content).width > 0)
+        #expect(size(content.buttonStyle(InertButtonStyle())) == size(content))
+    }
+
+    @Test func aNoticeDuringTheFadeOutlivesTheOldToast() async throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: false)
+        defer { toasts.close() }
+        func settles(at expected: CGRect) async throws -> Bool {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while toasts.shape != expected, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            return toasts.shape == expected
+        }
+        workspace.run(.settle)
+        let resting = ToastSurface(workspace, reduceMotion: true)
+        defer { resting.close() }
+        let expected = resting.shape
+        #expect(try await settles(at: expected))
+        workspace.session.expireNotice(at: .distantFuture)
+        toasts.layout()
+        #expect(toasts.shape == expected)
+        workspace.run(.settle)
+        #expect(toasts.controls == ["Undo settle", "Dismiss"])
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(toasts.nativeControls.count == 2)
+        #expect(try await settles(at: expected))
+        workspace.session.expireNotice(at: .distantFuture)
+        #expect(try await settles(at: .zero))
+        #expect(toasts.nativeControls.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func anExpiredToastStaysGoneWhenMotionReturns(fadeInterrupted: Bool) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: !fadeInterrupted)
+        defer { toasts.close() }
+        workspace.run(.settle)
+        #expect(!toasts.shape.isEmpty)
+        workspace.session.expireNotice(at: .distantFuture)
+        #expect(toasts.shape.isEmpty != fadeInterrupted)
+        toasts.motion.reduced = true
+        #expect(toasts.shape.isEmpty)
+        toasts.motion.reduced = false
+        for _ in 0..<5 {
+            #expect(toasts.shape.isEmpty)
+            RunLoop.letSwiftUIApplyPendingState()
+        }
+        workspace.run(.settle)
+        #expect(toasts.controls == ["Undo settle", "Dismiss"])
+        workspace.session.expireNotice(at: .distantFuture)
+        #expect(!toasts.shape.isEmpty && toasts.nativeControls.isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -546,6 +593,22 @@ private struct Underlay: NSViewRepresentable {
 }
 
 @MainActor
+@Observable
+private final class MotionSetting {
+    var reduced: Bool
+
+    init(reduced: Bool) { self.reduced = reduced }
+}
+
+private struct MotionChoice: ViewModifier {
+    let setting: MotionSetting
+
+    func body(content: Content) -> some View {
+        content.environment(\._accessibilityReduceMotion, setting.reduced)
+    }
+}
+
+@MainActor
 private struct ToastSurface {
     private struct Control {
         let title: String
@@ -553,14 +616,16 @@ private struct ToastSurface {
     }
 
     private static let backdropWithoutGreen = Color(cgColor: CGColor(srgbRed: 1, green: 0, blue: 1, alpha: 1))
+    let motion: MotionSetting
     private let window: KeyTestWindow
     private let host: NSView
 
     init(_ workspace: Workspace, reduceMotion: Bool, above view: NSView = NSView()) {
         _ = NSApplication.shared
+        motion = MotionSetting(reduced: reduceMotion)
         host = NSHostingView(
             rootView: MailToasts(workspace: workspace)
-                .environment(\._accessibilityReduceMotion, reduceMotion)
+                .modifier(MotionChoice(setting: motion))
                 .environment(\.accessibilityEnabled, true)
                 .frame(width: 600, height: 300)
                 .background { Underlay(view: view) }
