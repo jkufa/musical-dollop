@@ -22,12 +22,14 @@ jobs:
           - name: Swift on macOS
             check: scripts/check.sh swift build analyze
             log: swift-build-log
+            minutes: 75
           - name: Private reading lab
             check: scripts/check.sh privacy && scripts/privacy-lab.sh analyze && scripts/image-gateway.sh rehearse
             log: privacy-lab-log
+            minutes: 30
             go: true
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.minutes }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ vars.XCODE_VERSION || '26.3' }}.app/Contents/Developer
       SWIFTLINT_VERSION: 0.65.1
