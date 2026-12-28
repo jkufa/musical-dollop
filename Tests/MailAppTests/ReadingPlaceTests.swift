@@ -182,7 +182,7 @@ struct ReadingPlaceTests {
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             let top = try await app.markTopFromPage()
-            #expect(abs(top - place) <= (app.workspace.zen ? 48 : 0.5), "\(command)")
+            #expect(abs(top - place) <= 0.5, "\(command)")
         }
         app.scroll(to: app.end)
         for command in Self.changesWhileReplying {
@@ -314,6 +314,20 @@ struct ReadingPlaceTests {
         }
     }
 
+    @Test func aVisibleParagraphStaysPutIfItFitsAfterReflow() {
+        let before = Landmarks(tops: [0, 200, 400], height: 500)
+        let after = Landmarks(tops: [0, 100, 300], height: 400)
+        func offset(_ top: CGFloat, depth: CGFloat = 100) -> CGFloat {
+            before.follow(top / before.height, to: after, anchorDepth: depth) * after.height
+        }
+        #expect(offset(125) == 25)
+        #expect(offset(125, depth: 50) == 62.5)
+        #expect(offset(50, depth: 200) == 25)
+        #expect(offset(200, depth: 250) == 100)
+        #expect(offset(201, depth: 250) == 101)
+        #expect(offset(450) == 350)
+    }
+
     @Test func aHeadingStaysWhenSectionsTradeHeights() async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.responsiveHTML])
         defer { app.close() }
@@ -327,7 +341,8 @@ struct ReadingPlaceTests {
             try await app.settle { app.offset != before }
             #expect(app.end == end)
             #expect(try app.webPage.bounds.height == height)
-            #expect(abs(try await app.markTopFromPage() + 1) <= 1, "Zen \(app.workspace.zen), offset \(app.offset)")
+            let top = try await app.markTopFromPage()
+            #expect(abs(top + 1) <= 1, "Zen \(app.workspace.zen), offset \(app.offset)")
         }
     }
 

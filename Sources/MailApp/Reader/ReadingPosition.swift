@@ -6,18 +6,22 @@ struct ReadingPlace: Equatable {
     let fraction: CGFloat
     let gap: CGFloat
     let width: CGFloat
+    let height: CGFloat
+    let anchorDepth: CGFloat
     let landmarks: Landmarks?
     let edge: VerticalEdge?
 
     init(
         message: MailMessage.ID, offset: CGFloat, in body: CGRect, landmarks: Landmarks? = nil,
-        edge: VerticalEdge? = nil
+        edge: VerticalEdge? = nil, viewport: CGFloat = 0
     ) {
         let inside = min(max(offset, body.minY), body.maxY)
         self.message = message
         fraction = body.height > 0 ? (inside - body.minY) / body.height : 0
         gap = offset - inside
         width = body.width
+        height = body.height
+        anchorDepth = max(0, viewport / 2 + min(0, gap))
         self.landmarks = landmarks
         self.edge = edge
     }
@@ -28,13 +32,19 @@ nonisolated struct Landmarks: Equatable {
     let tops: [CGFloat]
     let height: CGFloat
 
-    func follow(_ fraction: CGFloat, to wrapped: Landmarks) -> CGFloat {
+    func follow(_ fraction: CGFloat, to wrapped: Landmarks, anchorDepth: CGFloat) -> CGFloat {
         guard tops.count == wrapped.tops.count, height > 0, wrapped.height > 0 else { return fraction }
         let offset = fraction * height
         let pairs = zip(tops, wrapped.tops)
         let above = pairs.filter { $0.0 <= offset }.max { $0.0 < $1.0 } ?? (0, 0)
         let below = pairs.filter { $0.0 > offset }.min { $0.0 < $1.0 } ?? (height, wrapped.height)
         guard below.0 > above.0 else { return above.1 / wrapped.height }
+        let distance = below.0 - offset
+        let alignedWithStart = offset - above.0 <= 1
+        let fitsAfterReflow = distance <= below.1 - above.1
+        if !alignedWithStart, below.0 < height, distance <= anchorDepth, fitsAfterReflow {
+            return (below.1 - distance) / wrapped.height
+        }
         let progress = (offset - above.0) / (below.0 - above.0)
         return (above.1 + progress * (below.1 - above.1)) / wrapped.height
     }
@@ -265,7 +275,7 @@ final class ReadingPosition: NSObject {
         else { return }
         let place = ReadingPlace(
             message: mark.message, offset: layout.offset, in: body, landmarks: mark.landmarks,
-            edge: layout.edge)
+            edge: layout.edge, viewport: layout.viewport.height)
         self.place = place
         clamped = false
         onMove?(place)
@@ -320,12 +330,15 @@ struct ReadingMark: NSViewRepresentable {
         required init?(coder _: NSCoder) { fatalError("init(coder:) is unavailable") }
 
         func fraction(at place: ReadingPlace) -> CGFloat {
-            if let before = place.landmarks, let now = landmarks { return before.follow(place.fraction, to: now) }
+            if let before = place.landmarks, let now = landmarks {
+                return before.follow(place.fraction, to: now, anchorDepth: place.anchorDepth)
+            }
             let width = bounds.width
-            guard let text, width != place.width, width > 0, place.width > 0 else { return place.fraction }
+            guard let text, width != place.width, width > 0, place.width > 0, place.fraction > 0, place.fraction < 1
+            else { return place.fraction }
             if let followed, followed.place == place { return followed.fraction }
             let fraction = WrappedText(text, width: width).fraction(
-                at: WrappedText(text, width: place.width).point(at: place.fraction))
+                at: WrappedText(text, width: place.width).point(at: place))
             followed = (place, fraction)
             return fraction
         }
@@ -374,17 +387,30 @@ struct WrappedText {
         height = manager.usedRect(for: container).height
     }
 
-    func point(at fraction: CGFloat) -> (character: Int, below: CGFloat) {
-        guard manager.numberOfGlyphs > 0 else { return (0, 0) }
-        let offset = fraction * height
+    func point(at place: ReadingPlace) -> (character: Int, below: CGFloat) {
+        guard manager.numberOfGlyphs > 0, height > 0 else { return (0, 0) }
+        let offset = place.fraction * height
         let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: offset), in: container)
+        let character = manager.characterIndexForGlyph(at: glyph)
+        let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: character, length: 0))
+        let next = NSMaxRange(paragraph)
+        if next < storage.length {
+            let start = manager.glyphIndexForCharacter(at: next)
+            let top = manager.lineFragmentRect(forGlyphAt: start, effectiveRange: nil).minY
+            let measured = place.fraction * place.height
+            let fromBottom = height - top
+            let paragraphTop = top <= fromBottom ? top : place.height - fromBottom
+            let distance = paragraphTop - measured
+            if distance >= 0 && distance <= place.anchorDepth { return (next, -distance) }
+        }
         let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        return (manager.characterIndexForGlyph(at: glyph), offset - line.minY)
+        return (character, offset - line.minY)
     }
 
     func fraction(at point: (character: Int, below: CGFloat)) -> CGFloat {
         guard manager.numberOfGlyphs > 0, height > 0 else { return 0 }
         let glyph = manager.glyphIndexForCharacter(at: point.character)
-        return (manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + point.below) / height
+        let offset = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY + point.below
+        return min(1, max(0, offset / height))
     }
 }

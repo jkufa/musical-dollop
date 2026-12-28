@@ -288,6 +288,7 @@ listed until you leave that filter. Delight remembers what you’ve opened on th
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
 The reader keeps your place when you open or fold a reply, switch Spaces, enter or leave Zen Mode,
 or undo a send. Earlier messages stay expanded, even when Undo Send takes you from All Mail to Focus.
+When text wraps at a different width, Delight keeps a nearby paragraph in place where it fits.
 In Zen Mode, scroll with the arrow keys, Space or Page Down. Home returns to the subject.
 You can press ⌘K and start typing immediately. Closing the palette returns focus to the previous
 view when it’s still available.
