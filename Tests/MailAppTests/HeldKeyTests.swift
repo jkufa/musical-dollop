@@ -628,6 +628,8 @@ extension TestWindow {
 
     fileprivate func backdrop() throws -> SampledColor {
         layOut()
-        return try SurfaceImage(host).color(at: CGPoint(x: 100, y: host.bounds.height - 90))
+        let sampleY = host.isFlipped ? host.bounds.height - 90 : 90
+        let sample = CGRect(x: 98, y: sampleY - 2, width: 4, height: 4)
+        return try SurfaceImage(host, in: sample).color(at: CGPoint(x: 2, y: 2))
     }
 }
