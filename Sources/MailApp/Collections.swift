@@ -187,50 +187,77 @@ extension Workspace {
 
 struct CollectionList: View {
     let workspace: Workspace
+    @Environment(\.mailTheme) private var theme
 
-    private var selection: Binding<String?> {
+    private static let nativeCellMargins = EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 9)
+
+    private var selection: Binding<String> {
         Binding(
-            get: { workspace.selectedItem?.id },
-            set: { value in
-                if let value { workspace.session.collectionSelections[workspace.mailbox] = value }
-            })
+            get: { workspace.selectedItem?.id ?? "" },
+            set: { workspace.session.collectionSelections[workspace.mailbox] = $0 })
+    }
+
+    private var insets: EdgeInsets {
+        EdgeInsets(
+            top: 0, leading: theme.textColumn - Self.nativeCellMargins.leading,
+            bottom: 0, trailing: theme.rowInset - Self.nativeCellMargins.trailing)
     }
 
     var body: some View {
+        let selected = selection.wrappedValue
         ScrollViewReader { proxy in
             List(workspace.collectionItems, selection: selection) { item in
-                CollectionRow(item: item)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 0))
-                    .tag(item.id)
+                VStack(spacing: 0) {
+                    SelectionReader(selected: item.id == selected) { CollectionRow(item: item, selection: $0) }
+                }
+                .listRowInsets(insets)
+                .listRowBackground(
+                    Rectangle().fill(.background).overlay {
+                        SelectionReader(selected: item.id == selected) { selection in
+                            if selection != .ordinary {
+                                SelectionHighlight(selection: selection, colors: theme.colors.inboxRow(selection))
+                                    .environment(\.backgroundProminence, .standard)
+                            }
+                        }
+                    }
+                )
+                .tag(item.id)
             }
-            .listStyle(.inset)
-            .onChange(of: selection.wrappedValue, initial: true) { _, value in
-                if let value { proxy.scrollTo(value) }
-            }
+            .listStyle(.plain)
+            .onChange(of: selected, initial: true) { _, value in proxy.scrollTo(value) }
+            .task(id: selected) { proxy.scrollTo(selected) }
         }
     }
 }
 
-private struct CollectionRow: View {
-    let item: CollectionItem
-    @Environment(\.mailTheme) private var theme
+private struct SelectionReader<Content: View>: View {
+    let selected: Bool
+    @ViewBuilder let content: (RowSelection) -> Content
     @Environment(\.backgroundProminence) private var prominence
 
+    private var selection: RowSelection {
+        guard selected else { return .ordinary }
+        return prominence == .increased ? .emphasized : .unemphasized
+    }
+
+    var body: some View { content(selection) }
+}
+
+private struct CollectionRow: View {
+    let item: CollectionItem
+    let selection: RowSelection
+    @Environment(\.mailTheme) private var theme
+
     var body: some View {
+        let colors = theme.colors.inboxRow(selection)
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: item.title).font(theme.senderFont).lineLimit(1)
-            Text(verbatim: item.subject).font(theme.listSubjectFont).lineLimit(1)
-            Text(verbatim: item.detail).font(theme.previewFont)
-                .foregroundStyle(detail)
+            Text(verbatim: item.title).font(theme.senderFont).replacingStyle(with: colors.text).lineLimit(1)
+            Text(verbatim: item.subject).font(theme.listSubjectFont).replacingStyle(with: colors.text).lineLimit(1)
+            Text(verbatim: item.detail).font(theme.previewFont).foregroundStyle(colors.detail)
                 .lineLimit(theme.previewLines)
         }
         .padding(.vertical, theme.rowVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var detail: AnyShapeStyle {
-        prominence == .increased
-            ? AnyShapeStyle(.primary.opacity(0.9)) : AnyShapeStyle(theme.colors.inboxRow(.ordinary).detail)
     }
 }
 
