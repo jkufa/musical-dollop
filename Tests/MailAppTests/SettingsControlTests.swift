@@ -179,7 +179,10 @@ struct SettingsControlTests {
             try await surface.presentAsSheet()
             let name = sending(provider)
             #expect(surface.viewport.contains(try surface.find(name).frame))
-            #expect(try surface.isFocused(name))
+            // AppKit skips checkboxes when Keyboard navigation is off.
+            if NSApp.isFullKeyboardAccessEnabled {
+                #expect(try surface.isFocused(name))
+            }
             #expect(trial.center.connected.values.allSatisfy { $0.connection?.sendingEnabled == false })
             #expect(trial.center.requestedSending == nil)
             for button in footer {
