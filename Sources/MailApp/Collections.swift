@@ -239,9 +239,9 @@ struct CollectionReader: View {
             }
             .id(item.id)
         } else if workspace.session.collectionSearch?.isEmpty == false {
-            ContentUnavailableView("No matches", systemImage: "magnifyingglass")
+            EmptyReader(title: "No matches", symbol: "magnifyingglass")
         } else {
-            ContentUnavailableView("\(workspace.mailbox.rawValue) is empty", systemImage: workspace.mailbox.symbol)
+            EmptyReader(title: "\(workspace.mailbox.rawValue) is empty", symbol: workspace.mailbox.symbol)
         }
     }
 

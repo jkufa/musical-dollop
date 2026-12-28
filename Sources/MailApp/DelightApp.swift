@@ -559,11 +559,11 @@ private struct ReaderPane: View {
                 )
                 .id(thread.id)
             } else if !workspace.session.mail.search.isEmpty {
-                ContentUnavailableView("No matches", systemImage: "magnifyingglass")
+                EmptyReader(title: "No matches", symbol: "magnifyingglass")
             } else if workspace.mailbox == .inbox {
                 FocusClear(session: workspace.session)
             } else {
-                ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
+                EmptyReader(title: "No messages", symbol: workspace.mailbox.symbol)
             }
         }
     }
