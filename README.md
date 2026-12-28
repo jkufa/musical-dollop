@@ -261,7 +261,8 @@ writing. Click the section name above the list to jump with the pointer. The row
 stays beside Search even when you hide the sidebar or narrow the list. Hover over a shortened section
 or category name to read it in full.
 
-Press **⌘F** to search the current section. A spinner replaces the magnifying glass if the
+Press **⌘F** or click Search and start typing to search the current section. Even the first
+letter goes into the search field. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. A reply stays
 open while its conversation stays selected. Press Escape in the search field to clear the
 query and close search. If you were writing, you can continue at the same insertion point.

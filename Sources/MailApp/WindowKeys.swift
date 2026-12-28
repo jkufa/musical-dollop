@@ -23,6 +23,8 @@ struct WindowKeys: NSViewRepresentable {
         private var wasZen = false
         private var searchBeforePalette = 0
         private var opening: OpeningField?
+        private weak var lastSession: SpaceSession?
+        private var lastSearchRequest: Int
         private var responder: AnyCancellable?
         private weak var focusOutsideZen: NSView?
         private var readingInZen = false
@@ -91,23 +93,24 @@ struct WindowKeys: NSViewRepresentable {
             workspace.editor.flatMap { $0.bodyView.awaitsFocus ? .draft($0.id) : nil }
         }
 
-        private var unfocusedSearch: OpeningField? {
-            guard workspace.searchOpen, let root = window?.contentView else { return nil }
+        private func trackSearchRequest(for event: NSEvent) {
+            let session = workspace.session
+            guard lastSession !== session || lastSearchRequest != session.searchRequest else { return }
+            defer {
+                lastSession = session
+                lastSearchRequest = session.searchRequest
+            }
+            guard event.type == .keyDown, lastSession === session, workspace.searchOpen, !workspace.zen
+            else { return }
+            opening = .search(session.searchRequest)
             finishFocusTransfer()
-            let request = OpeningField.search(workspace.session.searchRequest)
-            return FieldAnchor.field(for: request, in: root)?.waiting == true ? request : nil
-        }
-
-        private func openingField(for event: NSEvent) -> OpeningField? {
-            guard !workspace.palette, event.keyCode != 53,
-                (window?.firstResponder as? NSTextView)?.hasMarkedText() != true
-            else { return nil }
-            if event.changesHistory { return opening ?? pendingReply ?? unfocusedSearch }
-            return event.modifierFlags.isDisjoint(with: [.command, .control]) ? opening ?? pendingReply : nil
         }
 
         private func awaitsOpeningField(for event: NSEvent, in window: NSWindow) -> Bool {
-            guard let opening = openingField(for: event), let root = window.contentView else { return false }
+            guard let opening = opening ?? pendingReply, !workspace.palette, event.keyCode != 53,
+                event.dependsOnEditing || event.modifierFlags.isDisjoint(with: [.command, .control]),
+                (window.firstResponder as? NSTextView)?.hasMarkedText() != true, let root = window.contentView
+            else { return false }
             let field = FieldAnchor.field(for: opening, in: root)
             self.opening = nil
             switch opening {
@@ -127,7 +130,7 @@ struct WindowKeys: NSViewRepresentable {
             if let (control, waiting) = field {
                 let focusedElsewhere =
                     window.firstResponder is ConversationTable || window.firstResponder is NSTextView
-                if !waiting, event.changesHistory || focusedElsewhere { return false }
+                if !waiting, event.dependsOnEditing || focusedElsewhere { return false }
                 if control.currentEditor() != nil || window.makeFirstResponder(control) { return false }
             }
             self.opening = opening
@@ -144,6 +147,8 @@ struct WindowKeys: NSViewRepresentable {
 
         init(workspace: Workspace) {
             self.workspace = workspace
+            lastSession = workspace.session
+            lastSearchRequest = workspace.session.searchRequest
             super.init(frame: .zero)
         }
 
@@ -162,13 +167,14 @@ struct WindowKeys: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
                 guard let self, let window = self.window, window === event.window else { return event }
+                trackSearchRequest(for: event)
                 guard event.type == .keyDown else {
                     opening = nil
                     return event
                 }
                 showPaletteField(in: window)
                 let awaitsField = awaitsOpeningField(for: event, in: window)
-                if awaitsField, event.changesHistory { return nil }
+                if awaitsField, event.dependsOnEditing { return nil }
                 let editor = window.firstResponder as? NSTextView
                 if editor?.hasMarkedText() == true { return event }
                 if let body = editor as? DraftText.BodyView, !workspace.palette {
@@ -207,6 +213,7 @@ struct WindowKeys: NSViewRepresentable {
             }
             if !wasInZen, session.zen { finishFocusTransfer() }
             if search != session.searchRequest {
+                lastSearchRequest = session.searchRequest
                 opening = .search(session.searchRequest)
             } else if draft != session.editor?.id {
                 opening = session.editor.map { .draft($0.id) }
@@ -230,9 +237,11 @@ extension NSEvent {
         keyCode == 53 && modifierFlags.isDisjoint(with: [.command, .control, .option, .shift])
     }
 
-    fileprivate var changesHistory: Bool {
+    fileprivate var dependsOnEditing: Bool {
         let modifiers = modifierFlags.intersection([.command, .control, .option, .shift])
-        return charactersIgnoringModifiers?.lowercased() == "z" && [.command, [.command, .shift]].contains(modifiers)
+        guard let key = charactersIgnoringModifiers?.lowercased() else { return false }
+        return (modifiers == .command && key == "z")
+            || (modifiers == [.command, .shift] && ["z", "f", "a"].contains(key))
     }
 }
 

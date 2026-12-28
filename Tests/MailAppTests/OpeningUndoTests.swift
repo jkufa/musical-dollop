@@ -16,7 +16,7 @@ extension HotkeyTests {
         case .shortcut: try app.sendKey("f", 3, .command)
         case .toolbar:
             app.workspace.run(.search)
-            RunLoop.letSwiftUIApplyPendingState()
+            if laidOut { RunLoop.letSwiftUIApplyPendingState() }
         case .palette:
             try app.press("k", 40, .command)
             app.workspace.query = "search mail"
@@ -35,6 +35,62 @@ extension HotkeyTests {
         await app.settle()
         try app.press("z", 6, .command)
         #expect(app.workspace.session.mail.lastFiled == nil && app.workspace.inbox.selected?.id == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func theFirstLetterAfterToolbarSearchDoesNotSettleMail(laidOut: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let workspace = app.workspace
+        let selected = try #require(workspace.inbox.selected?.id)
+        workspace.run(.search)
+        if laidOut { app.host.layoutSubtreeIfNeeded() }
+        try app.typeKey("e", 14)
+        await app.settle()
+        #expect(workspace.session.searchText == "e")
+        #expect(workspace.inbox.selected?.id == selected && workspace.session.mail.lastFiled == nil)
+    }
+
+    @Test func theFirstLetterAfterToolbarSearchLeavesTheReplyIntact() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.press("r", 15, .command)
+        let editor = try #require(app.workspace.editor)
+        editor.bodyView.isAutomaticSpellingCorrectionEnabled = false
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Six works.")
+        let caret = editor.bodyView.selectedRange()
+        app.workspace.run(.search)
+        try app.typeKey("a", 0)
+        await app.settle()
+        #expect(app.workspace.session.searchText == "a")
+        #expect(editor.draft.body == "Six works." && editor.bodyView.selectedRange() == caret)
+    }
+
+    @Test(arguments: [("F", UInt16(3)), ("A", 0)], [false, true])
+    func openingSearchProtectsMailFromEditingShortcuts(key: (String, UInt16), toolbar: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let workspace = app.workspace
+        let selected = try #require(workspace.inbox.selected)
+        let message = workspace.session.mail.focusRow(for: selected).message
+        try #require(workspace.session.mail.isInFocus(thread: selected.id, message: message.id))
+        if toolbar {
+            workspace.run(.search)
+        } else {
+            try app.sendKey("f", 3, .command)
+        }
+        try app.sendKey(key.0, key.1, [.command, .shift])
+        #expect(!workspace.palette && workspace.searchOpen)
+        #expect(workspace.session.mail.isInFocus(thread: selected.id, message: message.id))
+        try app.typeKey("a", 0)
+        await app.settle()
+        #expect(workspace.session.searchText == "a" && workspace.inbox.selected?.id == selected.id)
     }
 
     @Test(arguments: [("n", UInt16(45)), ("r", 15)], [false, true])
