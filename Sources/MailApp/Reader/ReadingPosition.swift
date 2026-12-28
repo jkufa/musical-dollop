@@ -391,10 +391,13 @@ struct WrappedText {
         guard manager.numberOfGlyphs > 0, height > 0 else { return (0, 0) }
         let offset = place.fraction * height
         let glyph = manager.glyphIndex(for: NSPoint(x: 0, y: offset), in: container)
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let character = manager.characterIndexForGlyph(at: glyph)
         let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: character, length: 0))
+        let firstGlyph = manager.glyphIndexForCharacter(at: paragraph.location)
+        let firstLine = manager.lineFragmentRect(forGlyphAt: firstGlyph, effectiveRange: nil)
         let next = NSMaxRange(paragraph)
-        if next < storage.length {
+        if line.minY > firstLine.minY, next < storage.length {
             let start = manager.glyphIndexForCharacter(at: next)
             let top = manager.lineFragmentRect(forGlyphAt: start, effectiveRange: nil).minY
             let measured = place.fraction * place.height
@@ -403,7 +406,6 @@ struct WrappedText {
             let distance = paragraphTop - measured
             if distance >= 0 && distance <= place.anchorDepth { return (next, -distance) }
         }
-        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         return (character, offset - line.minY)
     }
 

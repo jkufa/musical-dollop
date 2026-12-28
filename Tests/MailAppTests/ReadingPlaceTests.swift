@@ -173,15 +173,15 @@ struct ReadingPlaceTests {
         defer { app.close() }
         try await app.settle { app.end > 3_000 }
         app.scroll(to: try await app.markTopFromPage() - 100)
-        let place = try await app.markTopFromPage()
-        try #require(abs(place - 100) < 1)
+        try #require(abs(try await app.markTopFromPage() - 100) < 1)
+        let place = try await app.markTopInWindow()
         for command in Self.changesWhileReplying {
             let height = app.end
             app.workspace.run(command)
             try await app.settle { command != .zen || app.end != height }
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
-            let top = try await app.markTopFromPage()
+            let top = try await app.markTopInWindow()
             #expect(abs(top - place) <= 0.5, "\(command)")
         }
         app.scroll(to: app.end)
@@ -312,6 +312,33 @@ struct ReadingPlaceTests {
             let top = try await app.markTopInWindow()
             #expect(abs(top - place) <= 0.5, "Expected the line at \(place), found it at \(top)")
         }
+    }
+
+    @Test(arguments: [CGFloat(0), 3])
+    func leavingZenKeepsTheFirstLineOfAParagraphAtTheTop(clipped: CGFloat) async throws {
+        let paragraph = String(repeating: "The paper samples are ready for the gallery. ", count: 6)
+        let text = ["Sample notes", ReadingWindow.mark + " " + paragraph, String(repeating: paragraph, count: 15)]
+            .joined(separator: "\n\n")
+        let thread = MailThread(
+            id: 1, subject: "Paper", preview: "", unread: false,
+            latest: MailMessage(
+                id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .plain(text)))
+        let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+        defer { app.close() }
+        app.workspace.run(.zen)
+        try await app.settle()
+        let top = try app.bringMarkIntoView()
+        app.scroll(to: app.offset + top + clipped)
+        try await app.settle()
+        let visible = try #require(try app.markTop())
+        try #require(visible <= 1)
+        app.workspace.run(.zen)
+        try await app.settle()
+        #expect(try app.markTop() == visible)
+        app.scroll(to: app.offset - 80)
+        try await app.settle()
+        let restored = try #require(try app.markTop())
+        #expect(abs(restored - (80 - clipped)) <= 1)
     }
 
     @Test func aVisibleParagraphStaysPutIfItFitsAfterReflow() {
@@ -614,7 +641,7 @@ private final class ReadingWindow {
     let app: TestWindow
     var workspace: Workspace { app.workspace }
     private let size: CGSize
-    private var viewportTop: CGFloat { 49 + (workspace.zen ? FocusRing.clearance : 0) }
+    private var viewportTop: CGFloat { 49 + FocusRing.clearance }
 
     init(size: CGSize, reduceMotion: Bool = false, threads: [MailThread]? = nil) async throws {
         self.size = size
