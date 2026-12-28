@@ -47,6 +47,11 @@ drive `RowSelection`. An unselected row is `.ordinary`. A selected row is `.emph
 the list has focus and `.unemphasized` after focus moves, even if the window stays key.
 [SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) draws the rounded fill.
 
+[Drafts, Outbox and Reminders](../Sources/MailApp/Collections.swift) keep SwiftUI’s native list and
+use the same fill, text colors, corner radius and insets as the inbox. The selected row reads
+`backgroundProminence` to tell when the list has focus. Its background covers the system highlight
+so only one selection is visible.
+
 - While the list has focus, the fill is the accent. After focus moves, it’s the gray macOS uses for an unfocused selection.
 - Increase Contrast and Differentiate Without Color add an outline. Differentiate Without Color makes the
   focused row’s outline 2 points wide.

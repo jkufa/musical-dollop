@@ -139,6 +139,7 @@ email from Focus.
 continues in the background. Look for the result on the email or press **⇧⌘A** to return to it.
 For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
 suggestions under that header. In narrow readers, Approve and Dismiss move below each suggestion.
+If you resize while using Tab, focus stays on the same action.
 
 See [how Delight suggests changes](docs/focus.md#how-delight-suggests-changes) for eligibility, failures
 and the limits of this trial.
@@ -252,7 +253,8 @@ sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move throu
 Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
-The selected conversation uses your Mac’s accent color, including Graphite, while the list has focus.
+The selected row in the inbox, Drafts, Outbox and Reminders uses your Mac’s accent color,
+including Graphite, while the list has focus.
 Text is white, or black on a light accent such as yellow. The fill changes to the inactive gray when
 you move to a reply or another window. **Increase Contrast** or **Differentiate Without Color**
 in System Settings adds an outline.
