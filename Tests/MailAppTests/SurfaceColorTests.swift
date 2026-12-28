@@ -72,6 +72,23 @@ struct SurfaceColorTests {
         }
     }
 
+    @Test(arguments: PaletteVariant.all)
+    func theScrollTrackStaysInsideThePalette(variant: PaletteVariant) throws {
+        let workspace = Workspace()
+        workspace.showPalette()
+        let surface = OffscreenSurface(
+            Palette(workspace: workspace).transaction { $0.disablesAnimations = true }.over(.blue, variant),
+            size: CGSize(width: 600, height: 520), dark: variant.scheme == .dark)
+        defer { surface.close() }
+        let list = try surface.contentArea(withScrollBars: .legacy)
+        let image = try surface.compositedImage()
+        let right = list.maxX + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        let leftCorner = image.color(at: CGPoint(x: list.minX + 1, y: list.maxY - 1))
+        let rightCorner = image.color(at: CGPoint(x: right - 1, y: list.maxY - 1))
+        #expect(leftCorner.colorfulness > 100)
+        #expect(!rightCorner.differs(from: leftCorner))
+    }
+
     @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
     func toastActionsStayReadableInEveryAccent(backdrop: MailBackdrop, variant: PaletteVariant) throws {
         let accents: [Color] = [.accentColor, .blue, .purple, .pink, .red, .orange, .yellow, .green, .gray]

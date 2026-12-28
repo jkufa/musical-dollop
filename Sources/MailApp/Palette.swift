@@ -18,6 +18,7 @@ struct Palette: View {
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
         ZStack(alignment: .top) {
             Button {
                 if workspace.step == .suggestions, JevMessageActions.isRepeatedClick() { return }
@@ -78,7 +79,8 @@ struct Palette: View {
                 }
             }
             .frame(width: 470)
-            .background { FloatingSurface(shape: .rect(cornerRadius: 14)) }
+            .clipShape(shape.inset(by: 1))
+            .background { FloatingSurface(shape: shape) }
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
             .modifier(FloatingArrival(surface: .palette))
             .padding(.top, 100)
