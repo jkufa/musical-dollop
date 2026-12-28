@@ -378,19 +378,23 @@ struct ReadingPlaceTests {
         try app.expandAll()
         try await app.settle()
         _ = try app.bringMarkIntoView()
-        app.scroll(to: app.offset + 7_280)
+        let earlier = app.offset
+        _ = try app.bringMarkIntoView(startingAt: earlier + app.scroll.bounds.height)
         try await app.settle()
+        let later = app.offset
+        let distance = Int32((later - earlier).rounded())
+        try #require(distance > 6_000)
         let place = try #require(try app.markTop())
         func wheelToTheEarlierMark() async throws -> CGFloat {
-            for _ in 0..<7_280 / tick {
-                try app.wheel(-tick)
+            for remaining in stride(from: distance, to: 0, by: -Int(tick)) {
+                try app.wheel(-min(tick, remaining))
                 try await app.nextFrame()
             }
             try await app.settle()
             return try #require(try app.markTop(), "Offset \(app.offset) of \(app.end)")
         }
         let before = try await wheelToTheEarlierMark()
-        app.scroll(to: app.offset + 7_280)
+        app.scroll(to: later)
         try await app.settle()
         try #require(try app.markTop() == place)
         app.workspace.run(.space(.personal))
@@ -762,9 +766,9 @@ private final class ReadingWindow {
         return app.host.convert(page.bounds, from: page).minY + top
     }
 
-    func bringMarkIntoView() throws -> CGFloat {
+    func bringMarkIntoView(startingAt start: CGFloat = 0) throws -> CGFloat {
         let page = try scroll.bounds.height - 40
-        for offset in stride(from: 0, to: end + page, by: page) {
+        for offset in stride(from: start, to: end + page, by: page) {
             scroll(to: min(offset, end))
             guard let top = try markTop() else { continue }
             scroll(to: (self.offset + top - 50).rounded())
