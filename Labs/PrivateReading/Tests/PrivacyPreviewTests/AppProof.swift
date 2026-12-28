@@ -50,6 +50,7 @@ private final class Walkthrough {
     private let root: URL
     private let suite: String
     private let services: PreviewServices
+    private let relay: HeldRelay
     private let secrets = Secrets()
     private let output = ProcessInfo.processInfo.environment["PRIVACY_APP_REPORT"].map { URL(filePath: $0) }
     private var observations: [Step] = []
@@ -61,12 +62,16 @@ private final class Walkthrough {
         self.root = root
         self.suite = suite
         self.services = services
+        relay = HeldRelay(services.relay)
     }
 
     private func open(_ mail: PreviewMail) async throws -> (MailSession, Workspace) {
+        let images = services.images(schedule: schedule, secrets: secrets)
         let preview = MailPreview(
             accounts: mail.accounts, root: root, defaultsSuite: suite,
-            images: services.images(schedule: schedule, secrets: secrets))
+            images: PreviewImages(
+                relay: relay, schedule: images.schedule, note: images.note, secrets: images.secrets,
+                direct: images.direct, openLink: images.openLink))
         let session = MailSession(preview: preview)
         await session.open()
         try #require(session.accounts.isPreview)
@@ -153,16 +158,7 @@ private final class Walkthrough {
         try #require(await workspace.privacy.notice(for: message)?.outcome == .complete)
         try await window.shield()
         try await check("Reopen · cached photos in a new session")
-
-        let early = try await mail.work.deliver()
-        try await sync(workspace)
-        let current = try select(early, in: workspace)
-        let before = try await window.newsletter(early, photos: 2)
-        try #require(await workspace.privacy.notice(for: current)?.outcome == .fetching)
-        await workspace.privacy.settle()
-        let after = try await window.newsletter(early, photos: 3)
-        try #require(before === after)
-        try await check("Already open · third photo appeared", token: early)
+        try await openWhileFetching(mail.work, workspace, window)
         try await deferred(mail.work, workspace)
         try await outage(mail.work, workspace, window)
 
@@ -186,6 +182,27 @@ private final class Walkthrough {
         try #require(!FileManager.default.fileExists(atPath: images.path))
         try #require(await secrets.load(folder.lastPathComponent) == nil)
         try await check("Disconnect · folder and key removed")
+    }
+
+    private func openWhileFetching(
+        _ mailbox: PreviewMailbox, _ workspace: Workspace, _ window: PreviewWindow
+    ) async throws {
+        relay.hold()
+        defer { relay.release() }
+        let early = try await mailbox.deliver()
+        try await sync(workspace)
+        let held = await relay.held(4)
+        let third = "https://" + SyntheticMail.newsletterImages + "/photo/meadow.png?c=" + early
+        try #require(held.count == 4)
+        try #require(held.compactMap { $0?.key } == [third])
+        let current = try select(early, in: workspace)
+        let before = try await window.newsletter(early, photos: 2)
+        try #require(await workspace.privacy.notice(for: current)?.outcome == .fetching)
+        relay.release()
+        await workspace.privacy.settle()
+        let after = try await window.newsletter(early, photos: 3)
+        try #require(before === after)
+        try await check("Already open · third photo appeared", token: early)
     }
 
     private func deferred(_ mailbox: PreviewMailbox, _ workspace: Workspace) async throws {
