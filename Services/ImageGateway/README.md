@@ -66,7 +66,7 @@ Docker can report that the gateway has started before the Mac can reach its port
 
 Every sealed reply is an HTTP `200` outside, padded to 65,568, 262,176, 1,048,608 or 4,194,336 bytes. It leaves on a multiple of 250 ms after the request arrived. The relay can’t tell a refusal from a cover or a small, quick image. It can still see that a larger reply is an image, that a slow host took longer, and when the service is busy or paused.
 
-On HTTP/1, the gateway spends up to one second reading and dropping the small body of a request that gets a bare `503`. A relay that’s still sending then gets the answer instead of a broken pipe. With `Connection: close` the `503` leaves first. On a connection that stays open, it can follow the body. It doesn’t wait for a body held back by `Expect: 100-continue`. A refused request keeps none of the `requests` places while this happens.
+On HTTP/1, the gateway spends up to one second reading and dropping the small body of a request that gets a bare `503`. A relay that’s still sending then gets the answer instead of a broken pipe. With `Connection: close` the `503` leaves first. On a connection that stays open, it can follow the body. With `Expect: 100-continue` it waits only a quarter of a second for the body to start, and takes the rest of the second only if it does. A refused request keeps none of the `requests` places while this happens.
 
 **A claim is written to disk before the fetch.** A crash can lose an image. It can’t repeat a request. If the store can’t record a claim, the gateway fetches nothing. A missing or damaged store stops it from starting.
 

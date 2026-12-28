@@ -30,6 +30,22 @@ func (gate) Claim(context.Context, []byte, time.Time, time.Time) (spent.Verdict,
 	return spent.Paused, nil
 }
 
+// heldGate is a paused store whose answer waits, as a slow disk's would.
+type heldGate struct {
+	gate
+	asked, answer chan struct{}
+}
+
+func (g heldGate) Paused(ctx context.Context) (bool, error) {
+	close(g.asked)
+	select {
+	case <-g.answer:
+		return g.gate.Paused(ctx)
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+}
+
 // refusing returns a handler that turns every request away for one reason.
 func refusing(slots, burst int, paused bool) *handler {
 	return &handler{
@@ -132,6 +148,39 @@ func TestARefusedSenderCanFinishItsBody(t *testing.T) {
 			for piece := range slices.Chunk(make([]byte, wire.SealedRequestBytes), 1_500) {
 				time.Sleep(50 * time.Millisecond)
 				sender.send(t, piece)
+			}
+			sender.expectClose(t)
+		})
+	}
+}
+
+// A sender may stop waiting for 100 Continue and start its body. Here a slow pause check lets that happen
+// before the refusal, or the two cross on the way. Neither sender may lose its connection partway.
+func TestASenderThatStopsWaitingToContinueCanFinishItsBody(t *testing.T) {
+	t.Parallel()
+	for name, early := range map[string]int{"before the refusal": 1_500, "as the refusal arrives": 0} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := heldGate{gate: true, asked: make(chan struct{}), answer: make(chan struct{})}
+			handler := refusing(1, 1, true)
+			handler.claims = store
+			sender := dial(t, serveTLS(t, handler))
+			sender.send(t, head(closing, awaiting))
+			<-store.asked
+			body := make([]byte, wire.SealedRequestBytes)
+			if early > 0 {
+				sender.send(t, body[:early])
+			}
+			close(store.answer)
+			if took := sender.expectRefusal(t); took > prompt {
+				t.Errorf("the refusal waited %s for the body", took)
+			}
+			if held := len(handler.slots); held != 0 {
+				t.Errorf("a refused request held %d slots", held)
+			}
+			for piece := range slices.Chunk(body[early:], 1_000) {
+				sender.send(t, piece)
+				time.Sleep(100 * time.Millisecond) // Together these outlast graceTimeout.
 			}
 			sender.expectClose(t)
 		})

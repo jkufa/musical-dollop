@@ -23,6 +23,8 @@ const (
 	// lingerTimeout bounds how long a refused sender can take to finish its body. With claimTimeout and the
 	// header timeout it stays inside the server's ReadTimeout, so it never gives a connection more time.
 	lingerTimeout = time.Second
+	// graceTimeout is how much of that a sender expecting 100 Continue has to show that its body is on the way.
+	graceTimeout = 250 * time.Millisecond
 )
 
 // Outcomes the gateway counts. The first group is visible to the relay. The rest is sealed.
@@ -166,23 +168,38 @@ func (h *handler) admit(ctx context.Context) (release func(), refusal string) {
 }
 
 // turnAway sends a bare 503 before the body is read. If an HTTP/1 connection closes while its sender is
-// still writing, the sender can see a broken pipe and lose the answer. So a closing connection answers first, then
-// the rest of one small body is read and dropped. HTTP/2 ends a stream early without closing the connection,
-// and a sender that expects 100 Continue holds its body back.
+// still writing, the sender can see a broken pipe and lose the answer. So a closing connection answers first,
+// then the rest of one small body is read and dropped. A sender that expects 100 Continue usually holds its
+// body back, but it may stop waiting and start. It gets the full time only if a first byte arrives soon.
+// HTTP/2 ends a stream early without closing the connection.
 func (h *handler) turnAway(w http.ResponseWriter, r *http.Request, outcome string) {
 	if r.ProtoMajor != 1 {
 		h.refuse(w, http.StatusServiceUnavailable, outcome)
 		return
 	}
-	control := http.NewResponseController(w)
+	control, refused := http.NewResponseController(w), time.Now()
+	expects, patience := r.Header.Get("Expect") != "", lingerTimeout
+	if expects {
+		patience = graceTimeout
+	}
 	// net/http can read the body too, before or after it answers. This deadline covers those reads as well.
-	bounded := control.SetReadDeadline(time.Now().Add(lingerTimeout)) == nil
+	bounded := control.SetReadDeadline(refused.Add(patience)) == nil
 	w.Header().Set("Content-Length", "0") // Flushing would otherwise start a chunked reply.
 	h.refuse(w, http.StatusServiceUnavailable, outcome)
-	if !bounded || r.Header.Get("Expect") != "" || control.Flush() != nil {
+	if !bounded || control.Flush() != nil {
 		return
 	}
-	_, _ = io.CopyN(io.Discard, r.Body, wire.SealedRequestBytes+1) // The answer has left, so a failure changes nothing.
+	// The answer has left, so a failure below changes nothing. These reads can't send 100 Continue after it.
+	body := io.LimitReader(r.Body, wire.SealedRequestBytes+1)
+	if expects {
+		if _, err := io.CopyN(io.Discard, body, 1); err != nil {
+			return
+		}
+		if control.SetReadDeadline(refused.Add(lingerTimeout)) != nil {
+			return
+		}
+	}
+	_, _ = io.Copy(io.Discard, body)
 }
 
 func (h *handler) paused(ctx context.Context) (bool, error) {
