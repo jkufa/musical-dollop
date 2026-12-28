@@ -407,6 +407,45 @@ struct ToastTests {
         #expect(landed, "Every toast finished fading before its click")
     }
 
+    @Test func fadingToastKeepsItsSurfaceButNoNativeControls() throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: false)
+        defer { toasts.close() }
+        func surfaceOutlivesControls() -> Bool {
+            workspace.run(.settle)
+            toasts.layout()
+            #expect(toasts.nativeControls.count == 2)
+            workspace.session.expireNotice(at: .distantFuture)
+            for _ in 0..<3 {
+                RunLoop.letSwiftUIApplyPendingState()
+                toasts.layout()
+            }
+            #expect(toasts.nativeControls.isEmpty)
+            #expect(toasts.controls.isEmpty)
+            return !toasts.shape.isEmpty
+        }
+        #expect((0..<5).contains { _ in surfaceOutlivesControls() }, "Every toast vanished without fading")
+        workspace.run(.settle)
+        #expect(toasts.controls == ["Undo settle", "Dismiss"])
+        #expect(toasts.nativeControls.count == 2)
+    }
+
+    @Test func fadingLabelsKeepTheSizeOfTheirButtons() {
+        let act = Workspace().clearNotice
+        func size(fading: Bool) -> CGSize {
+            let content = NoticeContent(notice: MailNotice("Settled"), dismiss: act) {
+                Button("Undo settle", action: act)
+            }
+            return NSHostingView(
+                rootView: content.buttonStyle(ExpiringButtonStyle())
+                    .environment(\.toastFading, fading)
+                    .toastSurface(arrives: false)
+            ).fittingSize
+        }
+        #expect(size(fading: false).width > 0)
+        #expect(size(fading: true) == size(fading: false))
+    }
+
     @Test(arguments: [false, true])
     func controlsHeldPastExpiryDoNothing(reduceMotion: Bool) throws {
         let app = TestWindow(reduceMotion: reduceMotion)
@@ -537,6 +576,13 @@ private struct ToastSurface {
     }
 
     var controls: [String] { buttons.map(\.title) }
+
+    var nativeControls: [NSControl] {
+        func controls(in view: NSView) -> [NSControl] {
+            [view as? NSControl].compactMap(\.self) + view.subviews.flatMap(controls)
+        }
+        return controls(in: host)
+    }
 
     func frame(of title: String) -> CGRect? { buttons.first { $0.title == title }?.frame }
 

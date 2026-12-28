@@ -119,8 +119,28 @@ private struct ToastExpiry: Transition {
         let leaving = phase == .didDisappear
         content
             .opacity(leaving ? 0 : 1)
+            .environment(\.toastFading, leaving)
             .allowsHitTesting(!leaving)
             .accessibilityHidden(leaving)
+    }
+}
+
+struct ExpiringButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ExpiringButton(configuration: configuration)
+    }
+}
+
+private struct ExpiringButton: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    @Environment(\.toastFading) private var fading
+
+    var body: some View {
+        if fading {
+            configuration.label.transition(.identity)
+        } else {
+            Button(configuration).buttonStyle(.borderless).transition(.identity)
+        }
     }
 }
 
@@ -138,6 +158,7 @@ private struct ToastLabel: ViewModifier {
 
 extension EnvironmentValues {
     @Entry fileprivate var toastChangesInPlace = false
+    @Entry var toastFading = false
 }
 
 extension View {

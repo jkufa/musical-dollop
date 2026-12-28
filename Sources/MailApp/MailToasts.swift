@@ -167,6 +167,7 @@ struct MailToasts: View {
                 .disabled(!workspace.canOpenRule)
             }
         }
+        .buttonStyle(ExpiringButtonStyle())
     }
 }
 
