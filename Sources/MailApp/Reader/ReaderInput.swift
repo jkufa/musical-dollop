@@ -49,6 +49,7 @@ nonisolated struct ReaderInput: Equatable {
                 table { max-width: 100%; }
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
+                a[data-ring]:focus-visible { outline: none !important; }
               </style>
             </head>
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
@@ -72,11 +73,65 @@ nonisolated struct ReaderInput: Equatable {
             link.title = link.href;
             link.rel = 'noreferrer noopener';
           }
+          const boxesOf = link => {
+            const inline = getComputedStyle(link).display === 'inline';
+            return [link, ...(inline ? link.querySelectorAll('*') : [])]
+              .flatMap(element => [...element.getClientRects()])
+              .filter(box => box.width > 0 && box.height > 0);
+          };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
-            const box = event.target.getBoundingClientRect();
-            send({reveal: Math.max(0, box.top - 8), extent: Math.ceil(box.height) + 16});
+            const boxes = boxesOf(event.target);
+            if (!boxes.length) return;
+            const top = Math.min(...boxes.map(box => box.top));
+            const bottom = Math.max(...boxes.map(box => box.bottom));
+            send({reveal: top - \(LinkRing.margin), extent: Math.ceil(bottom - top) + \(2 * LinkRing.margin)});
           });
+          const paintedArea = link => {
+            const area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
+            for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
+              const {overflow, display} = getComputedStyle(parent);
+              if (overflow === 'visible' || display === 'inline' || display === 'contents') continue;
+              const box = parent.getBoundingClientRect();
+              const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
+              area.left = Math.max(area.left, left);
+              area.top = Math.max(area.top, top);
+              area.right = Math.min(area.right, left + parent.clientWidth);
+              area.bottom = Math.min(area.bottom, top + parent.clientHeight);
+            }
+            return area;
+          };
+          // WebKit can’t paint a focus ring past the edge of the message or a scrolling table.
+          // When it would lose a side, hide that ring and have LinkRing draw all of it.
+          let ringed, sentRing = '[[],0]';
+          const updateRing = () => {
+            const active = document.activeElement;
+            const link = active?.matches('a[href]:focus-visible') ? active : undefined;
+            const area = link && paintedArea(link);
+            const boxes = link ? boxesOf(link) : [];
+            const reach = \(LinkRing.reach);
+            const clipped = boxes.some(box =>
+              box.left - reach < area.left || box.right + reach > area.right ||
+              box.top - reach < area.top || box.bottom + reach > area.bottom);
+            const next = clipped ? link : undefined;
+            if (next !== ringed) {
+              ringed?.removeAttribute('data-ring');
+              next?.setAttribute('data-ring', '');
+              ringed = next;
+            }
+            const ring = !clipped ? [] : boxes.map(box => {
+              const left = Math.max(box.left, area.left), top = Math.max(box.top, area.top);
+              return [left, top, Math.min(box.right, area.right) - left, Math.min(box.bottom, area.bottom) - top];
+            }).filter(([, , width, height]) => width > 0 && height > 0);
+            const radius = clipped ? parseFloat(getComputedStyle(link).borderTopLeftRadius) : 0;
+            const layout = JSON.stringify([ring, radius]);
+            if (layout !== sentRing) send({ring, radius});
+            sentRing = layout;
+          };
+          for (const change of ['focus', 'blur', 'scroll', 'load']) {
+            document.addEventListener(change, updateRing, true);
+          }
+          window.addEventListener('resize', updateRing);
           document.addEventListener('click', event => {
             const link = event.target.closest('a[href^="#"]');
             if (!link) return;
@@ -105,6 +160,7 @@ nonisolated struct ReaderInput: Equatable {
             const layout = [box.width, height, ...tops].join();
             if (layout !== previous) send({height, tops});
             previous = layout;
+            updateRing();
           };
           new ResizeObserver(measure).observe(content);
           measure();

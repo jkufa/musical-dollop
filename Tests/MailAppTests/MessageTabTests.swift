@@ -33,8 +33,8 @@ extension HotkeyTests {
         #expect(app.window.firstResponder === body)
     }
 
-    @Test func tabFollowsLinkVisibilityWhenOnlyTheReaderWidthChanges() async throws {
-        guard NSApplication.shared.isFullKeyboardAccessEnabled else { return }
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func tabFollowsLinkVisibilityWhenOnlyTheReaderWidthChanges() async throws {
         let app = try TestWindow.showing(
             """
             <style>@media (max-width: 500px) { .wide { visibility: hidden; } }</style>
@@ -52,9 +52,8 @@ extension HotkeyTests {
         }
     }
 
-    @Test(arguments: [false, true])
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
     func tabVisitsEachLinkInAMessage(zen: Bool) async throws {
-        guard NSApplication.shared.isFullKeyboardAccessEnabled else { return }
         let app = try TestWindow.showing(
             """
             <p>Introduction</p><a href="https://example.org/first">First</a>
@@ -84,7 +83,7 @@ extension HotkeyTests {
 }
 
 extension TestWindow {
-    fileprivate static func showing(_ markup: String) throws -> TestWindow {
+    static func showing(_ markup: String) throws -> TestWindow {
         let message = MailMessage(
             id: 1, sender: "Reports", address: "reports@example.org", timestamp: "", body: .html(markup),
             bodyText: "Report")
@@ -97,7 +96,7 @@ extension TestWindow {
         return app
     }
 
-    fileprivate func loadedBody() async throws -> MessageWebView {
+    func loadedBody() async throws -> MessageWebView {
         func find(_ view: NSView) -> MessageWebView? {
             view as? MessageWebView ?? view.subviews.lazy.compactMap(find).first
         }
@@ -108,7 +107,7 @@ extension TestWindow {
         return body
     }
 
-    fileprivate func startTabbing(zen: Bool) async throws {
+    func startTabbing(zen: Bool) async throws {
         if workspace.zen { workspace.run(.zen) }
         await settle()
         try focus(ConversationTable.self)
@@ -117,11 +116,11 @@ extension TestWindow {
         try await until { window.firstResponder is ReadingFocus.Target }
     }
 
-    fileprivate func tab(backward: Bool) {
+    func tab(backward: Bool) {
         if backward { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }
     }
 
-    fileprivate func pressTab(backward: Bool, in body: MessageWebView) throws {
+    func pressTab(backward: Bool, in body: MessageWebView) throws {
         let key = backward ? "\u{19}" : "\t"
         body.keyDown(
             with: try #require(
@@ -131,7 +130,7 @@ extension TestWindow {
                     characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 48)))
     }
 
-    fileprivate func waitForLink(_ name: String, in body: MessageWebView) async throws {
+    func waitForLink(_ name: String, in body: MessageWebView) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         var focused: String?
         while focused != name, ContinuousClock.now < deadline {
@@ -140,9 +139,9 @@ extension TestWindow {
                 try await body.callAsyncJavaScript(
                     """
                     const link = document.activeElement;
-                    const outlined = link.matches(':focus-visible') && getComputedStyle(link).outlineStyle !== 'none';
-                    return outlined ? link.textContent.trim() : null;
-                    """, contentWorld: .defaultClient) as? String
+                    const outlined = getComputedStyle(link).outlineStyle !== 'none';
+                    return link.matches(':focus-visible') && outlined !== ringed ? link.textContent.trim() : null;
+                    """, arguments: ["ringed": body.ring != nil], contentWorld: .defaultClient) as? String
         }
         #expect(focused == name)
         let rect = try await body.callAsyncJavaScript(
@@ -153,7 +152,9 @@ extension TestWindow {
         let clip = try #require(body.enclosingScrollView?.contentView)
         try await until {
             let origin = clip.convert(body.bounds, from: body).minY
-            return clip.bounds.minY + 4 <= origin + edges[0] && origin + edges[1] <= clip.bounds.maxY - 4
+            let ringFits = body.ring.map { clip.bounds.contains(clip.convert($0.bounds, from: $0)) } ?? true
+            return ringFits && clip.bounds.minY + 4 <= origin + edges[0]
+                && origin + edges[1] <= clip.bounds.maxY - 4
         }
     }
 }

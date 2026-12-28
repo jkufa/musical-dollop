@@ -11,7 +11,7 @@ final class ReaderDocument: NSObject {
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
 
-    private weak var view: WKWebView?
+    private weak var view: MessageWebView?
     @ObservationIgnored private var services = ReaderServices()
     private var input: ReaderInput?
     private var generation = ""
@@ -67,6 +67,7 @@ final class ReaderDocument: NSObject {
         (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
+        view?.showRing([])
         view?.stopLoading()
     }
 
@@ -102,6 +103,7 @@ final class ReaderDocument: NSObject {
     private func updateAppearance() {
         let follows = prepared?.html.followsAppearance ?? true
         view?.appearance = NSAppearance(named: dark && follows ? .darkAqua : .aqua)
+        view?.linkRing.needsDisplay = true
     }
 
     func loadRemoteImages() {
@@ -170,13 +172,18 @@ extension ReaderDocument: WKScriptMessageHandler {
             let report = message.body as? [String: Any], report["generation"] as? String == generation,
             !generation.isEmpty
         else { return }
-        if let offset = report["reveal"] as? Double, offset.isFinite, (0...height).contains(offset) {
+        if let offset = report["reveal"] as? Double, offset.isFinite,
+            (-LinkRing.margin...height).contains(offset)
+        {
             let extent = report["extent"] as? Double ?? 30
             guard extent.isFinite, extent > 0 else { return }
             let span = min(extent, view.enclosingScrollView?.contentSize.height ?? height)
             let top = view.isFlipped ? offset : height - offset - span
             view.enclosingScrollView?.beginReaderNavigation()
             view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
+        }
+        if let ring = report["ring"] as? [[Double]], let radius = report["radius"] as? Double {
+            view.showRing(ring.compactMap(Self.box), radius: radius)
         }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }
@@ -186,7 +193,12 @@ extension ReaderDocument: WKScriptMessageHandler {
         let proposed = max(1, ceil(measured))
         if height != proposed { height = proposed }
         view.alphaValue = 1
-        (view as? MessageWebView)?.findVisibleLink()
+        view.findVisibleLink()
+    }
+
+    private static func box(_ sides: [Double]) -> CGRect? {
+        guard sides.count == 4, sides.allSatisfy(\.isFinite) else { return nil }
+        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
     }
 }
 

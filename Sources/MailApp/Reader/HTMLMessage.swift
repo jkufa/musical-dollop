@@ -76,6 +76,7 @@ private struct ReaderCanvas: NSViewRepresentable {
 final class MessageWebView: WKWebView {
     private var scrollsConversation: Bool?
     private var hasVisibleLink = false
+    let linkRing = LinkRing()
 
     override var canBecomeKeyView: Bool {
         hasVisibleLink && NSApp.isFullKeyboardAccessEnabled && super.canBecomeKeyView
@@ -89,6 +90,14 @@ final class MessageWebView: WKWebView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         findVisibleLink()
+    }
+
+    func showRing(_ boxes: [CGRect], radius: CGFloat = 0) {
+        if !boxes.isEmpty, subviews.last !== linkRing {
+            clipsToBounds = false
+            addSubview(linkRing)
+        }
+        linkRing.surround(boxes, radius: radius)
     }
 
     func findVisibleLink() {
@@ -158,5 +167,48 @@ final class MessageWebView: WKWebView {
         super.willOpenMenu(menu, with: event)
         let allowed = ["WKMenuItemIdentifierCopy", "WKMenuItemIdentifierCopyLink"]
         menu.items = menu.items.filter { allowed.contains($0.identifier?.rawValue ?? "") }
+    }
+}
+
+final class LinkRing: NSView {
+    private nonisolated static let gap: CGFloat = 1.5
+    private nonisolated static let width: CGFloat = 3.5
+    nonisolated static let reach = gap + width
+    nonisolated static let margin: CGFloat = 8
+    private var ring: CGPath?
+
+    override var isFlipped: Bool { true }
+
+    override func hitTest(_: NSPoint) -> NSView? { nil }
+
+    func surround(_ boxes: [CGRect], radius: CGFloat) {
+        isHidden = boxes.isEmpty
+        guard !boxes.isEmpty else { return }
+        setAccessibilityElement(false)
+        frame = boxes.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
+        let link = boxes.reduce(into: CGMutablePath()) { path, box in
+            let edge = backingAlignedRect(
+                box.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
+            ).insetBy(dx: -Self.gap, dy: -Self.gap)
+            let corner = radius > 0 ? min(radius + Self.gap, edge.width / 2, edge.height / 2) : 0
+            path.addRoundedRect(in: edge, cornerWidth: corner, cornerHeight: corner)
+        }
+        ring = link.copy(strokingWithWidth: 2 * Self.width, lineCap: .round, lineJoin: .round, miterLimit: 0)
+            .subtracting(link)
+        needsDisplay = true
+    }
+
+    override func draw(_: NSRect) {
+        guard let ring, let message = superview, let reader = message.superview else { return }
+        let page = CGPath(rect: convert(message.bounds, from: message), transform: nil)
+        fill(ring.intersection(page), over: message)
+        fill(ring.subtracting(page), over: reader)
+    }
+
+    private func fill(_ path: CGPath, over surface: NSView) {
+        surface.effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSColor.keyboardFocusIndicatorColor.setFill()
+            NSBezierPath(cgPath: path).fill()
+        }
     }
 }

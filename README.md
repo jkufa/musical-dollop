@@ -303,7 +303,8 @@ to the previous view when it’s still available.
 
 With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
 list toolbar and the reader. Tab visits visible links in HTML mail, skips hidden preview text
-and follows changes to the layout as you resize the window. In Zen Mode, tabbing to the reader
+and follows changes to the layout as you resize the window. The focus ring stays visible around
+links at the edge of a message or inside a scrolling table. In Zen Mode, tabbing to the reader
 shows a focus ring outside the scrolling text.
 The sidebar scrolls a focused category into view. When changing a category’s
 appearance, the emoji picker starts at the current symbol.
