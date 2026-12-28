@@ -86,9 +86,7 @@ struct JevLayoutTests {
         try #require(await sheet.tab(to: rows[0].approve), "\(sheet.summary)")
         var visited = [rows[0].approve.name]
         for _ in 1..<expected.count {
-            sheet.window.selectNextKeyView(nil)
-            await sheet.layout()
-            RunLoop.letSwiftUIApplyPendingState()
+            try await sheet.pressTab()
             visited += buttons.filter(\.isFocused).map(\.name)
         }
         #expect(visited == expected)

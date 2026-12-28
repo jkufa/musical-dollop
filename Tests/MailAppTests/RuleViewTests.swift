@@ -84,10 +84,14 @@ struct RuleSheetWindow {
     func tab(to control: SheetControl) async throws -> Bool {
         try #require(window.makeFirstResponder(host))
         for _ in elementsUnderPointer where !control.isFocused {
-            try strike("\t", 48)
-            try await settle()
+            try await pressTab()
         }
         return control.isFocused
+    }
+
+    func pressTab() async throws {
+        try strike("\t", 48)
+        try await settle()
     }
 
     func pressSpace() throws { try strike(" ", 49) }
