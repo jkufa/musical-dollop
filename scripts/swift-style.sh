@@ -32,10 +32,15 @@ format-check)
         xcrun swift-format format --configuration .swift-format - </dev/null
         exit 0
     fi
+    # Format a copy in one process. Starting swift-format once per file takes twice as long.
+    scratch="$(mktemp -d "${TMPDIR:-/tmp}/delight-format.XXXXXX")"
+    trap 'rm -rf "$scratch"' EXIT
+    names=("${files[@]#"$PWD/"}")
+    tar -cf - "${names[@]}" | tar -xf - -C "$scratch"
+    xcrun swift-format format --in-place --configuration .swift-format "${names[@]/#/$scratch/}"
     status=0
-    for file in "${files[@]}"; do
-        formatted="$(xcrun swift-format format --configuration .swift-format "$file")"
-        if ! diff -u --label "$file" --label "$file (formatted)" "$file" - <<<"$formatted"; then status=1; fi
+    for name in "${names[@]}"; do
+        diff -u --label "$name" --label "$name (formatted)" "$name" "$scratch/$name" || status=1
     done
     if ((status)); then echo "Swift formatting differs. Run scripts/swift-style.sh format." >&2; fi
     exit "$status"
@@ -65,15 +70,19 @@ analyze)
         echo "No Swift sources to analyze." >&2
         exit 1
     fi
+    source scripts/queue.sh
+    take_turn
     mkdir -p .local/logs
     log=.local/logs/analyze-build.log
     scratch="$(mktemp -d .local/analyze.XXXXXX)"
     trap 'rm -rf "$scratch"' EXIT
-    if ! swift build --build-tests --scratch-path "$scratch" -v -Xswiftc -warnings-as-errors -Xcc -Werror >"$log" 2>&1; then
+    if ! swift build --build-tests --scratch-path "$scratch" -j 4 -v -Xswiftc -warnings-as-errors -Xcc -Werror >"$log" 2>&1; then
         tail -60 "$log" >&2
         echo "Full log: $log" >&2
         exit 1
     fi
+    # SwiftLint analyzes for several minutes on one core. Let other builds go ahead.
+    release_turn
     # Keep compiler invocations but suppress version banners during SourceKit replay.
     sed 's/ -v / /g' "$log" >"$scratch/compiler.log"
     report="$scratch/analysis.log"

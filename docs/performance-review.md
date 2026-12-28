@@ -193,7 +193,7 @@ zero or no animation, and the Focus checkmark doesn’t bounce.
   chance to take focus before interpreting a letter as a mail command. It checks the search field
   in the current section, so an open search in Focus can’t block navigation in Drafts.
 
-To exercise the animation itself, run `swift test --filter RowMoveTests` on a Mac with
+To exercise the animation itself, run `scripts/check.sh test RowMoveTests` on a Mac with
 a window server. The tests use a transparent window so AppKit draws the rows. They check
 the row layers, pointer targets, selection and scroll position during filing, Undo and interruptions.
 The 10,000-thread benchmark above measures the command and first layout. It doesn’t

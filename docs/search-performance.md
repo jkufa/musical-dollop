@@ -39,7 +39,7 @@ the aliases. Use `p`, `pr`, `pro`, `proo`, `proof`, `proof #42`, `to:proofs@exam
 
 ## Validation
 
-Run `swift test --filter MailSearchTests` for localized result parity, Space boundaries
+Run `scripts/check.sh test MailSearchTests` for localized result parity, Space boundaries
 and selection after filing. For a rendering check, open the optimized bundle, press
 ⇧⌘L in Work, then type the same sequence into ⌘F. To investigate remaining hitches,
 record the interaction with the SwiftUI and Time Profiler instruments. Frame drops and

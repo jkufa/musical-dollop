@@ -61,6 +61,7 @@ jobs:
           name: ${{ matrix.log }}
           path: |
             .local/logs/build.log
+            .local/logs/test-*.log
             .local/logs/analyze-build.log
             .local/logs/privacy-*.log
             .local/image-gateway/host/*.log

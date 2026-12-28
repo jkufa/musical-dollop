@@ -120,7 +120,7 @@ rehearse() {
         command+=(-gateway "$products/image-gateway" -evidence "$evidence/host")
     fi
     if ((swift)); then
-        swift build --build-tests "${lab[@]}"
+        scripts/queue.sh swift build -j 4 --build-tests "${lab[@]}"
         command+=(-- swift test --skip-build "${lab[@]}" --filter GatewayRehearsal)
     fi
     exec "${command[@]}"
