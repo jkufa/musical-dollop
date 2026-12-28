@@ -93,8 +93,14 @@ final class MessageWebView: WKWebView {
 
     func findVisibleLink() {
         let script = """
-            return [...document.links].some(link => link.checkVisibility({visibilityProperty: true})
+            const links = [...document.links];
+            const visible = links.map(link => link.checkVisibility({visibilityProperty: true, opacityProperty: true})
               && [...link.getClientRects()].some(box => box.width > 0 && box.height > 0));
+            links.forEach((link, i) => {
+              const index = visible[i] ? 0 : -1;
+              if (link.tabIndex !== index) link.tabIndex = index;
+            });
+            return visible.includes(true);
             """
         callAsyncJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
             self?.hasVisibleLink = (try? result.get()) as? Bool == true

@@ -73,7 +73,9 @@ nonisolated struct ReaderInput: Equatable {
             link.rel = 'noreferrer noopener';
           }
           document.addEventListener('focusin', event => {
-            if (event.target.matches('a[href]')) send({reveal: event.target.getBoundingClientRect().top});
+            if (!event.target.matches('a[href]')) return;
+            const box = event.target.getBoundingClientRect();
+            send({reveal: Math.max(0, box.top - 8), extent: Math.ceil(box.height) + 16});
           });
           document.addEventListener('click', event => {
             const link = event.target.closest('a[href^="#"]');

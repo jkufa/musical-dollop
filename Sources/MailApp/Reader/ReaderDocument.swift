@@ -171,8 +171,11 @@ extension ReaderDocument: WKScriptMessageHandler {
             !generation.isEmpty
         else { return }
         if let offset = report["reveal"] as? Double, offset.isFinite, (0...height).contains(offset) {
-            let top = view.isFlipped ? offset : height - offset - 30
-            view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: 30))
+            let extent = report["extent"] as? Double ?? 30
+            guard extent.isFinite, extent > 0 else { return }
+            let span = min(extent, view.enclosingScrollView?.contentSize.height ?? height)
+            let top = view.isFlipped ? offset : height - offset - span
+            view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
         }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }

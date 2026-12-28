@@ -10,6 +10,7 @@ extension HotkeyTests {
         <a href="https://example.org/a" style="display:none">Preheader</a>
         <div style="visibility:hidden"><a href="https://example.org/b">Unseen</a></div>
         <a href="https://example.org/c"></a><p>&lt;a href="https://example.org/d"&gt;</p>
+        <div style="opacity:0"><a href="https://example.org/e">Transparent</a></div>
         """
 
     @Test(arguments: ["<p>No links</p>", hiddenLinks], [false, true])
@@ -35,7 +36,9 @@ extension HotkeyTests {
         guard NSApplication.shared.isFullKeyboardAccessEnabled else { return }
         let app = try TestWindow.showing(
             """
-            <a href="https://example.org/first">First</a>\(String(repeating: "<p>Line</p>", count: 60))
+            <p>Introduction</p><a href="https://example.org/first">First</a>
+            \(Self.hiddenLinks)
+            \(String(repeating: "<p>Line</p>", count: 60))
             <a href="https://example.org/last">Last</a>
             """)
         defer { app.close() }
@@ -121,5 +124,15 @@ extension TestWindow {
                     """, contentWorld: .defaultClient) as? String
         }
         #expect(focused == name)
+        let rect = try await body.callAsyncJavaScript(
+            "const box = document.activeElement.getBoundingClientRect(); return [box.top, box.bottom]",
+            contentWorld: .defaultClient)
+        let edges = try #require(rect as? [Double])
+        try #require(edges.count == 2)
+        let clip = try #require(body.enclosingScrollView?.contentView)
+        try await until {
+            let origin = clip.convert(body.bounds, from: body).minY
+            return clip.bounds.minY + 4 <= origin + edges[0] && origin + edges[1] <= clip.bounds.maxY - 4
+        }
     }
 }
