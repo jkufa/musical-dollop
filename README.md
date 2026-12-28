@@ -261,8 +261,8 @@ writing. Click the section name above the list to jump with the pointer. The row
 stays beside Search even when you hide the sidebar or narrow the list. Hover over a shortened section
 or category name to read it in full.
 
-Press **⌘F** or click Search and start typing to search the current section. Even the first
-letter goes into the search field. A spinner replaces the magnifying glass if the
+Press **⌘F** or click Search and start typing or paste with ⌘V to search the current section.
+While Search has focus, ⌘Return leaves any open draft unsent. A spinner replaces the magnifying glass if the
 search takes a moment. Press Return to leave the field and keep the results. A reply stays
 open while its conversation stays selected. Press Escape in the search field to clear the
 query and close search. If you were writing, you can continue at the same insertion point.
@@ -289,7 +289,8 @@ You can press ⌘K and start typing immediately. Closing the palette returns foc
 view when it’s still available.
 
 With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
-list toolbar and the reader. The sidebar scrolls a focused category into view. When changing a category’s
+list toolbar and the reader. Tab visits visible links in HTML mail and skips messages without links.
+The sidebar scrolls a focused category into view. When changing a category’s
 appearance, the emoji picker starts at the current symbol.
 
 ## Reading HTML mail

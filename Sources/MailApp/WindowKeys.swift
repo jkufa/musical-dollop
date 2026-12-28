@@ -137,10 +137,10 @@ struct WindowKeys: NSViewRepresentable {
             return true
         }
 
-        private func searchHasFocus(in window: NSWindow) -> Bool {
+        private func searchHasFocus(in window: NSWindow, layout: Bool = true) -> Bool {
             let request = OpeningField.search(workspace.session.searchRequest)
             guard workspace.searchOpen, !workspace.palette, let root = window.contentView,
-                let (field, waiting) = FieldAnchor.field(for: request, in: root)
+                let (field, waiting) = FieldAnchor.field(for: request, in: root, layout: layout)
             else { return false }
             return field.currentEditor() != nil || waiting && opening == request
         }
@@ -166,34 +166,42 @@ struct WindowKeys: NSViewRepresentable {
             responder = window?.publisher(for: \.firstResponder).sink { [weak self] in self?.trackFocus($0) }
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
-                guard let self, let window = self.window, window === event.window else { return event }
-                trackSearchRequest(for: event)
-                guard event.type == .keyDown else {
-                    opening = nil
-                    return event
-                }
-                showPaletteField(in: window)
-                let awaitsField = awaitsOpeningField(for: event, in: window)
-                if awaitsField, event.dependsOnEditing { return nil }
-                let editor = window.firstResponder as? NSTextView
-                if editor?.hasMarkedText() == true { return event }
-                if let body = editor as? DraftText.BodyView, !workspace.palette {
-                    if workspace.editor?.bodyView !== body {
-                        window.makeFirstResponder(nil)
-                    } else if body.handleHistory(event) {
-                        return nil
-                    }
-                }
-                if event.isEscape, !event.isARepeat, !workspace.sheetPresented, searchHasFocus(in: window) {
-                    workspace.closeSearch(returningFocus: true)
+                guard let self else { return event }
+                return filter(event)
+            }
+        }
+
+        func filter(_ event: NSEvent) -> NSEvent? {
+            guard let window, window === event.window else { return event }
+            trackSearchRequest(for: event)
+            guard event.type == .keyDown else {
+                opening = nil
+                return event
+            }
+            showPaletteField(in: window)
+            let awaitsField = awaitsOpeningField(for: event, in: window)
+            if awaitsField, event.dependsOnEditing { return nil }
+            let editor = window.firstResponder as? NSTextView
+            if editor?.hasMarkedText() == true { return event }
+            if let body = editor as? DraftText.BodyView, !workspace.palette {
+                if workspace.editor?.bodyView !== body {
+                    window.makeFirstResponder(nil)
+                } else if body.handleHistory(event) {
                     return nil
                 }
-                let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true
-                setEditingText(editing)
-                let composing = editor is DraftText.BodyView || workspace.editor?.editingHeader == true
-                let handled = handle(event, editing: editing, composing: composing)
-                return handled ? nil : event
             }
+            if event.isEscape, !event.isARepeat, !workspace.sheetPresented, searchHasFocus(in: window) {
+                workspace.closeSearch(returningFocus: true)
+                return nil
+            }
+            let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true
+            setEditingText(editing)
+            let composing =
+                editor is DraftText.BodyView
+                || (event.keyCode == 36 && workspace.editor?.editingHeader == true
+                    && !searchHasFocus(in: window, layout: false))
+            let handled = handle(event, editing: editing, composing: composing)
+            return handled ? nil : event
         }
 
         private func showPaletteField(in window: NSWindow) {
@@ -239,8 +247,12 @@ extension NSEvent {
 
     fileprivate var dependsOnEditing: Bool {
         let modifiers = modifierFlags.intersection([.command, .control, .option, .shift])
+        if modifiers == .control || modifiers == [.control, .shift] { return keyCode != 48 }
+        guard modifiers.contains(.command), !modifiers.contains(.control) else { return false }
+        if [36, 51, 76, 117].contains(keyCode) || (123...126).contains(keyCode) { return true }
         guard let key = charactersIgnoringModifiers?.lowercased() else { return false }
-        return (modifiers == .command && key == "z")
+        return (modifiers == .command && ["a", "c", "v", "x", "z"].contains(key))
+            || (key == "v" && modifiers.contains(.shift))
             || (modifiers == [.command, .shift] && ["z", "f", "a"].contains(key))
     }
 }

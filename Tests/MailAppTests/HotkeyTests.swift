@@ -1312,6 +1312,7 @@ final class TestWindow {
     }
 
     var table: ConversationTable? { find(ConversationTable.self, in: host) }
+    var keyMonitor: WindowKeys.KeyMonitor? { find(WindowKeys.KeyMonitor.self, in: host) }
 
     func row(_ index: Int) throws -> NSHostingView<InboxRow> {
         let table = try #require(table)

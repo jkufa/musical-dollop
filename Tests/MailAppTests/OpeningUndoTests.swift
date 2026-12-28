@@ -93,6 +93,85 @@ extension HotkeyTests {
         #expect(workspace.session.searchText == "a" && workspace.inbox.selected?.id == selected.id)
     }
 
+    @Test(
+        arguments: [("v", UInt16(9)), ("x", 7), ("c", 8), ("a", 0), ("\u{7f}", 51), ("\r", 36)],
+        [false, true])
+    func editingCommandsReachTheOpeningSearchInsteadOfTheReply(
+        key: (String, UInt16), toolbar: Bool
+    ) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let monitor = try #require(app.keyMonitor)
+        app.window.activate()
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("Six works.")
+        let workspace = app.workspace
+        let editor = try #require(workspace.editor)
+        editor.bodyView.setSelectedRange(NSRange(location: 0, length: 3))
+        if toolbar {
+            workspace.run(.search)
+        } else {
+            try app.sendKey("f", 3, .command)
+        }
+        let event = try app.keyDown(key.0, key.1, .command)
+        let forwarded = monitor.filter(event)
+        #expect(workspace.editor === editor && workspace.session.outbox.isEmpty)
+        #expect(forwarded === event)
+        let field = try app.searchEditor()
+        if key.0 == "v" {
+            try app.typeInSearch("Ari")
+            await app.settle()
+            #expect(workspace.session.searchText == "Ari" && field.string == "Ari")
+        }
+        #expect(editor.draft.body == "Six works.")
+    }
+
+    @Test(arguments: [false, true])
+    func commandReturnInSearchCannotSendTheDraftWhoseHeaderWasFocused(toolbar: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.press("n", 45, .command)
+        await app.settle()
+        let workspace = app.workspace
+        let editor = try #require(workspace.editor)
+        try app.typeInSearch("ari@example.com")
+        editor.draft.subject = "The gallery"
+        editor.draft.body = "See you then."
+        await app.settle()
+        try #require(editor.ready && editor.editingHeader)
+        if toolbar {
+            workspace.run(.search)
+        } else {
+            try app.sendKey("f", 3, .command)
+        }
+        try app.sendKey("\r", 36, .command)
+        #expect(workspace.editor === editor && workspace.session.outbox.isEmpty)
+        try app.typeInSearch("Ari")
+        await app.settle()
+        #expect(workspace.session.searchText == "Ari" && editor.draft.recipient == "ari@example.com")
+    }
+
+    @Test func commandReturnStillSendsFromTheDraftHeaderBesideSearch() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.press("n", 45, .command)
+        await app.settle()
+        let workspace = app.workspace
+        let editor = try #require(workspace.editor)
+        try app.typeInSearch("ari@example.com")
+        editor.draft.subject = "The gallery"
+        editor.draft.body = "See you then."
+        await app.settle()
+        try #require(workspace.searchOpen && editor.ready && editor.editingHeader)
+        try app.sendKey("\r", 36, .command)
+        #expect(workspace.editor == nil && workspace.session.outbox.map(\.recipient) == ["ari@example.com"])
+    }
+
     @Test(arguments: [("n", UInt16(45)), ("r", 15)], [false, true])
     func undoWaitsForTheOpeningDraft(key: (String, UInt16), laidOut: Bool) async throws {
         let app = TestWindow()
@@ -151,11 +230,7 @@ extension TestWindow {
 
     @discardableResult
     fileprivate func sendKey(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
-                isARepeat: false, keyCode: code))
+        let event = try keyDown(key, code, flags)
         NSApp.sendEvent(event)
         return event
     }

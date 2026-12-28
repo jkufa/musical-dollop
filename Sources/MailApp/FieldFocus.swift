@@ -68,7 +68,9 @@ struct FieldAnchor: NSViewRepresentable {
         mark.waiting = waiting
     }
 
-    static func field(for request: OpeningField, in root: NSView) -> (control: NSTextField, waiting: Bool)? {
+    static func field(for request: OpeningField, in root: NSView, layout: Bool = true) -> (
+        control: NSTextField, waiting: Bool
+    )? {
         var marks = [Mark]()
         var fields = [NSTextField]()
         func collect(_ view: NSView) {
@@ -81,9 +83,11 @@ struct FieldAnchor: NSViewRepresentable {
             }
         }
         collect(root)
-        for view in marks.flatMap({ sequence(first: $0, next: \.superview) }) { view.needsLayout = true }
-        root.needsLayout = true
-        root.layoutSubtreeIfNeeded()
+        if layout {
+            for view in marks.flatMap({ sequence(first: $0, next: \.superview) }) { view.needsLayout = true }
+            root.needsLayout = true
+            root.layoutSubtreeIfNeeded()
+        }
         guard let mark = marks.first(where: { $0.request == request && $0.window === root.window }) else { return nil }
         let center = CGPoint(x: mark.bounds.midX, y: mark.bounds.midY)
         guard
