@@ -584,6 +584,13 @@ private struct ReaderPane: View {
         }
     }
 
+    private func recordSubjectHeightUnlessLeaving(_ thread: MailThread.ID) -> (CGFloat) -> Void {
+        { [space = workspace.space] height in
+            let leaving = workspace.space != space || workspace.inbox.selected?.id != thread
+            if !leaving { subjectHeight = height }
+        }
+    }
+
     @ViewBuilder private var readingSurface: some View {
         if workspace.mailbox.isCollection {
             CollectionReader(workspace: workspace)
@@ -592,7 +599,7 @@ private struct ReaderPane: View {
                 ThreadReader(
                     thread: thread, reading: workspace.reading,
                     replying: workspace.editor != nil, workspace: workspace, asks: asks,
-                    onSubjectHeight: { subjectHeight = $0 }
+                    onSubjectHeight: recordSubjectHeightUnlessLeaving(thread.id)
                 )
                 .id(thread.id)
             } else if !workspace.session.mail.search.isEmpty {

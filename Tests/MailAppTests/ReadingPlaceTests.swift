@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 import WebKit
 
@@ -209,6 +210,40 @@ struct ReadingPlaceTests {
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             #expect(abs(app.offset - app.end) <= 1, "\(command), offset \(app.offset) of \(app.end)")
+        }
+    }
+
+    @Test(arguments: [false, true], [VerticalEdge?.none, .bottom])
+    func aReplyBelowAWrappedSubjectStaysPutAcrossSpaces(html: Bool, edge: VerticalEdge?) async throws {
+        let first = html ? MailThread.longHTML : .long(markedLine: 30)
+        let wrapped = MailThread(
+            id: 3, subject: "Paper samples for the gallery and the morning light", preview: "", unread: false,
+            latest: first.latest)
+        let app = try await ReadingWindow(size: Self.narrow, threads: [wrapped, first])
+        defer { app.close() }
+        let workspace = app.workspace
+        let threadInBothSpaces = first.id
+        try #require(workspace.personal.mail.inbox.selected?.id == threadInBothSpaces)
+        workspace.categorize(thread: threadInBothSpaces, as: "Travel")
+        try await app.settle { app.end > 3_000 }
+        app.scroll(to: edge == .bottom ? app.end : (app.end / 2).rounded())
+        workspace.run(.reply)
+        try await app.settle()
+        let (offset, viewport, reply) = try (app.offset, app.scroll.frame, app.reply)
+        let returning = [MailCommand.space(.personal), .space(.work)]
+        for command in [.fold, .reply] + returning + returning + [.zen, .zen] {
+            let height = app.end
+            workspace.run(command)
+            for frame in 0..<5 where command == .space(.work) {
+                try await app.nextFrame()
+                #expect(try app.reply == reply, "Frame \(frame)")
+            }
+            try await app.settle { command != .zen || app.end != height }
+            guard workspace.space == .work, workspace.editor != nil, !workspace.zen else { continue }
+            try await app.settle { app.end > 3_000 }
+            #expect(try app.scroll.frame == viewport, "\(command)")
+            #expect(try app.reply == reply, "\(command)")
+            #expect(abs(app.offset - (edge == .bottom ? app.end : offset)) <= 1, "\(command)")
         }
     }
 
@@ -703,6 +738,10 @@ private final class ReadingWindow {
     var end: CGFloat {
         guard let clip = try? scroll.contentView else { return -1 }
         return clip.documentRect.height - clip.bounds.height
+    }
+
+    var reply: CGRect {
+        get throws { app.frame(of: try #require(workspace.editor?.bodyView.enclosingScrollView)) }
     }
 
     func scroll(to offset: CGFloat) {
