@@ -1,4 +1,3 @@
-import MailCore
 import SwiftUI
 
 struct ToolbarIconStyle: ButtonStyle {

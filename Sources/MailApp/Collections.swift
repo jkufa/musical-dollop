@@ -151,7 +151,6 @@ extension Workspace {
 
 struct CollectionList: View {
     let workspace: Workspace
-    @Environment(\.mailTheme) private var theme
 
     private var query: Binding<String> {
         Binding(
