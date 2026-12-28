@@ -82,6 +82,14 @@ extension HotkeyTests {
 
         app.window.selectKeyView(following: reader)
         await app.settle()
+        if !NSApp.isFullKeyboardAccessEnabled {
+            #expect(app.window.firstResponder === reader && scroll.isAccessibilityFocused())
+            #expect(ring() == nil)
+            #expect(try app.scroll(" ", 49, in: scroll) > 0)
+            try #require(app.window.makeFirstResponder(nil))
+            #expect(!scroll.isAccessibilityFocused() && ring() == nil)
+            return
+        }
         try #require(app.window.firstResponder !== reader)
         #expect(!scroll.isAccessibilityFocused())
         for backward in [true, false] {

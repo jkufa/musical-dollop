@@ -240,7 +240,7 @@ struct CollectionReader: View {
 
     var body: some View {
         if let item = workspace.selectedItem {
-            let focusMargin: CGFloat = workspace.reading ? FocusRing.clearance : 0
+            let focusMargin: CGFloat = workspace.zen ? FocusRing.clearance : 0
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: item.subject).font(theme.subjectFont).textSelection(.enabled)

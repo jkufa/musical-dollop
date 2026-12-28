@@ -295,6 +295,25 @@ struct ReadingPlaceTests {
         }
     }
 
+    @Test(arguments: [wide, narrow])
+    func replyingInZenKeepsScrolledTextAtTheSameWindowPosition(size: CGSize) async throws {
+        let app = try await ReadingWindow(size: size, threads: [.longHTML])
+        defer { app.close() }
+        app.workspace.run(.zen)
+        try await app.settle { app.end > 3_000 }
+        app.scroll(to: try await app.markTopInWindow() - 160)
+        try await app.settle()
+        let place = try await app.markTopInWindow()
+        try #require(abs(place - 160) < 1)
+        for key in ["r", "\u{1b}", "r"] {
+            try app.press(key)
+            try await app.settle()
+            try #require(app.workspace.zen && (app.workspace.editor != nil) == (key == "r"))
+            let top = try await app.markTopInWindow()
+            #expect(abs(top - place) <= 0.5, "Expected the line at \(place), found it at \(top)")
+        }
+    }
+
     @Test func aHeadingStaysWhenSectionsTradeHeights() async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.responsiveHTML])
         defer { app.close() }
@@ -576,7 +595,7 @@ private final class ReadingWindow {
     let app: TestWindow
     var workspace: Workspace { app.workspace }
     private let size: CGSize
-    private var viewportTop: CGFloat { 49 + (workspace.reading ? FocusRing.clearance : 0) }
+    private var viewportTop: CGFloat { 49 + (workspace.zen ? FocusRing.clearance : 0) }
 
     init(size: CGSize, reduceMotion: Bool = false, threads: [MailThread]? = nil) async throws {
         self.size = size
@@ -717,11 +736,15 @@ private final class ReadingWindow {
     }
 
     func markTopFromPage() async throws -> CGFloat {
+        try await markTopInWindow() - viewportTop
+    }
+
+    func markTopInWindow() async throws -> CGFloat {
         let page = try webPage
         let script = "document.getElementById('mark').getBoundingClientRect().top"
         let value = try await page.evaluateJavaScript(script, contentWorld: .defaultClient)
         let top = try #require(value as? Double)
-        return app.host.convert(page.bounds, from: page).minY + top - viewportTop
+        return app.host.convert(page.bounds, from: page).minY + top
     }
 
     func bringMarkIntoView() throws -> CGFloat {

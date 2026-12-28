@@ -11,7 +11,7 @@ struct ThreadReader: View {
     @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
 
-    private var focusMargin: CGFloat { reading ? FocusRing.clearance : 0 }
+    private var focusMargin: CGFloat { (workspace?.zen ?? reading) ? FocusRing.clearance : 0 }
 
     var body: some View {
         ScrollViewReader { proxy in
