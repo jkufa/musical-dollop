@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct WindowKeys: NSViewRepresentable {
@@ -10,6 +11,7 @@ struct WindowKeys: NSViewRepresentable {
     func updateNSView(_ view: KeyMonitor, context _: Context) {
         view.workspace = workspace
         view.updatePaletteFocus(visible: workspace.palette, zen: workspace.zen)
+        view.updateZenFocus(zen: workspace.zen)
     }
 
     final class KeyMonitor: NSView {
@@ -21,6 +23,34 @@ struct WindowKeys: NSViewRepresentable {
         private var wasZen = false
         private var searchBeforePalette = 0
         private var opening: OpeningField?
+        private var responder: AnyCancellable?
+        private weak var focusOutsideZen: NSView?
+        private var readingInZen = false
+
+        func updateZenFocus(zen: Bool) {
+            guard readingInZen != zen else { return }
+            readingInZen = zen
+            guard !zen else { return }
+            let origin = focusOutsideZen
+            Task { [weak self, weak origin] in
+                guard let self, let window, let origin, origin.window === window, opening == nil,
+                    !workspace.zen, !workspace.palette,
+                    window.firstResponder === window || window.firstResponder is ReadingFocus.Target
+                else { return }
+                window.makeFirstResponder(origin)
+            }
+        }
+
+        private func trackFocus(_ responder: NSResponder?) {
+            let text = responder as? NSTextView
+            setEditingText(text?.isEditable == true)
+            guard !workspace.zen, !workspace.palette else { return }
+            focusOutsideZen = text?.isFieldEditor == true ? nil : responder as? NSView
+        }
+
+        private func setEditingText(_ editing: Bool) {
+            if workspace.editingText != editing { workspace.editingText = editing }
+        }
 
         func updatePaletteFocus(visible: Bool, zen: Bool) {
             guard showingPalette != visible, let window else { return }
@@ -117,6 +147,7 @@ struct WindowKeys: NSViewRepresentable {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
             }
+            responder = window?.publisher(for: \.firstResponder).sink { [weak self] in self?.trackFocus($0) }
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
                 guard let self, let window = self.window, window === event.window else { return event }
@@ -141,6 +172,7 @@ struct WindowKeys: NSViewRepresentable {
                     return nil
                 }
                 let editing = awaitsField || (window.firstResponder as? NSTextView)?.isEditable == true
+                setEditingText(editing)
                 let composing = editor is DraftText.BodyView || workspace.editor?.editingHeader == true
                 let handled = handle(event, editing: editing, composing: composing)
                 return handled ? nil : event
@@ -184,8 +216,6 @@ extension NSEvent {
 }
 
 extension Workspace {
-    var editingText: Bool { (NSApp?.keyWindow?.firstResponder as? NSTextView)?.isEditable == true }
-
     private func dismiss() -> Bool {
         if palette {
             if step == nil || step == .suggestions { togglePalette() } else { showPalette() }

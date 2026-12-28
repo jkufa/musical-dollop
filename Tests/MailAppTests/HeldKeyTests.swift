@@ -495,6 +495,27 @@ extension HotkeyTests {
         #expect(app.workspace.inbox.selectedIndex == 1)
     }
 
+    @Test(arguments: [0, 1, 3, 20], [0, 1, 3, 20])
+    func thePaletteKeepsTypingThatFollowsZenAtAnySpeed(afterZen: Int, afterPalette: Int) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("z", 6, [.option, .command])
+        for _ in 0..<afterZen { await Task.yield() }
+        try app.queue("k", 40, .command)
+        for (letter, code) in [("z", UInt16(6)), ("e", 14), ("n", 45)] {
+            for _ in 0..<afterPalette { await Task.yield() }
+            try app.type(letter, code)
+        }
+        await app.settle()
+        #expect(app.workspace.zen && app.workspace.palette && app.workspace.query == "zen")
+        #expect(app.workspace.inbox.selectedIndex == 0 && app.workspace.session.mail.lastFiled == nil)
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        #expect(app.workspace.zen && !app.workspace.palette)
+    }
+
     @Test(arguments: [false, true])
     func theScrimCatchesAClickOnItsFirstFrame(reduceMotion: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)

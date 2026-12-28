@@ -95,7 +95,7 @@ struct WindowControlTests {
         #expect(checked(SpaceChoices(workspace: workspace)) == ["Personal"])
     }
 
-    @Test func editMenuUndoFollowsFilingWithoutTakingAShortcut() async throws {
+    @Test func editMenuUndoFollowsFilingAndTakesTheKeyOnlyOutsideText() async throws {
         let suite = UUID().uuidString
         let root = URL.currentDirectory().appending(path: ".local/tests/" + suite)
         defer {
@@ -107,29 +107,43 @@ struct WindowControlTests {
         let workspace = try #require(session.accounts.current)
         let scene = MailScene(session)
         func undo() throws -> NSMenuItem {
-            let items = menu(scene.menuItem(.undo)).items
+            let items = menu(scene.filingUndo).items
             #expect(items.count == 1)
             return try #require(items.first)
         }
-        #expect(try !undo().isEnabled)
+        func ownsKey() throws -> Bool {
+            let item = try undo()
+            let shown = item.keyEquivalent == "z" && item.keyEquivalentModifierMask == .command
+            #expect(shown == scene.filingOwnsUndo && (shown || item.keyEquivalent.isEmpty))
+            return shown
+        }
+        #expect(try !undo().isEnabled && !ownsKey())
         let thread = try #require(workspace.inbox.selected?.id)
         workspace.run(.settle)
         workspace.clearNotice()
         #expect(try undo().isEnabled)
-        #expect(try undo().keyEquivalent.isEmpty)
+        #expect(try ownsKey())
         #expect(try undo().title == workspace.title(for: .undo))
+        workspace.editingText = true
+        #expect(try undo().isEnabled && !ownsKey())
+        workspace.editingText = false
 
         workspace.togglePalette()
-        #expect(try !undo().isEnabled)
+        #expect(try !undo().isEnabled && !ownsKey())
         workspace.togglePalette()
         session.accounts.presented = true
-        #expect(try !undo().isEnabled)
+        #expect(try !undo().isEnabled && !ownsKey())
         session.accounts.presented = false
         workspace.run(.reply)
-        #expect(try !undo().isEnabled)
+        #expect(try !undo().isEnabled && !ownsKey())
         workspace.run(.fold)
 
-        choose(try undo().title, in: scene.menuItem(.undo))
+        let stale = menu(scene.filingUndo)
+        workspace.editingText = true
+        stale.performActionForItem(at: 0)
+        #expect(workspace.session.mail.location(thread) == .settled)
+        workspace.editingText = false
+        choose(try undo().title, in: scene.filingUndo)
         #expect(workspace.session.mail.location(thread) == .inbox)
         #expect(try !undo().isEnabled)
     }

@@ -96,10 +96,12 @@ final class Workspace {
     var session: SpaceSession { space == .work ? work : personal }
     var guidePresented = false
     var undoDelay = 10
+    var editingText = false
     var inbox: Inbox { session.collection == nil ? session.mail.inbox : Inbox(threads: []) }
     var mailbox: Mailbox { session.collection ?? session.mail.mailbox }
     var largeSample: Bool { session.mail.largeSample }
     var zen: Bool { session.zen }
+    var reading: Bool { zen && editor == nil }
     var editor: DraftEditor? { session.editor }
     var drafts: [DraftEditor] { library.drafts(in: space) }
     var reply: DraftEditor? {

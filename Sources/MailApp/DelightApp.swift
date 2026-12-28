@@ -182,9 +182,7 @@ public struct MailScene: Scene {
                     workspace?.connection?.refreshing != false || accounts.presented
                         || workspace?.settingsSheetOpen == true)
             }
-            CommandGroup(after: .undoRedo) {
-                menuItem(.undo)
-            }
+            CommandGroup(before: .undoRedo) { filingUndo }
             CommandGroup(replacing: .newItem) {
                 menuItem(.compose, key: "n", modifiers: .command)
             }
@@ -231,9 +229,29 @@ public struct MailScene: Scene {
     ) -> some View {
         Button(workspace?.title(for: command) ?? command.label) { workspace?.run(command) }
             .keyboardShortcut(key.map { KeyboardShortcut($0, modifiers: modifiers) })
-            .disabled(
-                accounts.presented || workspace?.settingsSheetOpen == true
-                    || (workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true))
+            .disabled(!available(command))
+    }
+
+    private func available(_ command: MailCommand) -> Bool {
+        guard let workspace, !accounts.presented, !workspace.settingsSheetOpen else { return false }
+        return workspace.enabled(command) && !workspace.palette && !workspace.guidePresented
+    }
+
+    var filingOwnsUndo: Bool { available(.undo) && workspace?.editingText == false }
+
+    @ViewBuilder var filingUndo: some View {
+        if filingOwnsUndo {
+            Button(workspace?.title(for: .undo) ?? MailCommand.undo.label) {
+                if workspace?.editingText == true {
+                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                } else {
+                    workspace?.run(.undo)
+                }
+            }
+            .keyboardShortcut("z")
+        } else {
+            menuItem(.undo)
+        }
     }
 }
 
@@ -552,7 +570,7 @@ private struct ReaderPane: View {
         } else {
             if let thread = workspace.inbox.selected {
                 ThreadReader(
-                    thread: thread, reading: workspace.zen && workspace.editor == nil,
+                    thread: thread, reading: workspace.reading,
                     replying: workspace.editor != nil, workspace: workspace, asks: asks
                 )
                 .id(thread.id)

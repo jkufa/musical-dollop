@@ -74,6 +74,10 @@ private struct ReaderCanvas: NSViewRepresentable {
 final class MessageWebView: WKWebView {
     private var scrollsConversation: Bool?
 
+    override func keyDown(with event: NSEvent) {
+        if enclosingScrollView?.scrollsReader(with: event) != true { super.keyDown(with: event) }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         let hasPhase = !event.phase.isEmpty || !event.momentumPhase.isEmpty
         if !hasPhase || event.phase.contains(.began) || event.phase.contains(.mayBegin) {

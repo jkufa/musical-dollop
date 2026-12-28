@@ -8,7 +8,6 @@ struct ThreadReader: View {
     var workspace: Workspace?
     var asks = 0
     @State private var history = ThreadHistory()
-    @FocusState private var focused: Bool
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -30,6 +29,7 @@ struct ThreadReader: View {
                         .frame(width: 0, height: 0)
                         .allowsHitTesting(false)
                 }
+                .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
             .onChange(of: focusTarget, initial: true) { _, target in
                 guard let target else { return }
@@ -44,10 +44,8 @@ struct ThreadReader: View {
                 if !latest { history.reveal(message) }
                 proxy.scrollTo(latest ? AnyHashable(Self.latestHeader) : AnyHashable(message), anchor: .top)
             }
-            .focused($focused)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(.background)
-            .onChange(of: reading, initial: true) { _, reading in focused = reading }
         }
     }
 

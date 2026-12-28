@@ -259,6 +259,7 @@ struct CollectionReader: View {
                 .frame(maxWidth: theme.readerWidth, alignment: .leading)
                 .padding(theme.readerInset)
                 .frame(maxWidth: .infinity)
+                .background { ReadingFocus(reading: workspace.reading, workspace: workspace) }
             }
             .id(item.id)
         } else if workspace.session.collectionSearch?.isEmpty == false {

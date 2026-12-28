@@ -117,7 +117,7 @@ enum MailCommand: Identifiable, Hashable {
     var paletteHint: String {
         switch self {
         case .move, .settle, .next, .previous: shortcut + " ↩"
-        case .undo, .fold: ""
+        case .fold: ""
         default: shortcut
         }
     }
