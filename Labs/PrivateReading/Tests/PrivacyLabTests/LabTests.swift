@@ -31,9 +31,6 @@ private final class Counts: Sendable {
 @MainActor
 @Suite(.serialized)
 struct LabTests {
-    private static let schedule = FetchSchedule(
-        delay: .milliseconds(150)...(.milliseconds(600)), spacing: .milliseconds(50)...(.milliseconds(200)))
-
     private var built: URL {
         Bundle(for: Anchor.self).bundleURL.deletingLastPathComponent().appending(path: "PrivacyLab")
     }
@@ -95,14 +92,16 @@ struct LabTests {
     }
 
     @Test func theWindowSeparatesOpeningStoppingTheRelayAndLoadingDirectly() async throws {
-        let model = LabModel(executable: built, schedule: Self.schedule)
+        let immediate = FetchSchedule(delay: .zero...(.zero), spacing: .zero...(.zero))
+        let model = LabModel(executable: built, schedule: immediate)
         let lab = LabWindow(model: model)
         defer { lab.close() }
         let running = Task { await model.start() }
+        defer { running.cancel() }
         func wait(_ step: String, until condition: () async -> Bool) async throws {
             let deadline = ContinuousClock.now + .seconds(20)
             while await !condition() {
-                try #require(ContinuousClock.now < deadline, "\(step) \(model.phase)")
+                try #require(ContinuousClock.now < deadline, "\(step) \(model.phase) \(model.ledger.counts)")
                 try await Task.sleep(for: .milliseconds(50))
             }
         }
