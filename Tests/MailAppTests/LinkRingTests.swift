@@ -44,6 +44,20 @@ extension HotkeyTests {
                     <div style='padding:0 60px'>
                     <table cellpadding='0' cellspacing='0'><tr><td>\(link())</td></tr></table></div>
                     """)),
+            EdgeLink(
+                "bold words",
+                between(
+                    link(text: [40, 35].map { String(repeating: "<b>e</b>", count: $0) }.joined(separator: "<br>"))),
+                lines: 2),
+            EdgeLink(
+                "cropped thumbnail",
+                between(
+                    link(
+                        text: """
+                            <span class='crop' style='display:inline-block; width:96px; height:56px; overflow:hidden'>
+                            <span style='display:block; width:320px; height:260px'></span></span>
+                            """)),
+                lines: 2),
             EdgeLink("inset", between("<p style='padding-left:40px'>\(link())</p>"), fits: true),
         ]
     }
@@ -98,12 +112,19 @@ extension HotkeyTests {
         }
     }
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
-    func anImageLinkIsRevealedAndRingedInFull() async throws {
-        let pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+    private nonisolated static let pixel =
+        "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("image", EdgeLink.link(text: "<img src='\(pixel)' width='120' height='90'>")),
+            EdgeLink("padded", EdgeLink.link("padding:16px 20px")),
+        ])
+    func aTallLinkIsRevealedAndRingedInFull(link: EdgeLink) async throws {
         let app = try TestWindow.showing(
             """
-            <a href="https://example.org/logo"><img src="\(pixel)" width="120" height="90"></a>
+            \(link.markup)
             \(String(repeating: "<p>Check the blue paper.</p>", count: 60))
             <a href="https://example.org/last">Last</a>
             """)
@@ -117,9 +138,75 @@ extension HotkeyTests {
         let ring = try #require(body.ring)
         let clip = try #require(body.enclosingScrollView?.contentView)
         try await app.until { clip.bounds.contains(clip.convert(ring.bounds, from: ring)) }
-        #expect(ring.bounds.height > 90)
-        let link = try await body.page().focused.reduce(CGRect.null) { $0.union($1) }
-        try await app.until { app.showsWholeRing(around: [link], in: body) }
+        let shown = try await body.page().focused.reduce(CGRect.null) { $0.union($1) }.intersection(body.bounds)
+        #expect(ring.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
+        try await app.until { app.showsWholeRing(around: [shown], in: body) }
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func aVeryLongLinkDrawsItsRingQuickly() async throws {
+        let lines = String(repeating: "Check the blue paper<br>", count: 3_000)
+        let app = try TestWindow.showing("<p>Proofs</p>\(EdgeLink.link("border-radius:6px", text: lines))")
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        try await app.until { body.ring != nil }
+        let ring = try #require(body.ring)
+        let shown = try await body.page().focused.reduce(CGRect.null) { $0.union($1) }
+        #expect(ring.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
+        let area = ring.visibleRect
+        let image = try #require(ring.bitmapImageRepForCachingDisplay(in: area))
+        let drawing = ContinuousClock().measure { ring.cacheDisplay(in: area, to: image) }
+        #expect(drawing < .milliseconds(500))
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func theRingHidesWithALinkThatFadesInANarrowReader() async throws {
+        let app = try TestWindow.showing(
+            "<style>@media (max-width:500px) { .wide { opacity:0 } }</style>"
+                + EdgeLink.between("<div class='wide'>\(EdgeLink.link())</div>"))
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.bounds.width > 500 && body.canBecomeKeyView }
+        try await app.tabInto(body)
+        try await app.until { body.ring != nil }
+        for width in [910, 1220] {
+            app.window.setContentSize(NSSize(width: width, height: 720))
+            try await app.until {
+                (body.bounds.width > 500) == (width == 1220) && body.canBecomeKeyView == (width == 1220)
+            }
+            try await app.until { (body.ring != nil) == (width == 1220) }
+        }
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func theRingFollowsALinkThatMovesInDarkMode() async throws {
+        let app = try TestWindow.showing(
+            """
+            <html><head><style>body { background-color:#ffffff; color:#111111 }
+            @media (prefers-color-scheme: dark) {
+              body { background-color:#111111 !important; color:#eeeeee !important } .spot { text-align:right }
+            }</style></head><body>\(EdgeLink.between("<div class='spot'>\(EdgeLink.link())</div>"))</body></html>
+            """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        try await app.until { body.ring?.frame.minX == -LinkRing.margin }
+        let size = body.bounds.size
+        for dark in [true, false] {
+            app.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            try await app.until {
+                dark
+                    ? body.ring?.frame.maxX == body.bounds.width + LinkRing.margin
+                    : body.ring?.frame.minX == -LinkRing.margin
+            }
+            #expect(body.bounds.size == size)
+            let link = try #require(try await body.page().focused.first)
+            try await app.until { app.showsWholeRing(around: [link], in: body) }
+        }
     }
 
     @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
@@ -211,7 +298,7 @@ extension MessageWebView {
             """
             const boxes = element => [...element.getClientRects()].map(box => [box.x, box.y, box.width, box.height]);
             const root = document.documentElement, link = document.activeElement;
-            const focused = link.matches('a:focus-visible') ? [link, ...link.querySelectorAll('img')] : [];
+            const focused = link.matches('a:focus-visible') ? [link, ...link.querySelectorAll('img, .crop')] : [];
             return {
               viewport: [innerWidth, innerHeight, root.scrollWidth, root.scrollHeight, scrollX, scrollY,
                 document.querySelector('delight-body').scrollWidth],

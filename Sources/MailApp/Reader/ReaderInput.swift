@@ -73,25 +73,44 @@ nonisolated struct ReaderInput: Equatable {
             link.title = link.href;
             link.rel = 'noreferrer noopener';
           }
+          const union = (a, b) => ({
+            left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
+            right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom)
+          });
+          const contains = (outer, box) => outer.left <= box.left && outer.top <= box.top &&
+            outer.right >= box.right && outer.bottom >= box.bottom;
+          const crops = element => {
+            const {overflow, display} = getComputedStyle(element);
+            return overflow !== 'visible' && display !== 'inline' && display !== 'contents';
+          };
+          const fragments = element => [
+            ...element.getClientRects(), ...(crops(element) ? [] : [...element.children].flatMap(fragments))
+          ];
+          // Bound the shapes to draw. A link with more separate pieces gets one ring around all of them.
           const boxesOf = link => {
             const inline = getComputedStyle(link).display === 'inline';
-            return [link, ...(inline ? link.querySelectorAll('*') : [])]
-              .flatMap(element => [...element.getClientRects()])
+            const all = (inline ? fragments(link) : [...link.getClientRects()])
               .filter(box => box.width > 0 && box.height > 0);
+            const boxes = [];
+            for (const box of all) {
+              if (!boxes.some(outer => contains(outer, box))) boxes.push(box);
+              if (boxes.length > \(LinkRing.mostShapes)) return [all.reduce(union)];
+            }
+            return boxes;
           };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
             const boxes = boxesOf(event.target);
             if (!boxes.length) return;
-            const top = Math.min(...boxes.map(box => box.top));
-            const bottom = Math.max(...boxes.map(box => box.bottom));
-            send({reveal: top - \(LinkRing.margin), extent: Math.ceil(bottom - top) + \(2 * LinkRing.margin)});
+            const link = boxes.reduce(union), page = content.getBoundingClientRect();
+            const top = Math.max(page.top, link.top) - \(LinkRing.margin);
+            const bottom = Math.min(page.bottom, link.bottom) + \(LinkRing.margin);
+            send({reveal: top, extent: Math.ceil(bottom - top)});
           });
           const paintedArea = link => {
             const area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
             for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
-              const {overflow, display} = getComputedStyle(parent);
-              if (overflow === 'visible' || display === 'inline' || display === 'contents') continue;
+              if (!crops(parent)) continue;
               const box = parent.getBoundingClientRect();
               const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
               area.left = Math.max(area.left, left);
@@ -106,7 +125,9 @@ nonisolated struct ReaderInput: Equatable {
           let ringed, sentRing = '[[],0]';
           const updateRing = () => {
             const active = document.activeElement;
-            const link = active?.matches('a[href]:focus-visible') ? active : undefined;
+            const shown = active?.matches('a[href]:focus-visible') &&
+              active.checkVisibility({visibilityProperty: true, opacityProperty: true});
+            const link = shown ? active : undefined;
             const area = link && paintedArea(link);
             const boxes = link ? boxesOf(link) : [];
             const reach = \(LinkRing.reach);
@@ -132,6 +153,7 @@ nonisolated struct ReaderInput: Equatable {
             document.addEventListener(change, updateRing, true);
           }
           window.addEventListener('resize', updateRing);
+          matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateRing);
           document.addEventListener('click', event => {
             const link = event.target.closest('a[href^="#"]');
             if (!link) return;
