@@ -161,7 +161,7 @@ struct MailColors {
     private func solid(
         _ color: @escaping @Sendable (_ selection: SolidSelection, _ increased: Bool) -> PaletteColor
     ) -> ContrastStyle {
-        let accent = NSColor(accent)
+        let accent = accent == .accentColor ? NSColor.controlAccentColor : NSColor(accent)
         func style(increased: Bool) -> Color {
             Color(
                 nsColor: NSColor(name: nil) { appearance in

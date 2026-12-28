@@ -252,9 +252,10 @@ sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move throu
 Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
-The selected conversation is filled with your accent color while the list has focus. Its text is white, or black on a
-light accent such as yellow. The fill turns gray when you move to a reply or another window, so you can see whether the
-list has focus. **Increase Contrast** or **Differentiate Without Color** in System Settings adds an outline.
+The selected conversation uses your Mac’s accent color, including Graphite, while the list has focus.
+Text is white, or black on a light accent such as yellow. The fill changes to the inactive gray when
+you move to a reply or another window. **Increase Contrast** or **Differentiate Without Color**
+in System Settings adds an outline.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer. The row spacing control

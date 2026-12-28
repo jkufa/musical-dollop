@@ -55,4 +55,20 @@ struct SolidSelectionTests {
         }
         #expect(Set(fills).count == fills.count)
     }
+
+    @Test(arguments: PaletteVariant.all)
+    @MainActor func theDefaultRowFollowsTheMacControlAccent(variant: PaletteVariant) {
+        var environment = EnvironmentValues()
+        environment.colorScheme = variant.scheme
+        environment._colorSchemeContrast = variant.contrast
+        let system = MailColors(accent: Color(nsColor: .controlAccentColor)).inboxRow(.emphasized)
+        let actual = MailColors().inboxRow(.emphasized)
+        for (row, native) in [
+            (actual.fill, system.fill), (actual.detail, system.detail), (actual.unread, system.unread),
+        ] {
+            #expect(
+                row.resolve(in: environment).resolve(in: environment)
+                    == native.resolve(in: environment).resolve(in: environment))
+        }
+    }
 }

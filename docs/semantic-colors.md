@@ -82,10 +82,13 @@ macOS puts white text on every accent. On its yellow selection that measures abo
 2. The fill moves to a luminance where the text passes and, at standard contrast, the fill stands out from the list by 3:1.
 3. With increased contrast, the text gets 7:1 and the outline separates the row from the list.
 
-The accent is always read at standard contrast. macOS darkens some accents for Increase Contrast, which could switch the text color.
+The row reads AppKit’s control accent at standard contrast. This keeps Graphite neutral and prevents
+Increase Contrast from changing the text color when macOS darkens an accent.
 
 ## How colors adapt
 
+- The playground reads the SwiftUI environment from a hosted color swatch when it builds the system
+  palette. A default environment can miss the Mac’s chosen accent and its increased-contrast tint.
 - `ContrastStyle` holds a standard and an increased color. SwiftUI calls `resolve(in:)` while
   drawing, and it picks one from `colorSchemeContrast`. `color(for:)` picks one directly for tests.
 - System colors, `Color(nsColor:)` and `mix(with: .primary)` resolve for the appearance they’re drawn in.
