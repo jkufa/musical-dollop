@@ -55,6 +55,7 @@ struct SearchBar: View {
                 }
             TextField("Search this section", text: query(in: scope))
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Search \(workspace.sectionTitle) in \(scope.space.rawValue)")
                 .focused($focus, equals: scope)
                 .modifier(
                     FieldFocus(
