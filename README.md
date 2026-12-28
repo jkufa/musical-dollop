@@ -437,7 +437,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 
 | Command | What it does |
 | --- | --- |
-| `scripts/check.sh` | Check scripts, formatting and lint, then run SwiftPM tests or build if there are no tests yet. |
+| `scripts/check.sh` | Check scripts, formatting and lint, then run the SwiftPM tests in sequence so offscreen windows can share the macOS event loop. |
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter MailPerformanceTests` | Measure storage, search, command filtering and window updates in isolation. Read the timings in `.local/performance.json`. |
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter RulePerformanceTests` | Refresh two synthetic accounts together and measure local sorting through Focus list layout. Read the timings in `.local/rule-performance.json`. |
 | `DELIGHT_BENCHMARK=1 swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |

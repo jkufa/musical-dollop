@@ -62,7 +62,9 @@ if want build || want hotkeys; then
     if want hotkeys && ! want build; then
         command=(swift test --filter HotkeyTests)
     elif [[ -d Tests ]]; then
-        command=(swift test)
+        # Offscreen AppKit and WebKit tests share one main run loop. Competing
+        # windows can steal focus or delay layout past another suite’s deadline.
+        command=(swift test --no-parallel)
     else
         command=(swift build)
     fi
