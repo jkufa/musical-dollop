@@ -69,44 +69,50 @@ struct JevSuggestionView: View {
                 Label("Delight suggests", systemImage: "sparkles")
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
-                if let category = suggestion.category {
-                    let label = CategoryLabel(name: category, appearance: appearance(category))
-                    choice(
-                        "Categorize this conversation as \(category)", field: .category,
-                        displayedTitle: Text("Categorize this conversation as \(label.text)")
-                    )
-                    if suggestion.removeFromFocus { Divider() }
-                }
-                if suggestion.removeFromFocus {
-                    choice("Remove this message from Focus", field: .focus)
+                ViewThatFits(in: .horizontal) {
+                    choices(suggestion, stacked: false)
+                    choices(suggestion, stacked: true)
                 }
             }
             .padding(4)
         }
     }
 
-    private func choice(_ title: String, field: JevField, displayedTitle: Text? = nil) -> some View {
-        let description = (displayedTitle ?? Text(verbatim: title))
-            .accessibilityLabel(Text(verbatim: title))
-        let buttons = HStack(spacing: 10) {
-            Button("Approve") { actions.decide(field, approve: true) }
-                .accessibilityLabel("Approve. \(title)")
-            Button("Dismiss") { actions.decide(field, approve: false) }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Dismiss. \(title)")
+    private func choices(_ suggestion: MailSuggestion, stacked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let category = suggestion.category {
+                let label = CategoryLabel(name: category, appearance: appearance(category))
+                choice(
+                    "Categorize this conversation as \(category)", field: .category, stacked: stacked,
+                    displayedTitle: Text("Categorize this conversation as \(label.text)")
+                )
+                if suggestion.removeFromFocus { Divider() }
+            }
+            if suggestion.removeFromFocus {
+                choice("Remove this message from Focus", field: .focus, stacked: stacked)
+            }
         }
-        .fixedSize()
-        return ViewThatFits(in: .horizontal) {
-            HStack {
-                description.fixedSize()
-                Spacer(minLength: 8)
-                buttons
+    }
+
+    private func choice(
+        _ title: String, field: JevField, stacked: Bool, displayedTitle: Text? = nil
+    ) -> some View {
+        let layout =
+            stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 24))
+        return layout {
+            (displayedTitle ?? Text(verbatim: title))
+                .accessibilityLabel(Text(verbatim: title))
+                .fixedSize(horizontal: !stacked, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                Button("Approve") { actions.decide(field, approve: true) }
+                    .accessibilityLabel("Approve. \(title)")
+                Button("Dismiss") { actions.decide(field, approve: false) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss. \(title)")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                description.fixedSize(horizontal: false, vertical: true)
-                buttons
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize()
         }
         .accessibilityElement(children: .contain)
     }
