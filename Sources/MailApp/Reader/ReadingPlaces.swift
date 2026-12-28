@@ -20,9 +20,14 @@ struct ReadingPlaces {
     mutating func reopen(_ conversation: Conversation, replying: Bool) -> Saved? {
         let returning = replying || open == conversation.thread
         open = conversation.thread
-        if let place = saved.first(where: { $0.conversation == conversation }), returning { return place }
+        let known = saved.first { $0.conversation.thread == conversation.thread }
         saved.removeAll { $0.conversation.thread == conversation.thread }
-        return nil
+        guard returning, let known, known.conversation.latest == conversation.latest,
+            replying || known.conversation.focusTarget == conversation.focusTarget
+        else { return nil }
+        let reopened = Saved(conversation: conversation, place: known.place, history: known.history)
+        save(reopened)
+        return reopened
     }
 
     mutating func returning(to thread: MailThread.ID) { open = thread }

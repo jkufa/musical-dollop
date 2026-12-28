@@ -260,6 +260,41 @@ struct ReadingPlaceTests {
         #expect(workspace.editor?.draft.body == "See you at ten.")
     }
 
+    @Test func undoSendFromAllMailReturnsToThePlaceInFocus() async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.long(markedLine: 59, earlier: 12)])
+        defer { app.close() }
+        let workspace = app.workspace
+        workspace.session.mail.correctFocus(thread: 1, message: 12, include: false)
+        workspace.choose(.allMail)
+        workspace.select(1)
+        try await app.settle()
+        try app.expandAll()
+        try await app.settle()
+        _ = try app.bringMarkIntoView()
+        try await app.settle()
+        let messageAndTheNext = try app.text()
+        workspace.run(.reply)
+        workspace.editor?.draft.body = "See you at ten."
+        try await app.settle()
+        workspace.send()
+        workspace.select(2)
+        try await app.settle()
+        try #require(workspace.inbox.selected?.id == 2)
+        workspace.run(.undoSend)
+        try await app.settle()
+        try #require(workspace.inbox.selected?.id == 1)
+        #expect(try app.text() == messageAndTheNext, "Undo Send, offset \(app.offset) of \(app.end)")
+        try #require(workspace.mailbox == .inbox)
+        try #require(workspace.inbox.selected.map { workspace.session.mail.focusRow(for: $0).message.id } == 11)
+        #expect(workspace.editor?.draft.body == "See you at ten.")
+        for command in [MailCommand.fold, .space(.personal), .space(.work)] {
+            workspace.run(command)
+            try await app.settle()
+            guard workspace.space == .work else { continue }
+            #expect(try app.text() == messageAndTheNext, "\(command), offset \(app.offset) of \(app.end)")
+        }
+    }
+
     @Test func aHeadingStaysWhenSectionsTradeHeights() async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [.responsiveHTML])
         defer { app.close() }
@@ -445,8 +480,8 @@ struct ReadingPlaceTests {
     }
 
     @Test func onlyRecentPlacesAreKept() throws {
-        func conversation(_ id: Int, latest: Int = 1) -> ReadingPlaces.Conversation {
-            ReadingPlaces.Conversation(thread: id, latest: latest, focusTarget: nil)
+        func conversation(_ id: Int, latest: Int = 1, focusTarget: Int? = nil) -> ReadingPlaces.Conversation {
+            ReadingPlaces.Conversation(thread: id, latest: latest, focusTarget: focusTarget)
         }
         let place = ReadingPlace(message: 1, offset: 50, in: CGRect(x: 0, y: 0, width: 100, height: 200))
         var places = ReadingPlaces()
@@ -458,7 +493,11 @@ struct ReadingPlaceTests {
         #expect(places.reopen(conversation(1), replying: true) == nil)
         #expect(places.reopen(conversation(50), replying: true)?.place == place)
         #expect(places.reopen(conversation(50), replying: false)?.place == place)
-        #expect(places.reopen(conversation(50, latest: 2), replying: true) == nil)
+        #expect(places.reopen(conversation(50, focusTarget: 3), replying: true)?.place == place)
+        #expect(places.reopen(conversation(50, focusTarget: 3), replying: false)?.place == place)
+        #expect(places.reopen(conversation(50, focusTarget: 4), replying: false) == nil)
+        #expect(places.reopen(conversation(48), replying: true)?.place == place)
+        #expect(places.reopen(conversation(48, latest: 2), replying: true) == nil)
         #expect(places.reopen(conversation(49), replying: false) == nil)
         #expect(places.reopen(conversation(49), replying: true) == nil)
     }
