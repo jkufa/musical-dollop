@@ -257,8 +257,8 @@ The selected row in the inbox, Drafts, Outbox and Reminders uses your Mac’s ac
 including Graphite, while the list has focus. The list stays the same shade as you move the
 window across different desktop backgrounds.
 Text is white, or black on a light accent such as yellow. The fill changes to the inactive gray when
-you move to a reply or another window. **Increase Contrast** or **Differentiate Without Color**
-in System Settings adds an outline.
+you move to a reply or another window. Turn on **Increase Contrast** or **Differentiate Without
+Color** in System Settings to outline the selected row. The outline stays visible while you write.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
 writing. Click the section name above the list to jump with the pointer. Its chevron and the row

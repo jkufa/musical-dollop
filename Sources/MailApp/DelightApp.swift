@@ -429,6 +429,7 @@ struct SpaceChoices: View {
 private struct ConversationList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var correction: ((Int, Int) -> Void)? {
         guard workspace.editor == nil else { return nil }
@@ -505,12 +506,15 @@ private struct ConversationList: View {
                     space: workspace.space, mail: workspace.session.mail,
                     onCorrect: correction, workspace: workspace, move: workspace.session.move
                 )
+                .environment(\._colorSchemeContrast, contrast)
                 .opacity(workspace.mailbox.isCollection ? 0 : 1)
                 .disabled(workspace.mailbox.isCollection)
                 .allowsHitTesting(!workspace.mailbox.isCollection)
                 .accessibilityHidden(workspace.mailbox.isCollection)
                 if workspace.mailbox.isCollection {
-                    CollectionList(workspace: workspace).id(workspace.mailbox).id(workspace.space)
+                    CollectionList(workspace: workspace)
+                        .environment(\._colorSchemeContrast, contrast)
+                        .id(workspace.mailbox).id(workspace.space)
                 }
             }
         }

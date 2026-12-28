@@ -239,6 +239,10 @@ After focus moves, the gray fill measures about 1.4:1 against the list in light 
 People who need a stronger cue get an outline from Increase Contrast or Differentiate Without Color. The registry
 requires 3:1 from that outline. Differentiate Without Color uses the standard column in the table above.
 
+The conversation pane passes its contrast setting to the inbox and collection lists. SwiftUI can reset that
+setting when it hosts a list or an individual row. `CollectionListTests` samples the edge, fill and background
+of both lists in a full mail window, with and without keyboard focus, in light and dark appearances.
+
 ### How the probe works
 
 The probe drew flat swatches in an offscreen `NSHostingView` over `controlBackgroundColor` for the list and

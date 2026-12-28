@@ -80,6 +80,38 @@ struct CollectionListTests {
         }
     }
 
+    @Test(arguments: [Mailbox.inbox, .drafts], [false, true])
+    func theSplitViewPreservesWindowContrast(section: Mailbox, dark: Bool) async throws {
+        let restoreContrast = try NSWorkspace.simulate(.standard)
+        defer { restoreContrast() }
+        let workspace = Self.drafts(2)
+        workspace.choose(section)
+        let app = TestWindow(workspace: workspace, contrast: .increased)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        app.window.drawUnseen()
+        app.window.activate()
+        await app.settle()
+        let table = try #require(ListSurface.table(in: app.host) { ($0 is ConversationTable) == (section == .inbox) })
+        try #require(app.window.makeFirstResponder(table))
+        func selectionFill() async throws -> SampledColor {
+            await app.settle()
+            try #require(table.selectedRow >= 0)
+            let image = try SurfaceImage(app.host)
+            let row = table.convert(table.rect(ofRow: table.selectedRow), to: app.host)
+            let edge = image.color(at: CGPoint(x: row.minX + 6.5, y: row.midY))
+            let fill = image.color(at: CGPoint(x: row.midX, y: row.minY + 5))
+            let list = image.color(at: CGPoint(x: row.minX + 1, y: row.midY))
+            #expect(edge.differs(from: fill))
+            #expect(edge.contrast(with: list) >= 3)
+            return fill
+        }
+        let active = try await selectionFill()
+        app.window.deactivate()
+        let inactive = try await selectionFill()
+        #expect(inactive.colorfulness <= 8 && inactive.differs(from: active))
+    }
+
     @Test func aLightSelectionKeepsDarkText() throws {
         let palette = SeedPalette(seed: SRGB(red: 1, green: 0.9, blue: 0), neutrals: .tinted, system: .system())
         let drafts = try ListSurface(

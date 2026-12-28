@@ -1292,15 +1292,19 @@ final class TestWindow {
     let window: KeyTestWindow
     let host: NSView
 
-    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false) {
+    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false, contrast: ColorSchemeContrast? = nil) {
         self.workspace = workspace
         _ = NSApplication.shared
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(
-            rootView: MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion))
+        let content = MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion)
+        if let contrast {
+            host = NSHostingView(rootView: content.environment(\._colorSchemeContrast, contrast))
+        } else {
+            host = NSHostingView(rootView: content)
+        }
         window.contentView = host
         #expect(!window.isVisible)
         host.layoutSubtreeIfNeeded()
