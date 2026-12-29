@@ -193,6 +193,8 @@ final class MessageWebView: WKWebView {
               reaches.set(parent, reach);
               return reach;
             }
+            const isUnderlined = (part, link) => getComputedStyle(part).textDecorationLine !== 'none' ||
+              (part !== link && isUnderlined(part.parentElement, link));
             // Find out whether any text, image or paint in a link can show, so Tab never stops at empty padding.
             // Return nothing for a link that has none of these.
             function showsLabel(link) {
@@ -204,7 +206,8 @@ final class MessageWebView: WKWebView {
                 part = parts.nextNode() ?? link;
                 const isText = part.nodeType === Node.TEXT_NODE;
                 if (isText) {
-                  if (!part.data.trim()) continue;
+                  // Even a blank can carry the line under a link.
+                  if (!part.data.trim() && !isUnderlined(part.parentElement, link)) continue;
                   shows = false;
                   if (part.parentElement !== textParent) {
                     textParent = part.parentElement;
@@ -290,13 +293,17 @@ final class MessageWebView: WKWebView {
                 restore();
               }
             }
+            // A name can be all that’s left of a picture that can’t load.
+            const hasName = link => [link, ...link.querySelectorAll('[aria-label], [alt], [title]')].some(part =>
+              isVisible(part) &&
+                [part.ariaLabel, part.alt, part === link ? '' : part.title].some(name => name?.trim()));
             const links = [...document.links];
             const visible = links.map(link => {
               if (!isVisible(link)) return false;
               const clip = clipFor(link.parentElement);
-              const shown = showsLabel(link) ?? [...link.getClientRects()].some(box =>
+              const shown = showsLabel(link) ?? (hasName(link) && [...link.getClientRects()].some(box =>
                 Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
-                Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
+                Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom)));
               if (shown && clip.boxes.length) extendBoxes(link, clip);
               return shown;
             });
@@ -307,16 +314,16 @@ final class MessageWebView: WKWebView {
             for (const region of document.querySelectorAll('delight-body, delight-table')) {
               reaches.set(region, reachFor(region.parentElement));
             }
-            // A name can be all that’s left of a picture that can’t load.
-            function isNamed(link) {
+            // A link without a size has nothing to cut off, even right at the edge of a box that fits its contents.
+            const overlaps = (start, end, [from, to]) => start < end
+              ? Math.max(start, from) < Math.min(end, to) : from < to && from <= start && start <= to;
+            function isWithinReach(link) {
               const {x, y} = reachFor(link.parentElement);
-              return x[0] < x[1] && y[0] < y[1] &&
-                [...link.getClientRects()].some(box =>
-                  box.right >= x[0] && box.left <= x[1] && box.bottom >= y[0] && box.top <= y[1]) &&
-                [link, ...link.querySelectorAll('[aria-label], [alt], [title]')].some(part => isVisible(part) &&
-                  [part.ariaLabel, part.alt, part === link ? '' : part.title].some(name => name?.trim()));
+              return [...link.getClientRects()].some(box =>
+                overlaps(box.left, box.right, x) && overlaps(box.top, box.bottom, y));
             }
-            const hidden = links.map((link, i) => !visible[i] && !showsLabel(link) && !isNamed(link));
+            const hidden = links.map((link, i) =>
+              !visible[i] && !showsLabel(link) && !(hasName(link) && isWithinReach(link)));
             for (const box of document.querySelectorAll('[data-spill]')) {
               if (spills.has(box)) continue;
               box.removeAttribute('data-spill');
@@ -348,6 +355,13 @@ final class MessageWebView: WKWebView {
             }
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
+              // WebKit ignores aria-hidden on a focused link, and Return would still open it. Taking the link out for a
+              // moment ends its focus. Unlike blur(), that lets Tab go on from the same place.
+              if (link === document.activeElement && (hidden[i] || link.tabIndex > index)) {
+                const {parentElement, nextSibling} = link;
+                link.remove();
+                parentElement.insertBefore(link, nextSibling);
+              }
               if (link.tabIndex !== index) link.tabIndex = index;
               // The filter drops this attribute from mail, so every value here comes from an earlier scan.
               const ariaHidden = hidden[i] ? 'true' : null;
