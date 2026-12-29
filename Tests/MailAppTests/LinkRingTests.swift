@@ -254,13 +254,8 @@ extension HotkeyTests {
         let ratio = try await body.callAsyncJavaScript("return devicePixelRatio", contentWorld: .defaultClient)
         try #require(ratio as? CGFloat == scale)
         try await app.until { body.canBecomeKeyView }
-        try await app.wait {
-            let lines = try await body.linesOutsideLinks().map { app.host.convert($0, from: body) }
-            let image = try SurfaceImage(app.host)
-            return lines.count == 7 && lines.allSatisfy { image.textContrast(in: $0) > 4.5 }
-        }
+        let unfocused = try await app.paintedText(lines: 7, in: body)
         let page = try await body.page()
-        let unfocused = try SurfaceImage(app.host)
         for (links, backward) in [([1, 2, 3], false), ([3, 2, 1], true)] {
             try await app.tabInto(body, backward: backward)
             for link in links {
@@ -278,6 +273,50 @@ extension HotkeyTests {
                 #expect(text.isPaddingUnderPointer)
                 #expect(try await body.page().layout == page.layout)
             }
+        }
+    }
+
+    private nonisolated static let paddedWords = "<span style='padding:20px 0'>Contact sheet</span>"
+
+    private nonisolated static func separateLines(around link: String) -> String {
+        "<div>Before the opening</div><div>\(link)</div><div>We need an extra copy.</div>"
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("words", separateLines(around: EdgeLink.link(text: paddedWords))),
+            EdgeLink("bold words", separateLines(around: EdgeLink.link(text: "<b>\(paddedWords)</b>"))),
+            EdgeLink(
+                "button",
+                separateLines(
+                    around: EdgeLink.link("display:inline-block; padding:8px 0; background:#eee", text: paddedWords))),
+            EdgeLink(
+                "table",
+                """
+                <table cellpadding='0' cellspacing='0'><tr><td>Before the opening</td></tr>
+                <tr><td>\(EdgeLink.link(text: paddedWords))</td></tr><tr><td>We need an extra copy.</td></tr></table>
+                """),
+        ], [1, 2] as [CGFloat])
+    func theRingStandsApartFromLinesUnderPaddingInsideItsLink(link: EdgeLink, scale: CGFloat) async throws {
+        let app = try TestWindow.showing(EdgeLink.between(link.markup))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        app.moveToDisplay(withScale: scale)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let unfocused = try await app.paintedText(lines: 4, in: body)
+        let layout = try await body.page().layout
+        let box = try await body.linkBox()
+        for backward in [false, true] {
+            try await app.tabInto(body, backward: backward)
+            try await app.waitForLink("Contact sheet", in: body)
+            await app.settle()
+            #expect(try #require(body.ring).isUnbroken(around: box))
+            let space = try app.clearSpaceBetweenRingAndText(around: box, in: body, since: unfocused, scale: scale)
+            #expect(space.above >= LinkRing.clearance && space.below >= LinkRing.clearance, "\(space)")
+            #expect(try await body.textAroundPadding().isPaddingUnderPointer)
+            #expect(try await body.page().layout == layout)
         }
     }
 
@@ -1655,6 +1694,15 @@ extension TestWindow {
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    fileprivate func paintedText(lines count: Int, in body: MessageWebView) async throws -> SurfaceImage {
+        try await wait {
+            let lines = try await body.linesOutsideLinks().map { host.convert($0, from: body) }
+            let image = try SurfaceImage(host)
+            return lines.count == count && lines.allSatisfy { image.textContrast(in: $0) > 4.5 }
+        }
+        return try SurfaceImage(host)
     }
 
     fileprivate func moveToDisplay(withScale scale: CGFloat) {
