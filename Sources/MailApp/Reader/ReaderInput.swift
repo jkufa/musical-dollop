@@ -49,10 +49,15 @@ nonisolated struct ReaderInput: Equatable {
                 table { max-width: 100%; }
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
-                /* Any color from the sender wins over this one. The script below records the ink. */
-                :where(:any-link:not(:active)) { color: var(--ink, -webkit-link); }
-                :where(table, thead, tbody, tfoot, tr, td, th):where([bgcolor]) { --ink: var(--bgcolor-ink); }
-                :where(mark) { --ink: #00e; }
+                /* Any color from the sender wins over this one. Mixing a color with itself changes only how WebKit
+                   writes it, so the script below can tell this one from a sender’s. */
+                :where(:any-link, :any-link [data-ink]) {
+                  color: var(--ink, color-mix(in srgb, -webkit-link, -webkit-link));
+                }
+                :where(:any-link:active, :any-link:active [data-ink]) {
+                  color: color-mix(in srgb, -webkit-activelink, -webkit-activelink);
+                }
+                :where([data-ink*='underline']) { text-decoration: underline; }
                 a:is([data-ring], [tabindex='-1']):focus-visible { outline: none !important; }
                 a[data-uncovered], a[data-uncovered] * { pointer-events: none !important; }
                 [data-spill] { outline: 1px solid transparent !important; }
@@ -507,52 +512,130 @@ nonisolated struct ReaderInput: Equatable {
             const edges = {sides: words.sides, top: !!needsRoom('top'), bottom: !!needsRoom('bottom')};
             return edges.sides || edges.top || edges.bottom ? {color: backdrop, ...edges} : undefined;
           };
-          // Links that the sender left uncolored take an ink that suits the background behind them. Record it beside
-          // each background, so it inherits and follows the sender’s cascade and media queries. Nothing has to run
-          // again when the width or the appearance changes.
-          const inkOn = backing => {
-            ruler.fillStyle = backing;
-            const light = [1, 3, 5].map(i => parseInt(ruler.fillStyle.slice(i, i + 2), 16) / 255)
-              .map(level => level <= 0.04045 ? level / 12.92 : ((level + 0.055) / 1.055) ** 2.4)
-              .reduce((sum, level, i) => sum + level * [0.2126, 0.7152, 0.0722][i], 0);
-            // Start from the system’s link blues, then lighten or darken them for 5.5:1. On colors in between, that
-            // ends at white or black, which still get 4.5:1.
-            const limit = (least, value, most) => Math.min(most, Math.max(least, value));
-            const tint = limit(0.3419, (5.5 * (light + 0.05) - 0.05 - 0.0722) / 0.9278, 1);
-            const shade = limit(0, ((light + 0.05) / 5.5 - 0.05) / 0.0722, 0.855);
-            return `color(srgb-linear ${light < 0.18 ? [tint, tint, 1].join(' ') : `0 0 ${shade}`})`;
+          // Links that the sender left uncolored use the system’s color where it is legible, and another ink where it
+          // isn’t. Judge that from the backgrounds that end up behind the text, because a declaration can lose to
+          // another, let the one below show through or belong to an empty box.
+          const luminance = color => color.map(level => level / 255)
+            .map(level => level <= 0.04045 ? level / 12.92 : ((level + 0.055) / 1.055) ** 2.4)
+            .reduce((sum, level, i) => sum + level * [0.2126, 0.7152, 0.0722][i], 0);
+          const extremes = colors => {
+            const sorted = colors.map(color => [luminance(color), color]).sort(([a], [b]) => a - b);
+            return [sorted[0][1], sorted.at(-1)[1]];
           };
-          const inks = new Map();
-          const inkFor = ({backgroundColor: color, backgroundImage: image = ''}) => {
-            // Match the text on a background that isn’t one color.
-            if (image.includes('gradient')) return 'currentcolor';
-            if (!color) return '';
-            const alpha = Number(/^rgba.*, ([0-9.]+)\\)$/.exec(color)?.[1] ?? 1);
-            if (alpha < 0.05 || ['transparent', 'inherit', 'initial', 'unset'].includes(color)) return 'inherit';
-            if (alpha < 1 || !CSS.supports('color', color)) return 'currentcolor';
-            if (!inks.has(color)) inks.set(color, inkOn(color));
-            return inks.get(color);
+          const isDark = matchMedia('(prefers-color-scheme: dark)');
+          const inks = [[0, 0, 238], [158, 158, 255], [188, 188, 255], [220, 220, 255], [255, 255, 255],
+            [0, 0, 160], [0, 0, 90], [0, 0, 0]];
+          const chosenInks = new Map();
+          const inkOn = (backings, system) => {
+            const key = [system, ...backings].join();
+            if (chosenInks.has(key)) return chosenInks.get(key);
+            const [darkest, lightest] = backings.map(luminance);
+            const contrast = ink => {
+              const level = luminance(ink);
+              return Math.max((level + 0.05) / (lightest + 0.05), (darkest + 0.05) / (level + 0.05), 1);
+            };
+            const choices = [system, ...inks];
+            const ink = choices.find(ink => contrast(ink) >= 4.5) ??
+              choices.reduce((best, ink) => contrast(ink) > contrast(best) ? ink : best);
+            chosenInks.set(key, ink);
+            return ink;
           };
-          const stylesIn = rules => [...rules].flatMap(rule => rule.style ?? stylesIn(rule.cssRules));
-          const recordInks = () => {
-            const sheets = [...content.querySelectorAll('style')].flatMap(({sheet}) => stylesIn(sheet?.cssRules ?? []));
-            const inline = [...content.querySelectorAll('[style*="background"]')].map(({style}) => style);
-            for (const style of [...sheets, ...inline]) {
-              const [color, image] = ['color', 'image'].map(part => style.getPropertyPriority('background-' + part));
-              style.setProperty('--ink', inkFor(style), color || image);
+          const readLayer = (element, below) => {
+            const style = getComputedStyle(element);
+            const {backgroundColor: color, backgroundImage: image, visibility} = style;
+            const isClear = visibility !== 'visible' || (image === 'none' && /^rgba.*, 0\\)$/.test(color));
+            const area = crop(element);
+            if (isClear && !area) return below;
+            const sizes = style.backgroundSize.split(', ');
+            const gradients = image.split(/, (?=none|[a-z-]+-gradient)/).map((gradient, i) => ({
+              stops: gradient.match(/rgba?\\([^)]*\\)/g) ?? [],
+              isFull: /^(auto|cover|contain|100%( 100%| auto)?)$/.test(sizes[i % sizes.length])
+            })).filter(({stops}) => stops.length);
+            return {area, boxes: isClear ? [] : [...element.getClientRects()], color, gradients, below};
+          };
+          // Find the darkest and lightest colors that can show at a spot.
+          const backingsAt = ({x, y}, layer, canvas) => {
+            if (!layer) return [canvas, canvas];
+            // Words that scroll or are cut off show only inside that box, so look behind them there.
+            const {left, right, top, bottom} = layer.area ?? {left: x, right: x, top: y, bottom: y};
+            const spot = {x: Math.min(Math.max(x, left), right), y: Math.min(Math.max(y, top), bottom)};
+            const below = () => backingsAt(spot, layer.below, canvas);
+            const isBehind = box => contains(box, {left: spot.x, right: spot.x, top: spot.y, bottom: spot.y});
+            if (!layer.boxes.some(isBehind)) return below();
+            const behind = layer.color.startsWith('rgba') ? below() : [undefined];
+            return layer.gradients.reduceRight((under, {stops, isFull}) => {
+              const painted = stops.flatMap(stop => under.map(color => blend(stop, color)));
+              return extremes(isFull ? painted : [...painted, ...under]);
+            }, extremes(behind.map(color => blend(layer.color, color))));
+          };
+          let inked = new Map();
+          const inkLinks = () => {
+            const system = inks[isDark.matches ? 1 : 0];
+            const canvas = blend(getComputedStyle(document.documentElement).backgroundColor);
+            const layers = new Map([[content, undefined]]), spots = new Map(), next = new Map();
+            const layerOf = element => {
+              if (!layers.has(element)) layers.set(element, readLayer(element, layerOf(element.parentElement)));
+              return layers.get(element);
+            };
+            // The middle of an element’s own text, of the text inside it or of an image that can show its label.
+            const findSpot = element => {
+              const texts = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE);
+              const [box] = element.localName === 'img' ? element.getClientRects() :
+                texts.flatMap(text => boxesOfText(text));
+              if (!box) return [...element.children].map(spotOf).find(Boolean);
+              return {x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, layer: layerOf(element)};
+            };
+            const spotOf = element => {
+              if (!spots.has(element)) spots.set(element, findSpot(element));
+              return spots.get(element);
+            };
+            // The line under a link takes the link’s ink. Repeat it for words inside that need another one.
+            const lineUnder = (element, link) => {
+              if (element === link) return getComputedStyle(link).textDecorationLine;
+              const {display, float} = getComputedStyle(element);
+              const isApart = display.startsWith('inline-') || float !== 'none';
+              return isApart ? 'none' : lineUnder(element.parentElement, link);
+            };
+            const visit = (element, inherited, link) => {
+              if (!element.childElementCount && !layerOf(element)) return;
+              if (!getComputedStyle(element).color.startsWith('color(')) return;
+              const spot = spotOf(element);
+              const ink = spot ? inkOn(backingsAt(spot, spot.layer, canvas), system) : inherited;
+              if (ink !== inherited) next.set(element, {ink, line: element === link ? '' : lineUnder(element, link)});
+              for (const child of element.children) visit(child, ink, link);
+            };
+            for (const link of document.links) visit(link, system, link);
+            for (const element of inked.keys()) {
+              if (next.has(element)) continue;
+              element.style.removeProperty('--ink');
+              element.removeAttribute('data-ink');
             }
-            for (const cell of content.querySelectorAll('[bgcolor]')) {
-              const color = cell.getAttribute('bgcolor').toLowerCase();
-              cell.style.setProperty('--bgcolor-ink', inkFor({backgroundColor: color}));
+            for (const [element, {ink, line}] of next) {
+              if (inked.get(element)?.ink === ink && inked.get(element).line === line) continue;
+              element.style.setProperty('--ink', `color(srgb ${ink.map(level => level / 255).join(' ')})`);
+              if (line) element.dataset.ink = line;
             }
+            inked = next;
           };
-          if (document.links.length) recordInks();
+          const queries = [...content.querySelectorAll('style')].flatMap(({sheet}) => [...(sheet?.cssRules ?? [])])
+            .flatMap(({media}) => media?.mediaText ?? []);
+          for (const query of new Set([isDark.media, ...queries])) {
+            matchMedia(query).addEventListener('change', inkLinks);
+          }
+          // A new width or an image can also move words off a background. Wait for the layout to settle.
+          let inking;
+          const updateInks = () => {
+            if (inking === undefined) inkLinks();
+            clearTimeout(inking);
+            inking = setTimeout(inkLinks, 100);
+          };
           const isLightPage = document.body.dataset.canvas === 'light';
           let previous;
           const measure = () => {
             for (const region of expanded) region.style.minHeight = '';
             expanded.clear();
             if (document.links.length) {
+              updateInks();
               fit(tables);
               fit([content]);
             }
