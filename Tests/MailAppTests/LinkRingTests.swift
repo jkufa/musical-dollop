@@ -977,6 +977,54 @@ extension HotkeyTests {
         #expect(try ring.isUnbroken(around: button))
     }
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func aButtonsRingLeavesAccentsInItsLabelClear() async throws {
+        let label = "Ấn phẩm"
+        let style = "display:inline-block; font:20px/22px Georgia; background:#eee; padding:4px 20px"
+        let app = try TestWindow.showing(
+            EdgeLink.between(
+                "<div style='font:20px/24px Verdana'>ORDER READY<br>\(EdgeLink.link(style, text: label))</div>"))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let letters = try await body.ink(of: label, insideButton: true)
+        let line = try await body.box(ofText: label)
+        #expect(letters.contains { $0.y < line.minY })
+        let above = try await body.ink(of: "ORDER READY")
+        try await app.tabInto(body)
+        try await app.waitForLink(label, in: body)
+        let ring = try #require(body.ring)
+        let button = try #require(try await body.page().focused.first)
+        #expect(try !ring.paints(overAnyOf: letters + above))
+        #expect(try ring.isUnbroken(around: button))
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func aButtonWithACroppedImageLeavesTheNextLineClear() async throws {
+        let label = """
+            <span style="display:block;width:120px;height:40px;overflow:hidden">
+            <img src="\(Self.pixel)" width="120" height="120" style="display:block"></span>
+            """
+        let button = EdgeLink.link("display:inline-block;vertical-align:top;padding:8px;background:#eee", text: label)
+        let app = try TestWindow.showing(
+            EdgeLink.between("<div style='font:20px/24px Verdana'>\(button)<br>Équipe</div>"))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let below = try await body.ink(of: "Équipe")
+        try await app.tabInto(body)
+        try await app.until { body.ring != nil }
+        let ring = try #require(body.ring)
+        let box = try await body.linkBox()
+        try #require(box.height == 56)
+        #expect(below.contains { $0.y < box.maxY + LinkRing.reach })
+        #expect(try !ring.paints(overAnyOf: below))
+        #expect(try !ring.paints(over: box.insetBy(dx: 8, dy: 8)))
+        #expect(try ring.isUnbroken(around: box))
+    }
+
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [
@@ -1241,24 +1289,25 @@ extension MessageWebView {
         return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
     }
 
-    private func linkBox() async throws -> CGRect {
+    fileprivate func linkBox() async throws -> CGRect {
         let result = try await callAsyncJavaScript(
             """
             const {left, top, width, height} = document.links[0].getBoundingClientRect();
             return [left, top, width, height];
             """, contentWorld: .defaultClient)
         let sides = try #require(result as? [Double])
-        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]).insetBy(dx: -0.5, dy: -0.5)
+        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
     }
 
-    fileprivate func ink(of name: String) async throws -> [CGPoint] {
+    fileprivate func ink(of name: String, insideButton: Bool = false) async throws -> [CGPoint] {
         let line = try await box(ofText: name)
         let area = line.insetBy(dx: -4, dy: -line.height / 4).intersection(bounds).integral
-        let button = try await linkBox()
+        let button = try await linkBox().insetBy(dx: -0.5, dy: -0.5)
         let page = try await snapshot(area)
         let background = try #require(page.color(at: CGPoint(x: area.maxX - 1, y: line.midY)))
         let ink = points(in: area).filter { point in
-            !button.contains(point) && page.color(at: point)?.differs(from: background) == true
+            let inRegion = insideButton ? button.insetBy(dx: 1, dy: 1).contains(point) : !button.contains(point)
+            return inRegion && page.color(at: point)?.differs(from: background) == true
         }
         try #require(!ink.isEmpty)
         return ink
@@ -1282,6 +1331,7 @@ extension LinkRing {
         cacheDisplay(in: bounds, to: image)
         let scale = CGFloat(image.pixelsWide) / bounds.width
         let area = button.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        guard bounds.contains(area), !area.isEmpty else { return false }
         func pixels(_ start: CGFloat, _ end: CGFloat) -> Range<Int> { Int(start * scale)..<Int(end * scale) }
         func isFull(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
             let painted = columns.lazy.flatMap { column in rows.map { image.colorAt(x: column, y: $0) } }

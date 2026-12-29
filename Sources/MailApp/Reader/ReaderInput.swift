@@ -232,19 +232,14 @@ nonisolated struct ReaderInput: Equatable {
             range.setEnd(text, end);
             return range.toString().trim() ? [...range.getClientRects()].filter(hasArea) : [];
           };
-          const labelOf = link => {
-            const nodes = document.createTreeWalker(link, NodeFilter.SHOW_TEXT), texts = [];
-            while (nodes.nextNode()) texts.push(nodes.currentNode);
-            return texts.flatMap(text => boxesOfText(text))
-              .concat([...link.querySelectorAll('img')].flatMap(image => [...image.getClientRects()]));
-          };
           // Accents can fill the top of a line or rise past it, so measure what the text paints.
           const ruler = document.createElement('canvas').getContext('2d');
-          const lettersOf = (text, at, line) => {
+          const measureLetters = (text, letters) => {
             const {font, textTransform} = getComputedStyle(text.parentElement);
-            const letters = text.data.slice(Math.max(0, at - 8), at + 8);
             ruler.font = font;
-            const size = ruler.measureText(textTransform === 'none' ? letters : letters + letters.toUpperCase());
+            return ruler.measureText(textTransform === 'none' ? letters : letters + letters.toUpperCase());
+          };
+          const lettersOf = (line, size) => {
             const isSameFont = Math.abs(size.fontBoundingBoxAscent + size.fontBoundingBoxDescent - line.height) <= 1;
             if (!isSameFont) return {top: line.top, bottom: line.bottom};
             const baseline = line.top + size.fontBoundingBoxAscent;
@@ -252,15 +247,41 @@ nonisolated struct ReaderInput: Equatable {
             const top = baseline - size.actualBoundingBoxAscent - 0.5;
             return {top, bottom: baseline + size.actualBoundingBoxDescent};
           };
+          const labelOf = (link, box) => {
+            const nodes = document.createTreeWalker(link, NodeFilter.SHOW_TEXT), labels = [];
+            const add = (node, pieces) => {
+              // A thumbnail may show only a small crop of the original photo.
+              for (let parent = node.parentElement; parent !== link; parent = parent.parentElement) {
+                const clip = crop(parent);
+                if (clip) pieces = pieces.map(part => intersection(part, clip)).filter(hasArea);
+              }
+              for (const part of pieces) labels.push(part);
+            };
+            while (nodes.nextNode()) {
+              const text = nodes.currentNode;
+              let size;
+              add(text, boxesOfText(text).map(line => {
+                if (line.top > box.top + line.height && line.bottom < box.bottom - line.height) return line;
+                size ??= measureLetters(text, text.data);
+                const letters = lettersOf(line, size);
+                return {left: line.left, right: line.right,
+                  top: Math.min(line.top, letters.top), bottom: Math.max(line.bottom, letters.bottom)};
+              }));
+            }
+            for (const image of link.querySelectorAll('img')) add(image, window.paintedBoxes(image));
+            return labels;
+          };
           // Find text along one side of a box without going through the rest of the message.
           const textBeside = (link, box, y) => {
             const reach = \(LinkRing.reach), width = box.right - box.left;
             const count = Math.min(64, Math.ceil(width / 8));
             return Array.from({length: count + 1}, (_, i) => box.left + width * i / count).flatMap(x => {
               const {startContainer: text, startOffset: at} = document.caretRangeFromPoint(x, y) ?? {};
-              return text?.nodeType !== Node.TEXT_NODE || link.contains(text) ? [] :
-                boxesOfText(text, Math.max(0, at - 1), Math.min(text.length, at + 1))
-                  .map(line => ({line, letters: lettersOf(text, at, line)}));
+              if (text?.nodeType !== Node.TEXT_NODE || link.contains(text)) return [];
+              const lines = boxesOfText(text, Math.max(0, at - 1), Math.min(text.length, at + 1));
+              if (!lines.length) return [];
+              const size = measureLetters(text, text.data.slice(Math.max(0, at - 8), at + 8));
+              return lines.map(line => ({line, letters: lettersOf(line, size)}));
             }).filter(({line}) => line.left < box.right + reach && line.right > box.left - reach);
           };
           // Lines can sit closer to a button than its ring reaches. Move the top or bottom of the ring in,
@@ -275,14 +296,14 @@ nonisolated struct ReaderInput: Equatable {
               .filter(({line}) => line.top > box.bottom - line.height / 4).map(({letters}) => letters.top);
             const needs = [Math.max(...above) + reach - box.top, box.bottom + reach - Math.min(...below)];
             if (needs.every(need => need <= 0)) return {top: 0, bottom: 0, corner};
-            const label = labelOf(link).filter(part => part.top < box.bottom && part.bottom > box.top);
+            const label = labelOf(link, box).filter(part => part.top < box.bottom && part.bottom > box.top);
             const least = (most, values) => values.reduce((a, b) => Math.min(a, b), most);
             const middle = (box.bottom - box.top) / 2;
             const padding = [least(middle, label.map(part => part.top - box.top)),
               least(middle, label.map(part => box.bottom - part.bottom))];
             const scale = devicePixelRatio;
             // Words and images fill their boxes, so leave their rings alone.
-            const [top, bottom] = [box.top, -box.bottom].map((edge, i) => needs[i] <= 0 || padding[i] < 1 ? 0 :
+            const [top, bottom] = [box.top, -box.bottom].map((edge, i) => needs[i] <= 0 || padding[i] <= 0 ? 0 :
               Math.min(Math.ceil((edge + Math.min(needs[i], reach)) * scale),
                 Math.floor((edge + padding[i] + gap) * scale)) / scale - edge);
             // Moving a side brings its round corners closer to the label. Square them until they clear it.
