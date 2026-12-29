@@ -978,7 +978,10 @@ extension HotkeyTests {
 
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
-        arguments: [("#ffffff", "#000000"), ("#000000", "#ffffff"), ("#f5f5f5", "#252525"), ("#252525", "#f5f5f5")],
+        arguments: [
+            ("#ffffff", "#000000"), ("#000000", "#ffffff"), ("#f5f5f5", "#252525"), ("#252525", "#f5f5f5"),
+            ("#dddddd", "#000000"), ("#000000", "#dddddd"), ("#ffffff", "#333333"), ("#333333", "#ffffff"),
+        ],
         [("#0067F4", false), ("#F4B90E", false), ("#1AA9FF", true), ("#FFFF1A", true)])
     func theRingStandsOutWhereLightMeetsDark(
         colors: (padding: String, page: String), accent: (hex: String, dark: Bool)
@@ -1025,12 +1028,41 @@ extension HotkeyTests {
         let accent = try SRGB(hex: hex)
         for increased in [false, true] {
             let tones = LinkRing.Tones(accent: accent, dark: dark, increased: increased)
-            #expect([0, 37, 245, 255].allSatisfy { tones.middle.contrast(with: SRGB(gray: $0)) >= 3 })
+            #expect([0, 37, 51, 221, 245, 255].allSatisfy { tones.middle.contrast(with: SRGB(gray: $0)) >= 3 })
             #expect(OKLCH(accent).chroma < 0.02 || abs(OKLCH(tones.middle).hue - OKLCH(accent).hue) < 6)
             let least = (0...255).map { SRGB(gray: UInt8($0)) }
                 .map { max(tones.inner.contrast(with: $0), tones.outer.contrast(with: $0)) }.min()
             #expect(try #require(least) >= (increased ? 4.5 : 3))
+            let ownPages = (dark ? [30, 37] : [255, 245]).map { SRGB(gray: $0) }
+            #expect(ownPages.allSatisfy { min(tones.middle.contrast(with: $0), tones.outer.contrast(with: $0)) >= 3 })
         }
+    }
+
+    @Test(arguments: [(from: 2, to: 1), (from: 1, to: 2)])
+    func theRingRealignsOnADisplayWithAnotherScale(scales: (from: CGFloat, to: CGFloat)) throws {
+        let window = ScaledWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 120, height: 80), styleMask: .borderless, backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.scale = scales.from
+        let link = CGRect(x: 24.5, y: 24.5, width: 60, height: 24)
+        func focusedRing() -> LinkRing {
+            let ring = LinkRing()
+            window.contentView?.addSubview(ring)
+            ring.surround([.init(box: link, topInset: 0, bottomInset: 0, corner: 0)])
+            return ring
+        }
+        let ring = focusedRing()
+        window.displayIfNeeded()
+        let layer = try #require(ring.layer)
+        layer.displayIfNeeded()
+        try #require(!layer.needsDisplay())
+
+        window.scale = scales.to
+        ring.viewDidChangeBackingProperties()
+        #expect(layer.needsDisplay())
+        #expect(try ring.strokes(around: link) == focusedRing().strokes(around: link))
     }
 
     @Test(
@@ -1404,7 +1436,12 @@ private func replace(_ method: Method, with block: Any) -> () -> Void {
     }
 }
 
-private struct Stroke {
+private final class ScaledWindow: NSWindow {
+    var scale: CGFloat = 2
+    override var backingScaleFactor: CGFloat { scale }
+}
+
+private struct Stroke: Equatable {
     static let step: CGFloat = 0.5
 
     let points: [CGPoint]
