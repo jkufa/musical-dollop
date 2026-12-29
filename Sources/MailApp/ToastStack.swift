@@ -89,6 +89,7 @@ struct ToastStack<Content: View>: View {
 }
 
 struct ToastAction: View {
+    static let clearance: CGFloat = 4
     let title: String
     let action: () -> Void
     @Environment(\.mailTheme) private var theme
@@ -96,11 +97,34 @@ struct ToastAction: View {
     var body: some View {
         Button(action: action) {
             Text(title)
+                .padding(.horizontal, Self.clearance)
                 .frame(minHeight: theme.toolTarget)
                 .contentShape(.rect)
         }
         .foregroundStyle(theme.colors.floating.action)
         .fixedSize()
+        .padding(.horizontal, -Self.clearance)
+    }
+}
+
+private struct ToastButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTheme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        let legibleStrength = scheme == .dark ? 0.6 : 1
+        configuration.label
+            .background {
+                shape.fill(theme.colors.floating.pressed).opacity(configuration.isPressed ? legibleStrength : 0)
+            }
+            .contentShape(.focusEffect, shape)
+    }
+}
+
+private struct ToastMenuStyle: MenuStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Menu(configuration).buttonStyle(.borderless)
     }
 }
 
@@ -173,7 +197,8 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return
             self
-            .buttonStyle(.borderless)
+            .buttonStyle(ToastButtonStyle())
+            .menuStyle(ToastMenuStyle())
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background {
