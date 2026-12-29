@@ -270,7 +270,17 @@ struct CurrentAccount<Content: View, Empty: View>: View {
 }
 
 struct MailWindow: View {
+    private static let narrowestList: CGFloat = 285
+    private static let widestList: CGFloat = 390
+    private static let divider: CGFloat = 1
     @Bindable var workspace: Workspace
+    @State private var listWidth = PaneWidth(Self.widestList)
+    @State private var listHasOpened = false
+
+    private var listWidths: ClosedRange<CGFloat> {
+        if workspace.zen { return listWidth.points...listWidth.points }
+        return (listHasOpened ? Self.narrowestList : Self.widestList)...Self.widestList
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -289,19 +299,22 @@ struct MailWindow: View {
                 ConversationList(workspace: workspace)
                     .passesTabToNeighbors()
                     .frame(
-                        minWidth: workspace.zen ? 0 : 285,
-                        idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
+                        minWidth: listWidths.lowerBound,
+                        idealWidth: listWidths.upperBound, maxWidth: listWidths.upperBound
                     )
+                    .recordsWidth(in: listWidth)
+                    .onAppear { listHasOpened = true }
                     .clipped()
                     .accessibilityHidden(workspace.zen)
                     .disabled(workspace.zen)
-                    .layoutPriority(1)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
                     .passesTabToNeighbors()
                     .frame(minWidth: 380, maxWidth: .infinity)
+                    .layoutPriority(1)
                     .ignoresSafeArea()
             }
+            .padding(.leading, workspace.zen ? -(listWidth.points + Self.divider) : 0)
             .accessibilityHidden(workspace.palette)
         }
         .frame(minWidth: 910, minHeight: 550)
