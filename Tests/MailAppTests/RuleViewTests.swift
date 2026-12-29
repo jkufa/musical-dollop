@@ -20,6 +20,13 @@ struct RuleSheetWindow {
         }
     }
 
+    enum PageKey: String {
+        case pageUp = "\u{F72C}"
+        case pageDown = "\u{F72D}"
+
+        var code: UInt16 { self == .pageUp ? 116 : 121 }
+    }
+
     let window: KeyTestWindow
     let host: NSView
 
@@ -36,7 +43,7 @@ struct RuleSheetWindow {
         host.layoutSubtreeIfNeeded()
     }
 
-    private var elementsUnderPointer: [SheetControl] {
+    var elementsUnderPointer: [SheetControl] {
         let step = NSSize(width: 20, height: 10)
         let columns = Array(stride(from: step.width / 2, to: host.bounds.width, by: step.width))
         let rows = Array(stride(from: step.height / 2, to: host.bounds.height, by: step.height))
@@ -75,6 +82,11 @@ struct RuleSheetWindow {
         host.convert(window.convertFromScreen(control.frame), from: nil)
     }
 
+    func layoutAndFocusRing(of control: SheetControl) throws -> [NSRect] {
+        let view = try #require(control.view)
+        return [view.bounds, view.focusRingMaskBounds].map { view.convert($0, to: host) }
+    }
+
     func scrollToEnd() {
         guard let scroll = views(NSScrollView.self).first, let document = scroll.documentView else { return }
         document.scroll(NSPoint(x: 0, y: document.isFlipped ? document.bounds.maxY : document.bounds.minY))
@@ -107,12 +119,42 @@ struct RuleSheetWindow {
         return found
     }
 
+    var offset: CGFloat {
+        get throws { try #require(views(NSScrollView.self).first).documentVisibleRect.minY }
+    }
+
+    var lastOffset: CGFloat {
+        get throws {
+            let scroll = try #require(views(NSScrollView.self).first)
+            return try #require(scroll.documentView).bounds.height - scroll.documentVisibleRect.height
+        }
+    }
+
+    func turnPage(_ key: PageKey) async throws {
+        let start = try offset
+        try strike(key.rawValue, key.code)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while try offset == start && ContinuousClock.now < deadline { try await settle() }
+        try #require(try offset != start, "\(key) didn’t scroll. \(summary)")
+        var last = start
+        while try offset != last {
+            last = try offset
+            try await Task.sleep(for: .milliseconds(50))
+            try await settle()
+        }
+    }
+
+    func isFocused(_ control: SheetControl) -> Bool {
+        let focused = (window.accessibilityFocusedUIElement as? NSObject).map(SheetControl.init)
+        return control.isFocused || focused.map(control.matches) == true
+    }
+
     func tab(to control: SheetControl) async throws -> Bool {
         try #require(window.makeFirstResponder(host))
-        for _ in elementsUnderPointer where !control.isFocused {
+        for _ in elementsUnderPointer where !isFocused(control) {
             try await pressTab()
         }
-        return control.isFocused
+        return isFocused(control)
     }
 
     func pressTab() async throws {
@@ -263,25 +305,38 @@ struct RuleViewTests {
         }
     }
 
-    @Test(arguments: [false, true], [0, 300] as [CGFloat])
-    func showingEveryMatchLeavesItsCheckboxInPlaceAndInFocus(byKey: Bool, offset: CGFloat) async throws {
-        let workspace = Workspace(threads: SampleMail.work(count: 140))
-        let inbox = workspace.inbox.threads.map(\.id)
+    private func senderRule(in workspace: Workspace) async -> RuleSheetWindow {
         var draft = RuleDraft(address: "rail@example.com")
         draft.scope = .sender
         draft.include = false
         let editor = RuleEditor(workspace: workspace, draft: draft) { Issue.record("The editor closed") }
         let sheet = RuleSheetWindow(editor.frame(width: 500, height: 500))
-        defer { sheet.close() }
         sheet.window.activate()
         await sheet.layout()
+        return sheet
+    }
+
+    private func outline(_ controls: [SheetControl]) -> [String] {
+        controls.compactMap { control in
+            if control.isSwitch { return control.isOn ? "Applying" : "Not applying" }
+            if control.role == .checkBox { return control.name }
+            return control.name.hasPrefix("Trip receipt") ? control.name.components(separatedBy: ",").first : nil
+        }
+    }
+
+    @Test(arguments: [false, true], [0, 300] as [CGFloat])
+    func showingEveryMatchLeavesItsCheckboxInPlaceAndInFocus(byKey: Bool, offset: CGFloat) async throws {
+        let workspace = Workspace(threads: SampleMail.work(count: 140))
+        let inbox = workspace.inbox.threads.map(\.id)
+        let sheet = await senderRule(in: workspace)
+        defer { sheet.close() }
         let box = try #require(sheet.checkboxes.first, "\(sheet.summary)")
         let reached = try await sheet.tab(to: box)
         #expect(reached == NSApp.isFullKeyboardAccessEnabled, "\(sheet.summary)")
         try sheet.scroll(to: offset)
         try await sheet.settle()
-        let place = sheet.frame(of: try #require(sheet.checkboxes.first))
-        #expect(try sheet.viewport.contains(place))
+        let place = try sheet.layoutAndFocusRing(of: box)
+        #expect(try sheet.viewport.contains(place[0]))
         for count in [5, 14, 5] {
             let all = count > 5
             if box.isOn != all {
@@ -289,17 +344,41 @@ struct RuleViewTests {
                 try await sheet.settle()
             }
             #expect(sheet.checkboxes.map(\.name) == ["Show all 14 emails"])
-            #expect(box.isOn == all && box.isFocused == reached)
-            #expect(sheet.frame(of: box) == place)
-            let order = try sheet.contentsFromTopToBottom().compactMap { control in
-                if control.isSwitch { return control.isOn ? "Applying" : "Not applying" }
-                if control.role == .checkBox { return control.name }
-                return control.name.hasPrefix("Trip receipt") ? control.name.components(separatedBy: ",").first : nil
-            }
+            #expect(box.isOn == all && sheet.isFocused(box) == reached)
+            #expect(try sheet.layoutAndFocusRing(of: box) == place)
             let receipts = (1...count).map { "Trip receipt #\($0)" }
-            #expect(order == ["Show all 14 emails"] + receipts + ["Not applying"])
+            #expect(
+                outline(try sheet.contentsFromTopToBottom()) == ["Show all 14 emails"] + receipts + ["Not applying"])
         }
         #expect(workspace.inbox.threads.map(\.id) == inbox && workspace.session.rules.isEmpty)
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func pageKeysReachEveryMatchFromTheFocusedCheckbox() async throws {
+        let workspace = Workspace(threads: SampleMail.work(count: 140))
+        let sheet = await senderRule(in: workspace)
+        defer { sheet.close() }
+        let box = try #require(sheet.checkboxes.first, "\(sheet.summary)")
+        try #require(try await sheet.tab(to: box), "\(sheet.summary)")
+        let place = try sheet.layoutAndFocusRing(of: box)
+        try sheet.pressSpace()
+        try await sheet.settle()
+        var pages = [outline(sheet.elementsUnderPointer)]
+        while try sheet.offset < sheet.lastOffset {
+            try await sheet.turnPage(.pageDown)
+            pages.append(outline(sheet.elementsUnderPointer))
+            #expect(sheet.isFocused(box) && box.isOn)
+        }
+        let read = pages.joined().reduce(into: [String]()) { read, name in
+            if !read.contains(name) { read.append(name) }
+        }
+        #expect(read == ["Show all 14 emails"] + (1...14).map { "Trip receipt #\($0)" } + ["Not applying"])
+        while try sheet.offset > 0 { try await sheet.turnPage(.pageUp) }
+        #expect(sheet.isFocused(box) && box.isOn)
+        #expect(try sheet.layoutAndFocusRing(of: box) == place)
+        try sheet.pressSpace()
+        try await sheet.settle()
+        #expect(!box.isOn && workspace.session.rules.isEmpty)
     }
 
     @Test func theEditorRendersEachKindOfRule() async throws {
