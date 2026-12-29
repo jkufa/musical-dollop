@@ -64,7 +64,7 @@ enum MailCommand: Identifiable, Hashable {
         case .replyAll: "Reply all"
         case .settle: "Settle"
         case .undo: "Undo filing"
-        case .undoSend: "Undo Send"
+        case .undoSend: "Undo send"
         case .move: "Change category…"
         case .toggleFocus: "Toggle Focus"
         case .suggestions: "Delight suggestions…"
@@ -90,21 +90,21 @@ enum MailCommand: Identifiable, Hashable {
         case .previousSection: "⌃⇧⇥"
         case .next: "J"
         case .previous: "K"
-        case .density: "⌘⇧D"
-        case .sidebar: "⌘⌥S"
-        case .samples: "⌘⇧L"
+        case .density: "⇧⌘D"
+        case .sidebar: "⌥⌘S"
+        case .samples: "⇧⌘L"
         case .compose: "⌘N"
         case .reply: "⌘R"
-        case .replyAll: "⌘⇧R"
+        case .replyAll: "⇧⌘R"
         case .settle: "E"
         case .undo: "⌘Z"
         case .undoSend: "⌥⌘U"
         case .move: "V"
-        case .toggleFocus: "⌘⇧F"
-        case .suggestions: "⌘⇧A"
+        case .toggleFocus: "⇧⌘F"
+        case .suggestions: "⇧⌘A"
         case .space(let space): space == .work ? "⌘1" : "⌘2"
         case .fold: "Esc"
-        case .schedule: "⌘⇧S"
+        case .schedule: "⇧⌘S"
         default: ""
         }
     }
@@ -117,7 +117,7 @@ enum MailCommand: Identifiable, Hashable {
     var paletteHint: String {
         switch self {
         case .move, .settle, .next, .previous: shortcut + " ↩"
-        case .undo, .fold: ""
+        case .fold: ""
         default: shortcut
         }
     }

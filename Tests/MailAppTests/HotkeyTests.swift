@@ -177,6 +177,539 @@ struct HotkeyTests {
         #expect(app.workspace.session.mail.search == "to:proofs@example.com")
     }
 
+    @Test(arguments: [
+        [Mailbox.inbox, .drafts], [.drafts, .inbox], [.drafts, .outbox], [.inbox, .drafts, .inbox],
+        [.inbox, .drafts, .outbox, .allMail],
+    ])
+    func searchKeepsFocusWhenTheSectionChangesWithIt(sections: [Mailbox]) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        workspace.choose(sections[0])
+        await app.settle()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("a")
+        for section in sections.dropFirst() {
+            workspace.choose(section)
+            workspace.run(.search)
+            await app.settle()
+            let kept = section.isCollection ? "" : workspace.session.searchText
+            #expect(try app.searchEditor().string == kept)
+            #expect(try app.searchEditor().selectedRange().length == kept.count)
+            try app.typeInSearch("b")
+            await app.settle()
+            #expect(try app.searchEditor().string == "b")
+            #expect(workspace.session.collectionSearch == (section.isCollection ? "b" : nil))
+            if !section.isCollection { #expect(workspace.session.searchText == "b") }
+        }
+    }
+
+    @Test func eachSearchKeepsItsOwnQueryAndClosesWithEscape() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("proof")
+        workspace.choose(.drafts)
+        workspace.run(.search)
+        await app.settle()
+        try app.typeInSearch("gallery")
+        #expect(workspace.session.mail.search == "proof" && workspace.session.collectionSearch == "gallery")
+        try app.searchEditor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        await app.settle()
+        #expect(workspace.session.collectionSearch == nil && workspace.session.mail.search == "proof")
+        #expect(!(app.window.firstResponder is NSTextView))
+
+        workspace.choose(.inbox)
+        workspace.run(.search)
+        await app.settle()
+        #expect(try app.searchEditor().string == "proof")
+        try app.searchEditor().doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        await app.settle()
+        #expect(!workspace.session.searching && workspace.session.mail.search.isEmpty)
+        #expect(!(app.window.firstResponder is NSTextView))
+    }
+
+    @Test(arguments: [Mailbox.drafts, .inbox])
+    func aCompositionStaysOutOfTheNextSectionsSearch(start: Mailbox) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        workspace.choose(start)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.searchEditor().setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        await app.settle()
+        #expect(try app.searchEditor().hasMarkedText())
+        workspace.choose(start == .inbox ? .drafts : .inbox)
+        workspace.run(.search)
+        await app.settle()
+        let editor = try app.searchEditor()
+        #expect(!editor.hasMarkedText() && editor.string.isEmpty)
+        try app.typeInSearch("b")
+        await app.settle()
+        #expect((start == .inbox ? workspace.session.collectionSearch : workspace.session.searchText) == "b")
+    }
+
+    @Test func searchKeepsFocusWhenTheSpaceChangesWithIt() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("a")
+        workspace.run(.space(.personal))
+        workspace.run(.search)
+        await app.settle()
+        #expect(try app.searchEditor().string.isEmpty)
+        try app.typeInSearch("b")
+        #expect(workspace.personal.searchText == "b" && workspace.work.searchText == "a")
+    }
+
+    @Test func aCompositionStaysOutOfTheNextSpacesSearch() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.searchEditor().setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        workspace.run(.space(.personal))
+        workspace.run(.search)
+        await app.settle()
+        let editor = try app.searchEditor()
+        #expect(!editor.hasMarkedText() && editor.string.isEmpty && workspace.personal.searchText.isEmpty)
+    }
+
+    @Test func undoInSearchCannotBringBackAnotherSectionsQuery() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("proof")
+        workspace.choose(.drafts)
+        workspace.run(.search)
+        await app.settle()
+        try app.searchEditor().undoManager?.undo()
+        await app.settle()
+        #expect(try app.searchEditor().string.isEmpty && workspace.session.collectionSearch?.isEmpty == true)
+        #expect(workspace.session.mail.search == "proof")
+    }
+
+    @Test func searchTakesFocusFromTheListInAnotherSpace() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.focus(ConversationTable.self)
+        await app.settle()
+        workspace.run(.space(.personal))
+        workspace.run(.search)
+        await app.settle()
+        try app.typeInSearch("b")
+        #expect(workspace.personal.searchText == "b" && workspace.work.searchText.isEmpty)
+    }
+
+    @Test(arguments: ["", "to:proofs@example.com"], [false, true])
+    func theFirstEscapeClosesSearchAndKeepsTheReply(query: String, settled: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        workspace.filter(query)
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("See you soon.")
+        await app.settle()
+        let reply = try #require(workspace.editor)
+        let caret = NSRange(location: 3, length: 0)
+        reply.bodyView.setSelectedRange(caret)
+        try app.press("f", 3, .command)
+        if settled {
+            await app.settle()
+            try #require(try app.searchEditor().string == query)
+        }
+        try app.press("\u{1b}", 53)
+        #expect(!workspace.session.searching && workspace.session.searchText.isEmpty)
+        #expect(workspace.editor === reply && workspace.showsConversation)
+        #expect(reply.draft.body == "See you soon." && reply.bodyView.selectedRange() == caret)
+        try app.press("\u{1b}", 53, repeating: true)
+        #expect(workspace.editor === reply)
+        await app.settle()
+        #expect(app.window.firstResponder === reply.bodyView)
+        try app.press("\u{1b}", 53)
+        #expect(workspace.editor == nil && workspace.folded === reply)
+        #expect(reply.draft.body == "See you soon.")
+    }
+
+    private func writeReply(in app: TestWindow, caret: Int = 3) async throws -> DraftEditor {
+        try app.press("r", 15, .command)
+        try app.focus(DraftText.BodyView.self)
+        try app.insert("See you soon.")
+        await app.settle()
+        let reply = try #require(app.workspace.editor)
+        reply.bodyView.setSelectedRange(NSRange(location: caret, length: 0))
+        return reply
+    }
+
+    @Test(arguments: [(12, false), (12, true), (1_000, false), (1_000, true)], ["", "a", "ar"])
+    func writingContinuesAtTheCaretAfterSearch(mail: (count: Int, fromPalette: Bool), query: String) async throws {
+        let app = TestWindow(workspace: Workspace(threads: SampleMail.work(count: mail.count)))
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let source = try #require(workspace.inbox.selected?.id)
+        let reply = try await writeReply(in: app)
+        if mail.fromPalette {
+            try app.press("k", 40, .command)
+            workspace.query = "Search mail"
+            try #require(workspace.results.first == .search)
+            try app.press("\r", 36)
+        } else {
+            try app.press("f", 3, .command)
+        }
+        await app.settle()
+        for letter in query { try app.typeInSearch(String(letter)) }
+        await workspace.session.searchTask?.value
+        await app.settle()
+        #expect(workspace.session.mail.search == query && workspace.inbox.selected?.id == source)
+        #expect(workspace.editor === reply)
+        #expect(try app.searchEditor().string == query)
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        #expect(!workspace.session.searching && workspace.session.searchText.isEmpty)
+        #expect(workspace.editor === reply && app.window.firstResponder === reply.bodyView)
+        try app.insert("X")
+        #expect(reply.draft.body == "SeeX you soon." && workspace.session.outbox.isEmpty)
+        #expect(workspace.session.mail.lastFiled == nil)
+    }
+
+    @Test(arguments: [12, 1_000])
+    func aResultWithoutTheSourceFoldsTheReplyIntact(count: Int) async throws {
+        let app = TestWindow(workspace: Workspace(threads: SampleMail.work(count: count)))
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let source = try #require(workspace.inbox.selected?.id)
+        let reply = try await writeReply(in: app)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("no such mail")
+        await workspace.session.searchTask?.value
+        await app.settle()
+        #expect(workspace.inbox.selected == nil && workspace.editor == nil)
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        #expect(workspace.editor == nil && app.window.firstResponder !== reply.bodyView)
+        workspace.select(source)
+        try app.press("r", 15, .command)
+        await app.settle()
+        #expect(workspace.editor === reply && app.window.firstResponder === reply.bodyView)
+        #expect(reply.draft.body == "See you soon." && reply.bodyView.selectedRange().location == 3)
+    }
+
+    @Test func escapeDuringASlowSearchCancelsItAndReturnsToTheReply() async throws {
+        let app = TestWindow(workspace: Workspace(threads: SampleMail.work(count: 1_000)))
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let reply = try await writeReply(in: app)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("no such mail")
+        let search = try #require(workspace.session.searchTask)
+        try app.press("\u{1b}", 53)
+        await search.value
+        await app.settle()
+        #expect(search.isCancelled && workspace.session.mail.search.isEmpty)
+        #expect(workspace.editor === reply && app.window.firstResponder === reply.bodyView)
+    }
+
+    @Test(arguments: [12, 1_000])
+    func closingSearchNeverReopensADraftAfterNavigation(count: Int) async throws {
+        let app = TestWindow(workspace: Workspace(threads: SampleMail.work(count: count)))
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let reply = try await writeReply(in: app)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.typeInSearch("a")
+        workspace.run(.next)
+        await workspace.session.searchTask?.value
+        await app.settle()
+        #expect(workspace.editor == nil && workspace.inbox.selected?.id != reply.threadID)
+        workspace.run(.reply)
+        let other = try #require(workspace.editor)
+        try #require(other !== reply)
+        workspace.closeSearch(returningFocus: true)
+        #expect(app.window.firstResponder !== reply.bodyView && app.window.firstResponder !== other.bodyView)
+        #expect(workspace.editor === other && reply.draft.body == "See you soon.")
+    }
+
+    @Test func closingSearchLeavesFocusOutsideTheBodyAlone() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let reply = try await writeReply(in: app)
+        try app.focus(ConversationTable.self)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        #expect(workspace.editor === reply && app.window.firstResponder !== reply.bodyView)
+
+        try app.focus(DraftText.BodyView.self)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.focus(ConversationTable.self)
+        await app.settle()
+        workspace.closeSearch(returningFocus: false)
+        await app.settle()
+        #expect(workspace.editor === reply && app.window.firstResponder === app.table)
+    }
+
+    @Test func aCompositionLeftInAClosedSearchReachesNeitherTheQueryNorTheReply() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        let reply = try await writeReply(in: app)
+        try app.press("f", 3, .command)
+        await app.settle()
+        try app.searchEditor().setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        try app.press("\u{1b}", 53)
+        #expect(workspace.session.searching && workspace.editor === reply)
+        workspace.closeSearch(returningFocus: true)
+        await app.settle()
+        #expect(!workspace.session.searching && workspace.session.searchText.isEmpty)
+        #expect(app.window.firstResponder === reply.bodyView && reply.draft.body == "See you soon.")
+    }
+
+    @Test(arguments: [nil, "", "a"], [false, true])
+    func aNewMessageTakesFocusOnItsOwn(query: String?, besideReply: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let reply = besideReply ? try await writeReply(in: app) : nil
+        if let query {
+            try app.press("f", 3, .command)
+            await app.settle()
+            try app.typeInSearch(query)
+        }
+        workspace.run(.compose)
+        await app.settle()
+        let message = try #require(workspace.editor)
+        #expect(message.threadID == nil && message.editingHeader)
+        let recipient = try #require(FieldAnchor.field(for: .draft(message.id), in: app.host))
+        #expect(!recipient.waiting && recipient.control.currentEditor() === app.window.firstResponder)
+        app.window.sendEvent(try app.keyDown("x", 7))
+        app.window.sendEvent(try app.keyDown("\t", 48))
+        app.window.sendEvent(try app.keyDown("y", 16))
+        await app.settle()
+        #expect(message.draft.recipient == "x" && message.draft.subject == "y" && message.draft.body.isEmpty)
+        #expect(workspace.session.searchText == query ?? "")
+        #expect(reply == nil || reply?.draft.body == "See you soon.")
+    }
+
+    @Test(arguments: [false, true])
+    func anOpeningMessageLeavesMovedFocusAndThePaletteAlone(palette: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        _ = try await writeReply(in: app)
+        workspace.run(.compose)
+        app.host.needsLayout = true
+        app.host.layoutSubtreeIfNeeded()
+        if palette { try app.press("k", 40, .command) } else { try app.focus(ConversationTable.self) }
+        await app.settle()
+        if palette {
+            #expect((app.window.firstResponder as? NSTextView)?.delegate is PaletteField)
+        } else {
+            #expect(app.window.firstResponder === app.table)
+        }
+        #expect(workspace.editor?.editingHeader == false)
+        guard palette else { return }
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        try app.type("e", 14)
+        #expect(workspace.editor?.draft.recipient == "e" && workspace.session.mail.lastFiled == nil)
+    }
+
+    enum Opening: CaseIterable {
+        case messageFromList, messageDuringReplySlide, reply
+    }
+
+    @Test(arguments: Opening.allCases, [(false, false), (false, true), (true, false), (true, true)])
+    func fastTabsAndLettersStayInTheOpeningDraft(
+        opening: Opening, options: (reduceMotion: Bool, copies: Bool)
+    ) async throws {
+        let app = TestWindow(reduceMotion: options.reduceMotion)
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        if opening == .messageDuringReplySlide { try app.press("r", 15, .command) }
+        workspace.run(opening == .reply ? .reply : .compose)
+        let editor = try #require(workspace.editor)
+        editor.draft.recipient = ""
+        editor.extraFields = options.copies
+        await app.settle()
+
+        let headers: [WritableKeyPath<Draft, String>] =
+            [\.recipient] + (options.copies ? [\.copies, \.blindCopies] : []) + (opening == .reply ? [] : [\.subject])
+        if opening == .reply { for _ in headers { try app.type("\u{19}", 48, .shift) } }
+        for _ in headers {
+            try app.type("e", 14)
+            try app.type("\t", 48)
+        }
+        try app.type("e", 14)
+        #expect(headers.map { editor.draft[keyPath: $0] } == headers.map { _ in "e" } && editor.draft.body == "e")
+        for _ in headers {
+            try app.type("\u{19}", 48, .shift)
+            try app.type("v", 9)
+        }
+        await app.settle()
+        #expect(headers.map { editor.draft[keyPath: $0] } == headers.map { _ in "v" } && editor.draft.body == "e")
+        #expect(workspace.editor === editor && !workspace.palette)
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    @Test func aNewMessageOpensInPlaceDuringAReplysSlide() throws {
+        let frames = try [false, true].map { reduceMotion in
+            let app = TestWindow(reduceMotion: reduceMotion)
+            defer { app.close() }
+            try app.press("r", 15, .command)
+            try app.press("n", 45, .command)
+            let body = try #require(app.workspace.editor?.bodyView)
+            return body.convert(body.bounds, to: app.host)
+        }
+        #expect(frames[0] == frames[1])
+    }
+
+    @Test func aCompositionInAnOpeningMessageSurvivesUntilTab() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.press("r", 15, .command)
+        app.workspace.run(.compose)
+        await app.settle()
+        let message = try #require(app.workspace.editor)
+        let recipient = try app.searchEditor()
+        let end = NSRange(location: NSNotFound, length: 0)
+        recipient.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0), replacementRange: end)
+        await app.settle()
+        #expect(app.window.firstResponder === recipient && recipient.hasMarkedText())
+        recipient.insertText("缶", replacementRange: end)
+        try app.type("\t", 48)
+        try app.type("e", 14)
+        #expect(message.draft.recipient == "缶" && message.draft.subject == "e")
+    }
+
+    @Test(arguments: [false, true])
+    func searchTakesFocusFromANewMessage(fromSubject: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        workspace.run(.compose)
+        await app.settle()
+        let message = try #require(workspace.editor)
+        if fromSubject { app.window.sendEvent(try app.keyDown("\t", 48)) }
+        await app.settle()
+        try #require(message.editingHeader)
+        workspace.run(.search)
+        await app.settle()
+        let search = OpeningField.search(workspace.session.searchRequest)
+        let field = try #require(FieldAnchor.field(for: search, in: app.host))
+        #expect(!field.waiting && field.control.currentEditor() === app.window.firstResponder)
+        app.window.sendEvent(try app.keyDown("x", 7))
+        await app.settle()
+        #expect(workspace.session.searchText == "x" && !message.editingHeader)
+        #expect(message.draft.recipient.isEmpty && message.draft.subject.isEmpty)
+    }
+
+    @Test func escapeOutsideAnOpenSearchKeepsItsMeaning() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        func openSearchBesideAReply() async throws {
+            try app.press("r", 15, .command)
+            try app.press("f", 3, .command)
+            await app.settle()
+            _ = try app.searchEditor()
+        }
+
+        try await openSearchBesideAReply()
+        try app.searchEditor().setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        try app.press("\u{1b}", 53)
+        #expect(workspace.session.searching && workspace.editor != nil)
+        #expect(try app.searchEditor().hasMarkedText())
+        try app.searchEditor().setMarkedText(
+            "", selectedRange: NSRange(location: 0, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+
+        try app.press("k", 40, .command)
+        await app.settle()
+        try app.press("\u{1b}", 53)
+        #expect(!workspace.palette && workspace.session.searching && workspace.editor != nil)
+
+        try app.focus(DraftText.BodyView.self)
+        await app.settle()
+        try app.press("\u{1b}", 53)
+        #expect(workspace.session.searching && workspace.editor == nil)
+
+        try await openSearchBesideAReply()
+        workspace.run(.compose)
+        await app.settle()
+        try #require(workspace.editor?.editingHeader == true)
+        try app.press("\u{1b}", 53)
+        #expect(workspace.session.searching && workspace.editor == nil)
+    }
+
     @Test func sidebarAcrossFocusTargets() throws {
         let app = TestWindow()
         defer { app.close() }
@@ -703,10 +1236,19 @@ struct HotkeyTests {
 final class KeyTestWindow: NSWindow {
     private var active: Bool?
     var releaseForTracking: NSEvent?
+    var whileTracking: (() -> Void)?
+    var scale: CGFloat?
 
+    override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
     override var isKeyWindow: Bool { active ?? super.isKeyWindow }
     override var isVisible: Bool { active != nil || super.isVisible }
     var isOnScreen: Bool { super.isVisible }
+
+    @discardableResult
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        (responder as? DraftText.BodyView)?.isAutomaticSpellingCorrectionEnabled = false
+        return super.makeFirstResponder(responder)
+    }
 
     func activate() {
         active = true
@@ -733,6 +1275,7 @@ final class KeyTestWindow: NSWindow {
         var stopped = ObjCBool(false)
         if mask.contains(.leftMouseUp), let release = releaseForTracking {
             releaseForTracking = nil
+            whileTracking?()
             handler(release, &stopped)
         }
         if !stopped.boolValue { super.trackEvents(matching: mask, timeout: timeout, mode: mode, handler: handler) }
@@ -751,15 +1294,30 @@ final class TestWindow {
     let window: KeyTestWindow
     let host: NSView
 
-    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false) {
+    init(
+        workspace: Workspace = Workspace(), accounts: AccountCenter? = nil, reduceMotion: Bool = false,
+        contrast: ColorSchemeContrast? = nil, accessibility: Bool = false
+    ) {
         self.workspace = workspace
         _ = NSApplication.shared
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1220, height: 720), styleMask: .titled,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(
-            rootView: MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion))
+        let content = MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion)
+            .environment(\.accessibilityEnabled, accessibility)
+        if let accounts {
+            host = NSHostingView(
+                rootView: CurrentAccount(accounts: accounts) { workspace in
+                    MailWindow(workspace: workspace).id(ObjectIdentifier(workspace))
+                } empty: {
+                    EmptyView()
+                })
+        } else if let contrast {
+            host = NSHostingView(rootView: content.environment(\._colorSchemeContrast, contrast))
+        } else {
+            host = NSHostingView(rootView: content)
+        }
         window.contentView = host
         #expect(!window.isVisible)
         host.layoutSubtreeIfNeeded()
@@ -782,6 +1340,7 @@ final class TestWindow {
     }
 
     var table: ConversationTable? { find(ConversationTable.self, in: host) }
+    var keyMonitor: WindowKeys.KeyMonitor? { find(WindowKeys.KeyMonitor.self, in: host) }
 
     func row(_ index: Int) throws -> NSHostingView<InboxRow> {
         let table = try #require(table)
@@ -799,6 +1358,25 @@ final class TestWindow {
         try #require(window.firstResponder is NSTextView)
     }
 
+    func settle() async {
+        for _ in 0..<20 {
+            await Task.yield()
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+        }
+    }
+
+    func searchEditor() throws -> NSTextView {
+        let editor = try #require(window.firstResponder as? NSTextView)
+        try #require(editor.isFieldEditor)
+        return editor
+    }
+
+    func typeInSearch(_ text: String) throws {
+        let editor = try searchEditor()
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
     func insert(_ text: String) throws {
         let editor = try #require(window.firstResponder as? DraftText.BodyView)
         editor.insertText(text, replacementRange: editor.selectedRange())
@@ -807,14 +1385,20 @@ final class TestWindow {
     }
 
     func press(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
-        let event = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
-                isARepeat: repeating, keyCode: code))
+        let event = try keyDown(key, code, flags, repeating: repeating)
         try #require(event.window === window)
         NSApplication.shared.sendEvent(event)
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
+    }
+
+    func keyDown(
+        _ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false
+    ) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                isARepeat: repeating, keyCode: code))
     }
 }

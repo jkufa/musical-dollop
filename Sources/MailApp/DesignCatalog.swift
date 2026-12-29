@@ -96,7 +96,20 @@ package struct DesignCatalog {
                 name: "rowInset", usage: "Leading and trailing edge of an inbox row", value: theme.rowInset,
                 kind: .spacing),
             DesignMeasure(
+                name: "textColumn", usage: "Leading edge of list text", value: theme.textColumn, kind: .spacing),
+            DesignMeasure(
+                name: "iconColumn", usage: "Sidebar icon column", value: theme.iconColumn, kind: .width),
+            DesignMeasure(
+                name: "iconGap", usage: "Sidebar icon to label spacing", value: theme.iconGap, kind: .spacing),
+            DesignMeasure(
+                name: "toolTarget", usage: "Side of a toolbar button", value: theme.toolTarget, kind: .height),
+            DesignMeasure(
+                name: "categoryWidth", usage: "Widest reader category", value: theme.categoryWidth, kind: .width),
+            DesignMeasure(
                 name: "readerInset", usage: "Edge of the reader", value: theme.readerInset, kind: .spacing),
+            DesignMeasure(
+                name: "pageMargin", usage: "Extra room around light mail in dark mode", value: theme.pageMargin,
+                kind: .spacing),
             DesignMeasure(
                 name: "toastBottomInset", usage: "Below a toast, clear of the composer", value: theme.toastBottomInset,
                 kind: .spacing),
@@ -114,6 +127,7 @@ package struct DesignCatalog {
 
     package var colors: [DesignColorRole] {
         let command = theme.colors.commandSelection
+        let floating = theme.colors.floating
         let navigation = theme.colors.navigationSelection
         return RowSelection.allCases.map(inboxRole) + [
             DesignColorRole(
@@ -121,6 +135,13 @@ package struct DesignCatalog {
                 colors: [
                     DesignColor("fill", .fill, command.fill), DesignColor("outline", .outline, command.outline),
                     DesignColor("detail", .text, command.detail),
+                ]),
+            DesignColorRole(
+                name: "floating", usage: "Commands and toasts over mail",
+                colors: [
+                    DesignColor("backing", .fill, floating.backing), DesignColor("detail", .text, floating.detail),
+                    DesignColor("action", .text, floating.action), DesignColor("hover", .fill, floating.hover),
+                    DesignColor("pressed", .fill, floating.pressed),
                 ]),
             DesignColorRole(
                 name: "navigationSelection", usage: "The open mailbox or category",
@@ -137,7 +158,7 @@ package struct DesignCatalog {
                 name: "text", usage: "Senders, subjects, titles and messages",
                 colors: [DesignColor("text", .text, theme.colors.text, native: .primary)]),
             DesignColorRole(
-                name: "secondaryText", usage: "Command hints, sidebar icons and quiet controls",
+                name: "secondaryText", usage: "Sidebar icons and quiet controls",
                 colors: [DesignColor("text", .text, theme.colors.secondaryText, native: .secondary)]),
             DesignColorRole(
                 name: "action", usage: "Links, toast actions and the tint of native controls",
@@ -323,21 +344,19 @@ package struct DesignProblem: View {
 }
 
 package struct DesignToast: View {
-    let text: String
-    let isError: Bool
+    @State private var notice: MailNotice
     let actionTitle: String?
     let dismiss: () -> Void
 
     package init(_ text: String, isError: Bool = false, action: String? = nil, dismiss: @escaping () -> Void) {
-        self.text = text
-        self.isError = isError
+        _notice = State(initialValue: MailNotice(text, isError: isError))
         actionTitle = action
         self.dismiss = dismiss
     }
 
     package var body: some View {
-        NoticeToast(notice: MailNotice(text, isError: isError), dismiss: dismiss) {
-            if let actionTitle { Button(actionTitle, action: dismiss).foregroundStyle(.tint) }
+        NoticeToast(notice: notice, dismiss: dismiss) {
+            if let actionTitle { ToastAction(title: actionTitle, action: dismiss) }
         }
     }
 }

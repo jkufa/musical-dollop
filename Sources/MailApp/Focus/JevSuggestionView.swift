@@ -57,7 +57,7 @@ struct JevSuggestionView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button, action: actions.ask)
-                .buttonStyle(.borderless)
+                .buttonStyle(.textAction)
                 .fixedSize()
                 .accessibilityHint("Ask Delight for suggestions about this message")
         }
@@ -69,45 +69,94 @@ struct JevSuggestionView: View {
                 Label("Delight suggests", systemImage: "sparkles")
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
-                if let category = suggestion.category {
-                    let label = CategoryLabel(name: category, appearance: appearance(category))
-                    choice(
-                        "Categorize this conversation as \(category)", field: .category,
-                        displayedTitle: Text("Categorize this conversation as \(label.text)")
-                    )
-                    if suggestion.removeFromFocus { Divider() }
-                }
-                if suggestion.removeFromFocus {
-                    choice("Remove this message from Focus", field: .focus)
-                }
+                choices(suggestion)
             }
             .padding(4)
         }
     }
 
-    private func choice(_ title: String, field: JevField, displayedTitle: Text? = nil) -> some View {
-        let description = (displayedTitle ?? Text(verbatim: title))
-            .accessibilityLabel(Text(verbatim: title))
-        let buttons = HStack(spacing: 10) {
-            Button("Approve") { actions.decide(field, approve: true) }
-                .accessibilityLabel("Approve. \(title)")
-            Button("Dismiss") { actions.decide(field, approve: false) }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Dismiss. \(title)")
+    private func choices(_ suggestion: MailSuggestion) -> some View {
+        ChoiceList {
+            if let category = suggestion.category {
+                let label = CategoryLabel(name: category, appearance: appearance(category))
+                choice(
+                    "Categorize this conversation as \(category)", field: .category,
+                    displayedTitle: Text("Categorize this conversation as \(label.text)")
+                )
+                if suggestion.removeFromFocus { Divider() }
+            }
+            if suggestion.removeFromFocus {
+                choice("Remove this message from Focus", field: .focus)
+            }
         }
-        .fixedSize()
-        return ViewThatFits(in: .horizontal) {
-            HStack {
-                description.fixedSize()
-                Spacer(minLength: 8)
-                buttons
+    }
+
+    private func choice(_ title: String, field: JevField, displayedTitle: Text? = nil) -> some View {
+        ChoiceRow {
+            (displayedTitle ?? Text(verbatim: title))
+                .accessibilityLabel(Text(verbatim: title))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                Button("Approve") { actions.decide(field, approve: true) }
+                    .controlSize(.large)
+                    .accessibilityLabel("Approve. \(title)")
+                Button("Dismiss") { actions.decide(field, approve: false) }
+                    .buttonStyle(.textAction)
+                    .accessibilityLabel("Dismiss. \(title)")
             }
-            VStack(alignment: .leading, spacing: 6) {
-                description.fixedSize(horizontal: false, vertical: true)
-                buttons
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize()
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+private nonisolated struct ChoiceList: Layout {
+    private static let spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let sizes = zip(subviews, offers(proposal.width, to: subviews)).map { $0.sizeThatFits($1) }
+        let height = sizes.map(\.height).reduce(0, +) + Self.spacing * CGFloat(max(0, sizes.count - 1))
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        _ = zip(subviews, offers(bounds.width, to: subviews)).reduce(bounds.minY) { top, item in
+            let (view, offer) = item
+            view.place(at: CGPoint(x: bounds.minX, y: top), proposal: offer)
+            return top + view.sizeThatFits(offer).height + Self.spacing
+        }
+    }
+
+    private func offers(_ width: CGFloat?, to subviews: Subviews) -> [ProposedViewSize] {
+        let oneLineWidths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let everyChoiceFits = width.map { width in oneLineWidths.allSatisfy { $0 <= width } } ?? true
+        return oneLineWidths.enumerated().map { index, oneLine in
+            let isDivider = !index.isMultiple(of: 2)
+            let tooNarrowForOneLine = oneLine - 1
+            let offer = everyChoiceFits || isDivider ? width : width.map { min($0, tooNarrowForOneLine) }
+            return ProposedViewSize(width: offer, height: nil)
+        }
+    }
+}
+
+private nonisolated struct ChoiceRow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let layout = arrangement(proposal.width, of: subviews)
+        var cache = layout.makeCache(subviews: subviews)
+        return layout.sizeThatFits(proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let layout = arrangement(proposal.width, of: subviews)
+        var cache = layout.makeCache(subviews: subviews)
+        layout.placeSubviews(in: bounds, proposal: proposal, subviews: subviews, cache: &cache)
+    }
+
+    private func arrangement(_ width: CGFloat?, of subviews: Subviews) -> AnyLayout {
+        let oneLine = AnyLayout(HStackLayout(spacing: 24))
+        var cache = oneLine.makeCache(subviews: subviews)
+        let needed = oneLine.sizeThatFits(proposal: .unspecified, subviews: subviews, cache: &cache).width
+        return (width ?? needed) < needed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : oneLine
     }
 }

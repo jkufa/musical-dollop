@@ -40,7 +40,7 @@ enum PlaygroundChange: CaseIterable {
 }
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct PlaygroundComponentTests {
     @Test func selectionStopsAtBothEnds() {
         var state = PlaygroundState()

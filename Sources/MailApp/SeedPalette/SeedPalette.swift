@@ -2,7 +2,7 @@ package nonisolated enum NeutralStyle: String, CaseIterable, Sendable {
     case native = "Native"
     case tinted = "Tinted"
 
-    var generatedTokens: Set<PaletteToken> { Set(PaletteRecipe.order(for: self) + [.link]) }
+    var generatedTokens: Set<PaletteToken> { Set(PaletteRecipe.order(for: self) + [.link, .toastAction]) }
 }
 
 package nonisolated struct SeedPalette: Equatable, Sendable {

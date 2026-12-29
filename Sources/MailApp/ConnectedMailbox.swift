@@ -202,14 +202,14 @@ extension Workspace {
                         connection.sendingEnabled = false
                     }
                     try reloadMail(target)
-                    target.notice = MailNotice(failure, isError: true)
+                    target.notice = .failedAttempt(failure)
                 } else {
                     let canUndo = target.notice?.delivery == item.id && target.notice?.undoFiling == true
                     target.notice = .sent(undoFiling: canUndo)
                 }
             } catch {
                 connection.sendingEnabled = false
-                target.notice = MailNotice("Check delivery before sending again.", isError: true)
+                target.notice = .failedAttempt("Check delivery before sending again.")
             }
         }
     }

@@ -92,6 +92,7 @@ struct CategorySettingsSheet: View {
     var body: some View {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let problem = editing == nil ? workspace.categoryNameError(title) : nil
+        let status = problem ?? (failed ? "Couldn’t save the category. Try again." : nil)
         VStack(alignment: .leading, spacing: 16) {
             Text(editing == nil ? "New category" : "Category appearance").font(.title2.bold())
             if editing == nil {
@@ -101,10 +102,14 @@ struct CategorySettingsSheet: View {
                     }
             }
             CategoryLabel(name: title.isEmpty ? "Preview" : title, appearance: appearance)
-                .lineLimit(1).font(.headline)
-            CategoryAppearancePicker(appearance: $appearance)
-            if let problem { ProblemLabel(problem) }
-            if failed { ProblemLabel("Couldn’t save the category. Try again.") }
+                .lineLimit(1).font(.headline).help(title)
+            CategoryAppearancePicker(appearance: $appearance, focusesSelection: editing != nil)
+            ProblemLabel(" ").hidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    if let status { ProblemLabel(status).lineLimit(1) }
+                }
+                .padding(.vertical, -6)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

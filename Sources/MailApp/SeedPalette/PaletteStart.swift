@@ -36,7 +36,7 @@ nonisolated struct PaletteStart {
             Value(wash(lightest: 0.82, darkest: 0.55, chromaScale: 1.6), opacity: increased ? 0.26 : 0.18)
         case .navigationFill: Value(wash(lightest: 0.62, darkest: 0.78, chromaScale: 0.7), opacity: 0.14)
         case .problem: system[token].map { Value(OKLCH($0.base)) }
-        case .material, .category, .link: nil
+        case .material, .category, .link, .toastAction: nil
         }
     }
 
@@ -44,7 +44,7 @@ nonisolated struct PaletteStart {
         let selection = SolidSelection(accent: seed.srgb, dark: dark, increased: increased)
         return Value(
             OKLCH(token == .selectedRow ? selection.fill : selection.ink),
-            opacity: token == .selectedRowDetail ? SolidSelection.detailOpacity(increased: increased) : 1)
+            opacity: token == .selectedRowDetail ? selection.detailOpacity : 1)
     }
 
     private func wash(lightest: Double, darkest: Double, chromaScale: Double) -> OKLCH {

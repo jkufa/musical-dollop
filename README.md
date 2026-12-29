@@ -54,15 +54,20 @@ Try this in the main window with **Use Sample Mail** in Accounts.
 
 1. Select Ari’s conversation in Work. Press **V**, type “Projects” and press Return. The whole
    conversation gets one category and stays in Focus. Go to All Mail to see the category beside the time.
-2. Return to Focus and press **⌘⇧F** to remove the email in the preview. An earlier message can
+2. Return to Focus and press **⇧⌘F** to remove the email in the preview. An earlier message can
    keep the conversation in Focus. Look for the newer reply count. The reader shows the earlier match
-   and the latest email. **⌘R** and **⌘⇧R** target the latest email. To reply to a specific message
+   and the latest email. **⌘R** and **⇧⌘R** target the latest email. To reply to a specific message
    or change its Focus status, right-click its header.
 3. Press **E** in Focus to settle the conversation. Find it in Projects or All Mail and press **⌘Z**
    to undo. Settle never teaches a preference. Focus and category corrections share one undo step.
 4. Click **+** beside Categories to create one. Right-click a category to edit its emoji and color.
    Creating one from the reader’s category menu also assigns the current conversation.
    Work starts with Projects and Personal with Family. Both include Jobs, Travel, Shopping and Reading.
+
+Click the category beside the subject to see the current assignment, or press **V** to filter
+the choices. The checkmark shows where the conversation is filed, including **Uncategorized**.
+The highlight shows what Return will choose. While you’re writing, fold the draft with Escape
+before changing the category.
 
 The [Focus Lab](#try-focus-with-sample-mail) is a separate experiment with scripted sorting,
 learning, rules and outage recovery. Its sample decisions do not transfer to Delight.
@@ -93,12 +98,14 @@ step requires a Jev key or changes your settings for Delight suggestions.
 2. Click **Turn On** next to **LinkedIn job digests**. Future matches go to Jobs and skip Focus.
    **LinkedIn application updates** and **LinkedIn direct messages** have separate controls.
    Blocking the sender would also hide messages from that address that you might want to see.
-3. To clean up earlier digests, click **Edit…**. Review **Mail already here** and turn on
-   **Also apply to this mail** before saving. To undo that save, choose **Undo Rule Change**
-   in Rules or press **⌘Z** while viewing the same account.
+3. To clean up earlier digests, click **Edit…**. **Mail already here** previews up to five emails
+   at first. Select **Show all** to review the rest without changing any mail. Use Page Down and
+   Page Up to move through the preview while the checkbox has focus.
+4. Turn on **Also apply to this mail** before saving to include earlier digests. To undo that save,
+   choose **Undo Rule Change** in Rules or press **⌘Z** while viewing the same account.
 
 You can also start from an email’s **••• → Create Rule…** menu, search for “rule” in **⌘K**,
-or use the notice after **⌘⇧F**. If a rule already matches, choose **Edit Rule…**.
+or use the notice after **⇧⌘F**. If a rule already matches, choose **Edit Rule…**.
 Choose a sender and subject for a recurring notification. Leave either the category or Focus
 at **No change** to decide just one. A correction on its own changes only the selected email.
 
@@ -114,6 +121,7 @@ See [how local rules work](docs/focus.md#local-rules) for matching and precedenc
 2. To try one eligible cached message, open it and click the sparkles button in the toolbar. The reader
    scrolls to the email Delight is reviewing. The button dims when there’s nothing to ask. Older caches
    may need a refresh with **⌥⌘R** first. Look for the sparkles symbol on conversations with suggestions.
+   If it appears beside the earlier message count, expand the previews to find the message.
 3. Under **Delight suggests**, the category uses this account’s emoji and color.
    Choose **Approve** or **Dismiss** for each suggestion. For a shipping update,
    you might approve 🛍️ Shopping for the conversation and dismiss the suggestion to remove this email
@@ -121,7 +129,7 @@ See [how local rules work](docs/focus.md#local-rules) for matching and precedenc
 4. **Turn Off** in Accounts stops requests, clears pending suggestions and removes the saved key.
    Approved choices stay on this Mac. Unreviewed suggestions last for the current session.
 
-Press **⌘⇧A** to open suggestions for the email in the row preview. If **Ask Delight** is highlighted,
+Press **⇧⌘A** to open suggestions for the email in the row preview. If **Ask Delight** is highlighted,
 press **Return** to send the request. The menu stays open while Delight checks and shows the result
 as soon as it’s ready. Opening the menu during a request shows its progress without sending another.
 
@@ -131,9 +139,11 @@ press **↓ Return** to approve Shopping, then **↑ Return** to dismiss the sug
 email from Focus.
 
 **Esc** closes the menu and keeps any choice you’ve made. If you’re still waiting, the request
-continues in the background. Look for the result on the email or press **⌘⇧A** to return to it.
+continues in the background. Look for the result on the email or press **⇧⌘A** to return to it.
 For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
-suggestions under that header.
+suggestions under that header. In narrow readers, **Approve** and **Dismiss** move below each
+suggestion. Both buttons highlight when pressed. To cancel a click, drag off the button before
+you release it. If you resize while using Tab, focus stays on the same action.
 
 See [how Delight suggests changes](docs/focus.md#how-delight-suggests-changes) for eligibility, failures
 and the limits of this trial.
@@ -190,26 +200,39 @@ only. Local mail storage is unencrypted. The first successful save
 converts older draft JSON into an index at `.local/sample-drafts.json` and separate draft and
 attachment files under `.local/sample-drafts.json.files/`. Keep both together. Older builds
 cannot read this format. Attachment imports and automatic saves run in the background.
-Send and Send Later are unavailable until the selected file finishes loading.
+Send and Send Later require a recipient in To and some message text, even with an attachment.
+Hover over either disabled action to see what’s missing or whether a file is still loading.
 
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
+Switch Spaces while you’re writing and each draft comes back with the same field and selection. You can
+type as soon as you press ⌘1 or ⌘2. If you switch with Search active, typing goes to Search. Press Escape to
+continue editing your draft. Clicking a different field as you return puts the next letter there.
+
+Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
+Connected preview accounts can’t send mail. On a real account with delivery paused,
+**Enable Sending…** opens Accounts at that address’s sending checkbox. You choose whether to turn it
+on. You can keep writing while delivery is paused. To review account settings at any time, click
+**Gmail** or **iCloud** beside the draft’s discard button.
 
 Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
-sender to read one message, or choose Expand All. The latest message stays open.
+sender to read one message, or choose **Expand All**. With Keyboard navigation on, use Tab to
+move the focus ring between the count and **Expand All**, then press Space to use the focused
+button. After you expand the conversation, the same button reads **Collapse All**. Press Space
+again to return to previews. Click the count to hide them. The latest message stays open.
 
-1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⌘⇧R to reply to everyone. Type a line, move
+1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⇧⌘R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
 2. Press ⌘2 to switch to Personal, then E to settle the only thread. Check the Focus heading and
    press ⌘Z to bring the conversation back.
 3. Press ⌘1 and ⌘R. Check the From address and type another word at the restored caret.
-4. Press ⌘⇧S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
-   and choose a time. Find the message in Outbox and try a different time or Undo Send.
+4. Press ⇧⌘S and select “Simulate scheduling failure”. Check that you can keep typing. Retry
+   and choose a time. Find the message in Outbox and try a different time or **Undo send**.
 5. Try ⌘N. Tab from To through Subject into the body. Fold the draft and reopen it from Drafts
    in the sidebar or by searching for “Draft” in ⌘K. Try this again after quitting and reopening.
-6. In Work’s Focus list try V, then select Projects. Undo it. Press ⌘⇧L to try 10,000 threads,
-   wait for the count to update, scroll down, switch Spaces and come back. Press ⌘⇧L again to restore the smaller sample.
+6. In Work’s Focus list try V, then select Projects. Undo it. Press ⇧⌘L to try 10,000 threads,
+   wait for the count to update, scroll down, switch Spaces and come back. Press ⇧⌘L again to restore the smaller sample.
 
 | Key | Action |
 | --- | --- |
@@ -218,36 +241,55 @@ sender to read one message, or choose Expand All. The latest message stays open.
 | ⌥⌘Z | Toggle Zen Mode for reading or writing |
 | ⌘J | Jump to a section by name |
 | Control-Tab / Control-Shift-Tab | Cycle forward or backward through the current Space’s mailboxes |
-| Escape | Go back a palette step, close the palette, fold a draft or leave Zen Mode |
+| Escape | Go back a palette step, close the palette or a focused search, fold a draft or leave Zen Mode |
 | ⌘1 / ⌘2 | Switch to Work or Personal |
 | ⌘, | Open Accounts |
 | ⌥⌘R | Refresh the current connected inbox |
 | ⌘N | Start a new message from this Space |
-| ⌘R / ⌘⇧R | Reply or resume a reply / Reply All when there are other recipients |
+| ⌘R / ⇧⌘R | Reply or resume a reply / Reply All when there are other recipients |
 | E / V | Settle in Focus / Change the conversation’s category |
-| ⌘⇧F | Add or remove the email shown in the row preview from Focus |
-| ⌘⇧A | Ask Delight or review suggestions for the email in the row preview |
+| ⇧⌘F | Add or remove the email shown in the row preview from Focus |
+| ⇧⌘A | Ask Delight or review suggestions for the email in the row preview |
 | ⌘Z | Undo text edits while writing or undo a Focus, category, rule or filing change in this Space |
 | ⌘Return | Confirm the checked removals in Focus setup. In the composer, queue Send |
-| ⌥⌘U | Undo Send during the countdown in the current Space |
-| ⌘⇧S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
+| ⌥⌘U | Undo send during the countdown in the current Space |
+| ⇧⌘S | Queue Send Later on this Mac. Sample accounts can simulate a failure |
 | ⌘/ | Open the command guide from any section |
 | ⌘K | Find a command, then run it with Return |
-| ⌘⇧D | Switch between one and two preview lines |
-| ⌘⌥S | Toggle the sidebar, or leave Zen Mode and show it |
-| ⌘⇧L | Switch between the curated inbox and 10,000 generated threads |
+| ⇧⌘D | Switch between one and two preview lines |
+| ⌥⌘S | Toggle the sidebar, or leave Zen Mode and show it |
+| ⇧⌘L | Switch between the curated inbox and 10,000 generated threads |
 
 Drafts, Outbox and Reminders are separate sections in each Space. Open one from the
 sidebar or ⌘J, cycle with Control-Tab, and use J/K or the arrows to move through the list.
 Press Return on a draft to resume writing. Outbox shows queued messages and delivery controls.
 Reminders shows snoozes and follow-ups with actions to reschedule, dismiss or cancel.
 
-The selected conversation is filled with your accent color while the list has focus. Its text is white, or black on a
-light accent such as yellow. The fill turns gray when you move to a reply or another window, so you can see whether the
-list has focus. **Increase Contrast** or **Differentiate Without Color** in System Settings adds an outline.
+The selected row in the inbox, Drafts, Outbox and Reminders uses your Mac’s accent color,
+including Graphite, while the list has focus. The list stays the same shade as you move the
+window across different desktop backgrounds.
+Text is white, or black on a light accent such as yellow. The fill changes to the inactive gray when
+you move to a reply or another window. Turn on **Increase Contrast** or **Differentiate Without
+Color** in System Settings to outline the selected row. The outline stays visible while you write.
 
 Selection displays a thread immediately. Return confirms a palette choice or inserts a new line while
-writing. Click the section name above the list to jump with the pointer.
+writing. Click the section name above the list to jump with the pointer. Its chevron and the row
+spacing control stay visible even when you hide the sidebar or narrow the list. Hover over a
+shortened section or category name to read it in full.
+
+When you open New Message, you can type in To right away or press Tab to start the subject.
+The toolbar button, File menu and ⌘N all follow the same keyboard order.
+
+Press **⌘F** or click Search and start typing or paste with ⌘V to search the current section.
+While Search has focus, ⌘Return leaves any open draft unsent. A spinner replaces the magnifying glass if the
+search takes a moment. Press Return to leave the field and keep the results. A reply stays
+open while its conversation stays selected. Press Escape in the search field to clear the
+query and close search. If you were writing, you can continue in the same field with the
+same selection, even if the search found no messages.
+Press Escape again to fold the reply.
+
+When a search finds nothing, the reader says “No matches”. A new message takes the reader’s place,
+so the list shows that text while you write. It does the same when Focus is clear or a section is empty.
 
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.
@@ -264,8 +306,29 @@ Opening a conversation clears its unread dot. A new unread reply from someone el
 The conversation in the reader when you launch or settle clears after a second. Conversations you open under Unread stay
 listed until you leave that filter. Delight remembers what you’ve opened on this Mac only.
 It never marks mail as read at Gmail or iCloud, so other mail apps still show it as unread.
-You can press ⌘K and start typing immediately after entering Zen Mode. Closing the palette returns focus
+The reader keeps your place when you open or fold a reply, switch Spaces, enter or leave Zen Mode,
+or undo a send. Earlier messages stay expanded, even when Undo Send takes you from All Mail to Focus.
+Images you’ve loaded in earlier messages stay loaded when you enter or leave Zen Mode, even if you’ve scrolled past them.
+When you return to a Space, the reply stays at the same height even if the subject wraps.
+When text wraps at a different width, Delight keeps a nearby paragraph in place where it fits.
+In Zen Mode, scroll with the arrow keys, Space or Page Down. Home returns to the subject.
+Drag the divider to set the list’s width. The list keeps that width when you leave Zen Mode, however long you
+stay, and when you hide the sidebar, switch accounts or resize the window. If a narrow window squeezes the list,
+it returns to your width when there’s room again.
+Press ⌘K and start typing immediately. If no commands match, the palette shows one centered
+message. Clear the filter to return to the top of the list. Closing the palette returns focus
 to the previous view when it’s still available.
+
+With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar,
+the list toolbar and the reader. The sidebar scrolls the focused category into view. When
+you edit a category, the emoji picker starts at its current symbol. At the top of the list,
+the focus ring surrounds the section title and leaves the count clear.
+
+In HTML mail, Tab skips hidden previews and empty links. It brings each visible link into view,
+even inside a scrolling table or below the last line of text. The outline follows the link
+as you resize the window or switch appearances. Its contrasting edges help it stand out
+against the sender’s colors. A long link gets one outline. In Zen Mode, the reader’s own
+focus ring sits outside the scrolling text.
 
 ## Reading HTML mail
 
@@ -274,8 +337,25 @@ The body fits the reading column and scrolls with the rest of the conversation. 
 mail, Delight keeps supported formatting, tables, links and inline images from the sender’s
 HTML. Web links open in your default browser. Email links open your default mail app.
 
-In dark mode, a message goes dark if its sender designed a dark version that Delight can show
-in full, or if it sets no colors. Other messages keep their light background.
+The inbox and reader toolbars share one background color. Messages without custom colors
+blend into the reader in both appearances. In Dark Mode, Delight uses the sender’s dark
+design when it can show it in full. Even a colored illustration can give a newsletter like
+**Field Notes** a light background. If the words reach the edge of the page, Delight extends
+that background into the margin so the text keeps its line breaks.
+
+Some older messages specify a page color but have lost their text color. Delight checks
+the background behind the words and uses light or dark text where needed. A white panel
+inside a dark newsletter can still have dark text.
+
+Use Tab and Shift-Tab to move between visible links. On a button with generous padding,
+the focus outline can move inward to leave room for nearby text. Delight keeps the
+sender’s link colors and adjusts the default blue for links on solid backgrounds.
+
+Delight leaves hidden previews out of the links it offers to VoiceOver. When resizing the
+window, switching appearances or loading a picture reveals a link, it becomes available again.
+If a picture can’t load, its link stays available under its label or alternative text.
+When a focused link disappears, Tab continues from the same place. Pressing Return or
+clicking the empty space no longer opens the link.
 
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the
@@ -324,9 +404,12 @@ The same motion follows a category or Focus change that removes a row. Clear the
 conversation in unfiltered Focus and the checkmark bounces once. Undo brings the
 conversation straight back.
 
-The command palette and toasts ease into place. The reader makes room as you open a reply
-and fills the space as you fold it back to a single line. Reopen the draft and your cursor
-returns to where you left it.
+The command palette and toasts ease into place. When you open a reply, the message
+keeps its line breaks even if macOS adds a scroll bar. In a short window, the editor
+leaves room for the message, including when the subject wraps. Adding recipients or
+attachments can leave less space for the conversation. In a taller window, attachments
+sit below the full editor. Scroll the reader to see more, or press Escape
+to fold the reply to a single line. Reopen it and your cursor returns to where you left it.
 
 Showing up to six collapsed messages fades in their headers. Expand one and its arrow
 turns as the message opens. If you’re watching
@@ -343,8 +426,9 @@ in macOS to skip the animations.
 Toasts appear at the bottom center of the window, including while writing and in Zen Mode.
 Switch threads by clicking a row or using J, K or the arrows. Undo settle stays available
 for the rest of its original five seconds. During the Send & Settle countdown, **Undo settle**
-on the left restores the conversation and leaves the message queued. **Undo Send** on the
-right restores the draft.
+on the left restores the conversation and leaves the message queued. **Undo send** on the
+right restores the draft. The Undo and Dismiss buttons highlight while you hold the mouse
+button down. Drag away before releasing to cancel the click.
 
 The seconds tick without animation. Both Undo buttons stay put as the countdown goes from
 10 seconds to 9. When the countdown ends, the toast narrows around the remaining controls
@@ -354,7 +438,8 @@ works. Toasts fade when they time out and close immediately when you dismiss the
 
 Errors stay until dismissed or replaced. They show a red symbol beside the message, as do errors in
 Accounts, Rules and image settings. After a filing toast closes, ⌘Z still undoes the
-last filing when you’re browsing mail.
+last filing when you’re browsing mail. The Edit menu and ⌘K name the available action,
+such as **Undo settle**. While you’re editing text, ⌘Z undoes the text edit.
 
 ## Test delivery with sample mail
 
@@ -365,10 +450,11 @@ unencrypted in the ignored development directory. Use one running copy of Deligh
 
 Press ⌘Return in the composer to queue a message. **Message → Undo Send Delay** offers 5, 10,
 20 or 30 seconds. The default is 10 seconds. The countdown stays visible as you navigate
-within the sending Space. Press ⌥⌘U or choose Undo Send in ⌘K or the Message menu.
+within the sending Space. Press ⌥⌘U or choose **Undo send** in ⌘K or the Message menu.
 If several countdowns are running, choose the message by recipient or subject and press
-Return. Manage Send Later messages separately in Outbox. Undo Send restores the draft and its source
-conversation unless you’ve moved the thread elsewhere. Undo settle only changes filing.
+Return. Manage Send Later messages separately in Outbox. **Undo send** restores
+the draft, its insertion point and its source conversation unless you’ve moved the thread elsewhere.
+**Undo settle** only changes filing.
 Outbox keeps pending messages across restarts. Keep the window open for the local simulation.
 A failed send can return to drafts. Check delivery resolves a lost acknowledgment against the
 isolated recipient’s receipt before any retry. Tests inject both failures.
@@ -387,7 +473,7 @@ These actions never contact a mailing list or a live account.
   the sidebar shows a count. Open the conversation from Reminders or dismiss it.
   A reminder won’t switch Spaces or interrupt a draft.
 - In a draft, press ⇧⌘S and pick a time. The message stays queued on this Mac. Reschedule
-  or cancel in Outbox. Undo Send puts the message back in the editor. Send Later leaves
+  or cancel in Outbox. **Undo send** puts the message back in the editor. Send Later leaves
   the original conversation in place.
 
 Keep Delight’s window open and the Mac awake for on-time processing. After relaunch,
@@ -425,6 +511,8 @@ while we test how the app feels to use.
 
 The [SwiftUI design system guide](docs/design-system.md) shows how to divide presentation work
 between the theme, reusable components and screens. It follows a density change into AppKit.
+In the design playground, custom palettes use a more opaque background behind commands and
+notifications to keep actions readable over light and dark mail.
 
 The [delivery plan](docs/delivery-plan.md) defines what to build first, what to demonstrate
 and where to pause for product decisions.
@@ -447,6 +535,8 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `scripts/check.sh test RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
+| `scripts/check.sh test ZenLayoutTests` | Check that the list and reader return to the same widths after a long stay in Zen Mode, a narrow window, a hidden sidebar or an account switch. |
+| `scripts/check.sh test ReadingPlaceTests` | Check that plain text and HTML stay in place as the window resizes, a reply opens or folds, and you switch Spaces or toggle Zen Mode. The full check runs these tests in a separate process. |
 | `scripts/check.sh test MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Git pre-commit hook uses the equivalent `--lint-only` option. |
 | `scripts/swift-style.sh format` | Format the package manifest and Swift files in Sources and Tests. |
@@ -465,11 +555,13 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 On GitHub, the macOS jobs skip draft pull requests and start when one is marked ready for review. After
 that, each push runs them again. The Linux gateway job runs on drafts too.
 
-Builds and tests take turns across every worktree on the same Mac, so agents working in parallel don’t
-compete for the CPU. A command that has to wait says which process it’s waiting for. The turn ends when
-that process and anything it started have exited. Each build runs up to four jobs at a time, although the
-compiler can briefly start more. Test logs are in `.local/logs/test-*.log`. `scripts/check.sh` stops app
-tests that are still running after ten minutes, so a stuck test can’t block the queue, and prints where they were.
+Builds and tests take turns across every worktree on the same Mac. A waiting command reports who has
+the turn, then sleeps on the file lock using the Python 3 bundled with Xcode. The turn ends when
+the owner and its children close the lock. Each build runs up to four jobs at a time, although the
+compiler can briefly start more. `scripts/check.sh` runs up to seven groups of tests at once. The
+longer groups, including `scripts/check.sh hotkeys`, run in sequential batches. Each batch gets a
+fresh process and a ten-minute limit. If a process stalls, the script stops it and prints where it
+was stuck. Find the group and batch logs in `.local/logs/test-*.log`.
 
 To run the fast checks before each commit, enable the hook in `.githooks/` once per clone:
 

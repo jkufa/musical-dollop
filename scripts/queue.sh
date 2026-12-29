@@ -14,7 +14,9 @@ take_turn() {
     exec 9>>"$queue"
     if ! lockf -s -t 0 9; then
         echo "wait  Another build or test is running: $(cat "$queue")" >&2
-        lockf -s 9
+        # macOS lockf spins on a busy descriptor. Sleep in flock(2) on the same
+        # open file so the shell and its children still own the turn on return.
+        /usr/bin/python3 -IS -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)' || return 1
     fi
     echo "pid $$ in $PWD since $(date +%H:%M:%S)" >"$queue"
     export DELIGHT_HAS_TURN=1

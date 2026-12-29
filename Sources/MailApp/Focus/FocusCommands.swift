@@ -78,11 +78,12 @@ extension Workspace {
 
     func undoMailChange() {
         session.cancelSearch()
+        defer { if let thread = inbox.selected { session.readingPlaces.returning(to: thread.id) } }
         if session.mail.canUndoRule {
             do {
                 try undoRule()
             } catch {
-                session.notice = MailNotice("Couldn’t undo this rule. Try again.", isError: true)
+                session.notice = .failedAttempt("Couldn’t undo this rule. Try again.")
             }
             return
         }
@@ -106,7 +107,7 @@ extension Workspace {
             session.notice = notice
             if inbox.selected == nil { session.zen = false }
         } catch {
-            session.notice = MailNotice("Couldn’t save this change. Try again.", isError: true)
+            session.notice = .failedAttempt("Couldn’t save this change. Try again.")
         }
     }
 }

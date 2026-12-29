@@ -22,6 +22,7 @@ struct SeedPaletteSystemTests {
             (.text, AnyShapeStyle(.primary)), (.secondaryText, AnyShapeStyle(.secondary)),
             (.detail, AnyShapeStyle(command.detail)), (.action, AnyShapeStyle(.tint)),
             (.link, AnyShapeStyle(Color(nsColor: .linkColor))),
+            (.toastAction, AnyShapeStyle(colors.floating.action)),
             (.cue, AnyShapeStyle(command.outline)), (.selectionFill, AnyShapeStyle(command.fill)),
             (.selectedRow, AnyShapeStyle(selected.fill)), (.selectedRowText, AnyShapeStyle(selected.text)),
             (.selectedRowDetail, AnyShapeStyle(selected.detail)),

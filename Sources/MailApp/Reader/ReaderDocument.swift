@@ -1,16 +1,33 @@
 import MailCore
 import Observation
+import SwiftUI
 import WebKit
+
+nonisolated struct PageEdges: Equatable {
+    static let nearest: CGFloat = 8
+    static let mostElements = 4_000
+    var color: SRGB?
+    let sides: Bool
+    let top: Bool
+    let bottom: Bool
+
+    func insets(sides beside: CGFloat, ends: CGFloat) -> EdgeInsets {
+        EdgeInsets(
+            top: top ? ends : 0, leading: sides ? beside : 0, bottom: bottom ? ends : 0, trailing: sides ? beside : 0)
+    }
+}
 
 @Observable
 final class ReaderDocument: NSObject {
     enum RemoteImages { case unavailable, blocked, loading, failed }
 
+    private(set) var landmarks: Landmarks?
     private(set) var height: CGFloat = 24
+    private(set) var crowdedEdges: PageEdges?
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
 
-    private weak var view: WKWebView?
+    private weak var view: MessageWebView?
     @ObservationIgnored private var services = ReaderServices()
     private var input: ReaderInput?
     private var generation = ""
@@ -32,10 +49,11 @@ final class ReaderDocument: NSObject {
         configuration.setURLSchemeHandler(self, forURLScheme: "delight-image")
         let controller = configuration.userContentController
         controller.add(self, contentWorld: .defaultClient, name: "reader")
-        controller.addUserScript(
-            WKUserScript(
-                source: ReaderInput.observer, injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true, in: .defaultClient))
+        for source in [PageColors.script, ReaderInput.observer] {
+            controller.addUserScript(
+                WKUserScript(
+                    source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
         let reader = MessageWebView(frame: .zero, configuration: configuration)
         reader.navigationDelegate = self
         reader.allowsLinkPreview = false
@@ -62,9 +80,12 @@ final class ReaderDocument: NSObject {
         expectingDocument = false
         prepared = nil
         displayed = false
+        landmarks = nil
+        crowdedEdges?.color = nil
         (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
+        view?.clearLinks()
         view?.stopLoading()
     }
 
@@ -100,6 +121,7 @@ final class ReaderDocument: NSObject {
     private func updateAppearance() {
         let follows = prepared?.html.followsAppearance ?? true
         view?.appearance = NSAppearance(named: dark && follows ? .darkAqua : .aqua)
+        view?.linkRing.needsDisplay = true
     }
 
     func loadRemoteImages() {
@@ -168,15 +190,44 @@ extension ReaderDocument: WKScriptMessageHandler {
             let report = message.body as? [String: Any], report["generation"] as? String == generation,
             !generation.isEmpty
         else { return }
-        if let offset = report["reveal"] as? Double, offset.isFinite, (0...height).contains(offset) {
-            let top = view.isFlipped ? offset : height - offset - 30
-            view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: 30))
+        if let offset = report["reveal"] as? Double, offset.isFinite,
+            (-LinkRing.margin...height).contains(offset)
+        {
+            let extent = report["extent"] as? Double ?? 30
+            guard extent.isFinite, extent > 0 else { return }
+            let span = min(extent, view.enclosingScrollView?.contentSize.height ?? height)
+            let top = view.isFlipped ? offset : height - offset - span
+            view.enclosingScrollView?.beginReaderNavigation()
+            view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
         }
+        if let ring = report["ring"] as? [[Double]] { view.showRing(ring.compactMap(Self.shape)) }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }
+        if let tops = report["tops"] as? [Double], tops.count <= Landmarks.limit, tops.allSatisfy(\.isFinite) {
+            landmarks = Landmarks(tops: tops.map { CGFloat($0) }, height: measured)
+        }
         let proposed = max(1, ceil(measured))
         if height != proposed { height = proposed }
+        let edges = (report["page"] as? [String: Any]).flatMap(Self.edges)
+        if crowdedEdges != edges { crowdedEdges = edges }
         view.alphaValue = 1
+        view.findVisibleLink()
+    }
+
+    private static func edges(_ page: [String: Any]) -> PageEdges? {
+        guard let color = page["color"] as? [Double], color.count == 3, color.allSatisfy((0...255).contains),
+            let sides = page["sides"] as? Bool, let top = page["top"] as? Bool, let bottom = page["bottom"] as? Bool
+        else { return nil }
+        return PageEdges(
+            color: SRGB(red: color[0] / 255, green: color[1] / 255, blue: color[2] / 255), sides: sides, top: top,
+            bottom: bottom)
+    }
+
+    private static func shape(_ sides: [Double]) -> LinkRing.Shape? {
+        guard sides.count == 7, sides.allSatisfy(\.isFinite) else { return nil }
+        return LinkRing.Shape(
+            box: CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]), topInset: sides[4],
+            bottomInset: sides[5], corner: sides[6])
     }
 }
 

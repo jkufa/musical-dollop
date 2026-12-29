@@ -14,7 +14,7 @@ extension Workspace {
             session.replaceMail(with: updated, moving: thread)
         } catch {
             clearNotice()
-            session.notice = MailNotice("Couldn’t save this change. Try again.", isError: true)
+            session.notice = .failedAttempt("Couldn’t save this change. Try again.")
         }
     }
 
@@ -25,7 +25,7 @@ extension Workspace {
             try reloadMail(session)
             clearNotice()
         } catch {
-            session.notice = MailNotice("Couldn’t update sender settings.", isError: true)
+            session.notice = .failedAttempt("Couldn’t update sender settings.")
         }
     }
 
@@ -48,7 +48,7 @@ extension Workspace {
                 if inbox.selected == nil { session.zen = false }
             }
         } catch {
-            session.notice = MailNotice("Couldn’t queue this message. Your draft is still here.", isError: true)
+            session.notice = .failedAttempt("Couldn’t queue this message. Your draft is still here.")
             library.save()
         }
     }
@@ -70,14 +70,15 @@ extension Workspace {
                 replaceOutbox(pending, for: account)
                 if failed {
                     try reloadMail(account)
-                    account.notice = MailNotice("Couldn’t send a message. Check the Outbox.", isError: true)
+                    account.notice = .failedAttempt("Couldn’t send a message. Check the Outbox.")
                 } else if let notice = account.notice, let id = notice.delivery,
                     !account.outbox.contains(where: { $0.id == id })
                 {
                     account.notice = .sent(simulated: true, undoFiling: notice.undoFiling, now: now)
                 }
             } catch {
-                account.notice = MailNotice("Can’t check delivery. Check the Outbox.", isError: true)
+                let failure = "Can’t check delivery. Check the Outbox."
+                if account.notice?.text != failure { account.notice = MailNotice(failure, isError: true) }
             }
         }
     }
@@ -105,7 +106,7 @@ extension Workspace {
             try reloadMail(session)
             run(.resume(editor.id))
         } catch {
-            session.notice = MailNotice("Couldn’t undo send. Check the Outbox.", isError: true)
+            session.notice = .failedAttempt("Couldn’t undo send. Check the Outbox.")
         }
     }
 
@@ -121,7 +122,7 @@ extension Workspace {
             clearNotice()
             session.notice = .sent(simulated: true)
         } catch {
-            session.notice = MailNotice("Couldn’t confirm delivery. Check the Outbox.", isError: true)
+            session.notice = .failedAttempt("Couldn’t confirm delivery. Check the Outbox.")
         }
     }
 }

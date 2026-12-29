@@ -146,7 +146,7 @@ The account setting authorizes sending message content. Approval authorizes a pa
 The toolbar’s sparkles button asks about the email shown in the row preview, then scrolls the reader to
 that email’s header. It appears only while suggestions are on for the account.
 
-**⌘⇧A** opens the [suggestions menu](../Sources/MailApp/Focus/SuggestionCommands.swift) for the email
+**⇧⌘A** opens the [suggestions menu](../Sources/MailApp/Focus/SuggestionCommands.swift) for the email
 shown in the row preview. The menu shows the sender, subject and time so you can check which email
 you’re acting on. Opening it never requests a suggestion. Press **Return** on **Ask Delight** to
 request one. The menu displays progress and then the result in place. **Esc** lets you keep reading

@@ -73,15 +73,11 @@ struct AskDelightButton: View {
             let jev = JevMessageActions(previewIn: workspace)
             let title = jev?.requestTitle
             let name = title ?? "Ask Delight"
-            Button {
+            Button(name, systemImage: "sparkles") {
                 jev?.ask()
                 onAsk()
-            } label: {
-                Label(name, systemImage: "sparkles")
-                    .labelStyle(.iconOnly)
-                    .frame(width: 23, height: 24)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(ToolbarIconStyle())
             .disabled(title == nil)
             .help(help(name))
         }

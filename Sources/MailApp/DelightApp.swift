@@ -134,7 +134,7 @@ public struct MailScene: Scene {
     public var body: some Scene {
         @Bindable var accounts = accounts
         Window("Delight", id: "inbox") {
-            if let workspace {
+            CurrentAccount(accounts: accounts) { workspace in
                 MailWindow(workspace: workspace)
                     .id(ObjectIdentifier(workspace))
                     .sheet(isPresented: $accounts.presented) { AccountsView(accounts: accounts) }
@@ -151,7 +151,7 @@ public struct MailScene: Scene {
                         NSApp.setActivationPolicy(.regular)
                         NSApp.activate()
                     }
-            } else {
+            } empty: {
                 ProgressView("Opening mail…")
                     .frame(minWidth: 910, maxWidth: .infinity, minHeight: 550, maxHeight: .infinity)
                     .task {
@@ -182,6 +182,7 @@ public struct MailScene: Scene {
                     workspace?.connection?.refreshing != false || accounts.presented
                         || workspace?.settingsSheetOpen == true)
             }
+            CommandGroup(before: .undoRedo) { filingUndo }
             CommandGroup(replacing: .newItem) {
                 menuItem(.compose, key: "n", modifiers: .command)
             }
@@ -223,17 +224,67 @@ public struct MailScene: Scene {
         }
     }
 
-    private func menuItem(_ command: MailCommand, key: KeyEquivalent, modifiers: EventModifiers) -> some View {
+    func menuItem(
+        _ command: MailCommand, key: KeyEquivalent? = nil, modifiers: EventModifiers = []
+    ) -> some View {
         Button(workspace?.title(for: command) ?? command.label) { workspace?.run(command) }
-            .keyboardShortcut(key, modifiers: modifiers)
-            .disabled(
-                accounts.presented || workspace?.settingsSheetOpen == true
-                    || (workspace.map { !$0.enabled(command) || $0.palette || $0.guidePresented } ?? true))
+            .keyboardShortcut(key.map { KeyboardShortcut($0, modifiers: modifiers) })
+            .disabled(!available(command))
+    }
+
+    private func available(_ command: MailCommand) -> Bool {
+        guard let workspace, !accounts.presented, !workspace.settingsSheetOpen else { return false }
+        return workspace.enabled(command) && !workspace.palette && !workspace.guidePresented
+    }
+
+    var filingOwnsUndo: Bool { available(.undo) && workspace?.editingText == false }
+
+    @ViewBuilder var filingUndo: some View {
+        if filingOwnsUndo {
+            Button(workspace?.title(for: .undo) ?? MailCommand.undo.label) {
+                if workspace?.editingText == true {
+                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                } else {
+                    workspace?.run(.undo)
+                }
+            }
+            .keyboardShortcut("z")
+        } else {
+            menuItem(.undo)
+        }
+    }
+}
+
+struct CurrentAccount<Content: View, Empty: View>: View {
+    let accounts: AccountCenter
+    @ViewBuilder let content: (Workspace) -> Content
+    @ViewBuilder let empty: () -> Empty
+    @State private var listWidth = MailWindow.openingListWidth
+
+    var body: some View {
+        if let workspace = accounts.current {
+            content(workspace).environment(\.listWidth, listWidth)
+        } else {
+            empty()
+        }
     }
 }
 
 struct MailWindow: View {
+    private static let narrowestList: CGFloat = 285
+    private static let widestList: CGFloat = 390
+    private static let narrowestReader: CGFloat = 380
+    private static let divider: CGFloat = 1
+    static var openingListWidth: PaneWidth { PaneWidth(widestList, besideAtLeast: narrowestReader) }
+
     @Bindable var workspace: Workspace
+    @Environment(\.listWidth) private var sharedListWidth
+    @State private var ownListWidth = Self.openingListWidth
+
+    private var listWidth: PaneWidth { sharedListWidth ?? ownListWidth }
+    private var listWidths: ClosedRange<CGFloat> {
+        workspace.zen ? listWidth.shown...listWidth.shown : Self.narrowestList...Self.widestList
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -247,27 +298,33 @@ struct MailWindow: View {
             .clipped()
             .disabled(!showSidebar)
             .allowsHitTesting(showSidebar)
-            .accessibilityHidden(!showSidebar)
+            .accessibilityHidden(!showSidebar || workspace.palette)
             HSplitView {
                 ConversationList(workspace: workspace)
+                    .passesTabToNeighbors()
                     .frame(
-                        minWidth: workspace.zen ? 0 : 285,
-                        idealWidth: workspace.zen ? 0 : 350, maxWidth: workspace.zen ? 0 : 390
+                        minWidth: listWidths.lowerBound,
+                        idealWidth: listWidths.upperBound, maxWidth: listWidths.upperBound
                     )
+                    .holdsWidth(listWidth)
                     .clipped()
                     .accessibilityHidden(workspace.zen)
                     .disabled(workspace.zen)
-                    .layoutPriority(1)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
-                    .frame(minWidth: 380, maxWidth: .infinity)
+                    .passesTabToNeighbors()
+                    .frame(minWidth: Self.narrowestReader, maxWidth: .infinity)
+                    .layoutPriority(1)
                     .ignoresSafeArea()
             }
+            .padding(.leading, workspace.zen ? -(listWidth.shown + Self.divider) : 0)
+            .accessibilityHidden(workspace.palette)
         }
         .frame(minWidth: 910, minHeight: 550)
         .background(.background)
         .overlay(alignment: .bottom) {
             MailToasts(workspace: workspace)
+                .accessibilityHidden(workspace.palette)
         }
         .sheet(isPresented: $workspace.guidePresented) { CommandGuide() }
         .sheet(isPresented: $workspace.focusSheetOpen) { CategorySettingsSheet(workspace: workspace) }
@@ -276,7 +333,6 @@ struct MailWindow: View {
                 .frame(width: 500, height: 500)
         }
         .background(WindowKeys(workspace: workspace))
-        .accessibilityHidden(workspace.palette)
         .overlay {
             if workspace.palette {
                 Palette(workspace: workspace)
@@ -289,7 +345,13 @@ struct MailWindow: View {
 
 private struct Sidebar: View {
     let workspace: Workspace
+    @FocusState private var focus: SidebarItem?
     @Environment(\.mailTheme) private var theme
+
+    private var selection: SidebarItem {
+        if workspace.mailFilters.contains(workspace.mailbox) { return .filters }
+        return workspace.mailbox == .category ? .category(workspace.sectionTitle) : .mailbox(workspace.mailbox)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -299,88 +361,103 @@ private struct Sidebar: View {
             }
             .padding(.trailing, 9)
             .frame(height: theme.toolbarHeight)
-            Menu {
-                ForEach(MailSpace.allCases, id: \.self) { space in
-                    Button(space.rawValue, systemImage: space.symbol) { workspace.run(.space(space)) }
-                        .disabled(space == workspace.space)
-                }
+            NavigationMenu(title: workspace.space.rawValue, symbol: workspace.space.symbol) {
+                SpaceChoices(workspace: workspace)
                 Divider()
                 Button("Accounts…") { workspace.accounts?.show(.accounts) }
                 Button("Rules…") { workspace.accounts?.show(.rules) }
-            } label: {
-                Label(workspace.space.rawValue, systemImage: workspace.space.symbol)
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .menuStyle(.borderlessButton)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
+            .font(.headline)
+            .accessibilityLabel("Space")
+            .accessibilityValue(workspace.space.rawValue)
+            .padding(.top, 6)
             if let mailbox = workspace.connection {
                 MailboxStatus(workspace: workspace, mailbox: mailbox)
             } else {
-                Button("Connect an account…") { workspace.accounts?.presented = true }
-                    .buttonStyle(.plain).foregroundStyle(.secondary)
-                    .padding(.horizontal, 18).padding(.bottom, 10)
+                Button {
+                    workspace.accounts?.presented = true
+                } label: {
+                    Text("Connect an account…").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(TextButtonStyle())
+                .padding(.horizontal, 18).padding(.bottom, 4)
             }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(workspace.mailSections) { folder in
-                        let selected = workspace.mailbox == folder
-                        NavigationRow(title: folder.displayName, selected: selected) {
-                            workspace.choose(folder)
-                        } icon: {
-                            Image(systemName: folder.symbol)
-                                .accessibilityHidden(true)
-                                .foregroundStyle(selected ? theme.colors.text : theme.colors.secondaryText)
-                        } detail: {
-                            if let count = workspace.collectionCount(folder), count > 0 {
-                                let due = folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
-                                Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
-                                    .foregroundStyle(due > 0 ? theme.colors.text : theme.colors.secondaryText)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(workspace.mailSections) { folder in
+                            let selected = workspace.mailbox == folder
+                            NavigationRow(title: folder.displayName, selected: selected) {
+                                workspace.choose(folder)
+                            } icon: {
+                                Image(systemName: folder.symbol)
+                                    .accessibilityHidden(true)
+                                    .foregroundStyle(selected ? theme.colors.text : theme.colors.secondaryText)
+                            } detail: {
+                                if let count = workspace.collectionCount(folder), count > 0 {
+                                    let due =
+                                        folder == .reminders ? workspace.session.reminders.count(where: \.ready) : 0
+                                    Text(due > 0 ? "\(due) due" : count.formatted()).font(theme.metadataFont)
+                                        .foregroundStyle(due > 0 ? theme.colors.text : theme.colors.secondaryText)
+                                }
                             }
+                            .padding(.horizontal, 8)
+                            .sidebarItem(.mailbox(folder), focus: $focus)
                         }
-                        .padding(.horizontal, 8)
+                        MailFilters(workspace: workspace).sidebarItem(.filters, focus: $focus)
+                        CategorySidebar(workspace: workspace, focus: $focus)
+                        SenderRules(workspace: workspace).sidebarItem(.hiddenSenders, focus: $focus)
                     }
-                    MailFilters(workspace: workspace)
-                    CategorySidebar(workspace: workspace)
-                    SenderRules(workspace: workspace)
+                    .padding(.bottom, 6)
                 }
+                .focusSection()
+                .onChange(of: focus) { _, item in item.map { scroll.scrollTo($0) } }
+                .onChange(of: selection, initial: true) { _, item in scroll.scrollTo(item) }
             }
-            Button {
-                workspace.run(.guide)
-            } label: {
-                HStack {
-                    Label(MailCommand.guide.label, systemImage: MailCommand.guide.symbol)
-                    Spacer()
-                    Text(MailCommand.guide.shortcut).font(theme.metadataFont)
+            Divider()
+            VStack(spacing: 0) {
+                footer(MailCommand.guide.label, symbol: MailCommand.guide.symbol, hint: MailCommand.guide.shortcut) {
+                    workspace.run(.guide)
                 }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .contentShape(.rect)
-            }.buttonStyle(.plain)
-            Button {
-                workspace.togglePalette()
-            } label: {
-                HStack {
-                    Label("Commands", systemImage: "command")
-                    Spacer()
-                    Text("⌘K")
-                        .font(theme.metadataFont)
-                }
-                .foregroundStyle(.secondary)
-                .padding(16)
-                .contentShape(.rect)
+                footer("Commands", symbol: "command", hint: "⌘K") { workspace.togglePalette() }
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
         }
         .background(.regularMaterial)
+    }
+
+    private func footer(
+        _ title: String, symbol: String, hint: String, action: @escaping () -> Void
+    ) -> some View {
+        NavigationRow(title: title, selected: false, action: action) {
+            Image(systemName: symbol).accessibilityHidden(true)
+        } detail: {
+            Text(hint).font(theme.metadataFont)
+        }
+        .foregroundStyle(.secondary)
+    }
+}
+
+struct SpaceChoices: View {
+    let workspace: Workspace
+
+    var body: some View {
+        ForEach(MailSpace.allCases, id: \.self) { space in
+            let isOn = Binding {
+                workspace.space == space
+            } set: { _ in
+                workspace.run(.space(space))
+            }
+            Toggle(space.rawValue, systemImage: space.symbol, isOn: isOn)
+        }
     }
 }
 
 private struct ConversationList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var correction: ((Int, Int) -> Void)? {
         guard workspace.editor == nil else { return nil }
@@ -395,44 +472,61 @@ private struct ConversationList: View {
         }
     }
 
+    private func heading(count: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                workspace.run(.jump)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(verbatim: workspace.sectionTitle).font(.headline).lineLimit(1)
+                    Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
+                .frame(height: theme.toolTarget)
+                .contentShape(.rect)
+                .padding(.leading, 5).padding(.trailing, 4)
+                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6).inset(by: 2))
+                .padding(.leading, -5).padding(.trailing, -4)
+            }
+            .buttonStyle(.plain)
+            .help("\(workspace.sectionTitle)\nJump to section (\(MailCommand.jump.shortcut))")
+            if count, workspace.mailbox == .inbox || workspace.mailbox.isCollection, workspace.rowCount > 0 {
+                Text(workspace.rowCount, format: .number)
+                    .font(theme.metadataFont)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .padding(.leading, 9)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 2) {
                 if !workspace.sidebar {
                     ToolButton(.sidebar, workspace: workspace)
                 }
-                Button {
-                    workspace.run(.jump)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(verbatim: workspace.sectionTitle).font(.headline).lineLimit(1)
-                        Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    heading(count: true)
+                    heading()
                 }
-                .buttonStyle(.plain)
-                .help("Jump to section (⌘J)")
-                if workspace.mailbox == .inbox || workspace.mailbox.isCollection {
-                    Text(workspace.rowCount, format: .number)
-                        .font(theme.metadataFont)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
+                ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
                 ToolButton(.search, workspace: workspace)
                 ToolButton(.compose, workspace: workspace)
-                ToolButton(.density, workspace: workspace, symbol: "rectangle.compress.vertical")
             }
-            .padding(.leading, workspace.sidebar ? theme.rowInset + 12 : 80)
-            .padding(.trailing, 12)
+            .padding(.leading, workspace.sidebar ? theme.textColumn : 72)
+            .padding(.trailing, 10)
             .frame(height: theme.toolbarHeight)
-            .background(.background)
+            .background(theme.colors.listBackground)
             Divider()
             if workspace.mailbox == .inbox && workspace.offersFocusSetup {
                 FocusSetupOffer(workspace: workspace)
                 Divider()
             }
-            if workspace.session.searching && !workspace.mailbox.isCollection {
-                MailSearch(workspace: workspace).id(workspace.space)
+            if workspace.searchOpen {
+                SearchBar(workspace: workspace)
                 Divider()
             }
             ZStack {
@@ -443,14 +537,18 @@ private struct ConversationList: View {
                     space: workspace.space, mail: workspace.session.mail,
                     onCorrect: correction, workspace: workspace, move: workspace.session.move
                 )
+                .environment(\._colorSchemeContrast, contrast)
                 .opacity(workspace.mailbox.isCollection ? 0 : 1)
                 .disabled(workspace.mailbox.isCollection)
                 .allowsHitTesting(!workspace.mailbox.isCollection)
                 .accessibilityHidden(workspace.mailbox.isCollection)
+                if let title = workspace.emptyListTitle {
+                    EmptyList(title: title)
+                }
                 if workspace.mailbox.isCollection {
-                    VStack(spacing: 0) {
-                        CollectionList(workspace: workspace).id(workspace.mailbox)
-                    }.id(workspace.space)
+                    CollectionList(workspace: workspace)
+                        .environment(\._colorSchemeContrast, contrast)
+                        .id(workspace.mailbox).id(workspace.space)
                 }
             }
         }
@@ -460,54 +558,66 @@ private struct ConversationList: View {
 private struct ReaderPane: View {
     let workspace: Workspace
     @State private var asks = 0
+    @State private var subjectHeight: CGFloat = 0
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 if workspace.zen {
-                    Button("Exit Zen Mode", systemImage: "viewfinder") { workspace.run(.zen) }
-                        .buttonStyle(.borderless)
-                        .help("Exit Zen Mode (⌥⌘Z)")
-                    Spacer()
-                    if !workspace.mailbox.isCollection {
-                        ToolButton(.reply, workspace: workspace)
-                        ToolButton(.replyAll, workspace: workspace)
-                    }
+                    Button("Exit Zen Mode", systemImage: MailCommand.zen.symbol) { workspace.run(.zen) }
+                        .buttonStyle(TextButtonStyle())
+                        .help("Exit Zen Mode (\(MailCommand.zen.shortcut))")
                 } else {
                     ToolButton(.zen, workspace: workspace)
-                    Spacer()
-                    if !workspace.mailbox.isCollection {
-                        ToolButton(.reply, workspace: workspace)
-                        ToolButton(.replyAll, workspace: workspace)
-                        Divider().frame(height: 15).padding(.horizontal, 4)
-                        ToolButton(.settle, workspace: workspace)
-                        ToolButton(.move, workspace: workspace)
-                        AskDelightButton(workspace: workspace) { asks += 1 }
-                        SenderMenu(workspace: workspace)
-                        Divider().frame(height: 15).padding(.horizontal, 4)
-                    }
-                    Button {
-                        workspace.togglePalette()
-                    } label: {
-                        Label("Commands", systemImage: "command").labelStyle(.iconOnly)
-                            .frame(width: 23, height: 24)
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Commands (⌘K)")
-                    Divider().frame(height: 15).padding(.horizontal, 6)
-                    ToolButton(.previous, workspace: workspace)
-                    ToolButton(.next, workspace: workspace)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 14) {
+                    if !workspace.mailbox.isCollection { messageTools }
+                    if !workspace.zen { windowTools }
                 }
             }
-            .padding(.leading, workspace.zen ? 84 : 14)
-            .padding(.trailing, 16)
+            .padding(.leading, workspace.zen ? 84 : 11)
+            .padding(.trailing, 13)
             .frame(height: theme.toolbarHeight)
-            .background(.background)
             Divider()
             content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(.background)
+        .backgroundStyle(theme.colors.listBackground)
         .modifier(ViewedAfterPause(workspace: workspace))
+    }
+
+    @ViewBuilder private var messageTools: some View {
+        HStack(spacing: 1) {
+            ToolButton(.reply, workspace: workspace)
+            ToolButton(.replyAll, workspace: workspace)
+        }
+        if !workspace.zen {
+            HStack(spacing: 1) {
+                ToolButton(.settle, workspace: workspace)
+                ToolButton(.move, workspace: workspace)
+                AskDelightButton(workspace: workspace) { asks += 1 }
+                SenderMenu(workspace: workspace)
+            }
+        }
+    }
+
+    @ViewBuilder private var windowTools: some View {
+        Button("Commands", systemImage: "command") { workspace.togglePalette() }
+            .buttonStyle(ToolbarIconStyle())
+            .help("Commands (⌘K)")
+        HStack(spacing: 1) {
+            ToolButton(.previous, workspace: workspace)
+            ToolButton(.next, workspace: workspace)
+        }
+    }
+
+    private func recordSubjectHeightUnlessLeaving(_ thread: MailThread.ID) -> (CGFloat) -> Void {
+        { [space = workspace.space] height in
+            let leaving = workspace.space != space || workspace.inbox.selected?.id != thread
+            if !leaving { subjectHeight = height }
+        }
     }
 
     @ViewBuilder private var readingSurface: some View {
@@ -516,16 +626,17 @@ private struct ReaderPane: View {
         } else {
             if let thread = workspace.inbox.selected {
                 ThreadReader(
-                    thread: thread, reading: workspace.zen && workspace.editor == nil,
-                    replying: workspace.editor != nil, workspace: workspace, asks: asks
+                    thread: thread, reading: workspace.reading,
+                    replying: workspace.editor != nil, workspace: workspace, asks: asks,
+                    onSubjectHeight: recordSubjectHeightUnlessLeaving(thread.id)
                 )
                 .id(thread.id)
             } else if !workspace.session.mail.search.isEmpty {
-                ContentUnavailableView("No matches", systemImage: "magnifyingglass")
+                EmptyReader(title: "No matches", symbol: "magnifyingglass")
             } else if workspace.mailbox == .inbox {
                 FocusClear(session: workspace.session)
             } else {
-                ContentUnavailableView("No messages", systemImage: workspace.mailbox.symbol)
+                EmptyReader(title: "No messages", symbol: workspace.mailbox.symbol)
             }
         }
     }
@@ -536,35 +647,9 @@ private struct ReaderPane: View {
                 readingSurface
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            DraftSurface(workspace: workspace)
-                .id(workspace.editor?.threadID ?? workspace.inbox.selected?.id)
+            DraftSurface(workspace: workspace, extraSubjectHeight: max(0, subjectHeight - theme.toolTarget))
+                .id(workspace.editor == nil ? workspace.inbox.selected?.id : workspace.editor?.threadID)
                 .layoutPriority(1)
         }
-    }
-}
-
-struct ToolButton: View {
-    let command: MailCommand
-    let workspace: Workspace
-    let symbol: String
-
-    init(_ command: MailCommand, workspace: Workspace, symbol: String? = nil) {
-        self.command = command
-        self.workspace = workspace
-        self.symbol = symbol ?? command.symbol
-    }
-
-    var body: some View {
-        let name = workspace.title(for: command)
-        Button {
-            workspace.run(command)
-        } label: {
-            Label(name, systemImage: symbol)
-                .labelStyle(.iconOnly)
-                .frame(width: 23, height: 24)
-        }
-        .buttonStyle(.borderless)
-        .disabled(!workspace.enabled(command))
-        .help("\(name) (\(command.shortcut))")
     }
 }

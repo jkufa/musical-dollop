@@ -7,16 +7,26 @@ struct ThreadReader: View {
     let replying: Bool
     var workspace: Workspace?
     var asks = 0
+    var onSubjectHeight: ((CGFloat) -> Void)?
     @State private var history = ThreadHistory()
-    @FocusState private var focused: Bool
+    @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                column {
+            ReaderScrollView(reading: reading, workspace: workspace) {
+                VStack(alignment: .leading, spacing: 0) {
                     subject
-                    EarlierMessages(thread: thread, workspace: workspace, history: $history)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { onSubjectHeight?($0) }
+                    EarlierMessages(
+                        thread: thread, workspace: workspace,
+                        history: Binding {
+                            history
+                        } set: { changed in
+                            history = changed
+                            position.messagesToggled()
+                        })
                     VStack(alignment: .leading, spacing: 0) {
                         ReaderHeader(workspace: workspace, thread: thread, message: thread.latest, expanded: true)
                     }
@@ -24,34 +34,60 @@ struct ThreadReader: View {
                     MessageBodyView(message: thread.latest, workspace: workspace)
                         .id(thread.latest.id)
                 }
-                .padding(.bottom, theme.readerInset)
-                .background {
-                    ReadingEnd(replying: replying)
-                        .frame(width: 0, height: 0)
-                        .allowsHitTesting(false)
-                }
             }
-            .onChange(of: focusTarget, initial: true) { _, target in
-                guard let target else { return }
-                history.reveal(target)
-                guard !replying else { return }
-                Task { proxy.scrollTo(target, anchor: .top) }
-            }
+            .environment(\.readingPosition, position)
+            .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
+            .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
+            .onAppear { reopen(with: proxy) }
+            .onChange(of: reading) { position.holdThroughReflow(measuringHistory: true) }
+            .onChange(of: colorScheme) { position.holdThroughReflow() }
+            .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {
                 guard let workspace else { return }
                 let message = workspace.session.mail.focusRow(for: thread).message.id
                 let latest = message == thread.latest.id
                 if !latest { history.reveal(message) }
+                position.forget()
                 proxy.scrollTo(latest ? AnyHashable(Self.latestHeader) : AnyHashable(message), anchor: .top)
             }
-            .focused($focused)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(.background)
-            .onChange(of: reading, initial: true) { _, reading in focused = reading }
         }
     }
 
     private static let latestHeader = "latest-header"
+
+    private var conversation: ReadingPlaces.Conversation {
+        ReadingPlaces.Conversation(thread: thread.id, latest: thread.latest.id, focusTarget: focusTarget)
+    }
+
+    private func recordPlaces(in conversation: ReadingPlaces.Conversation) {
+        position.onMove = { [weak session = workspace?.session, history = $history] place in
+            session?.readingPlaces.save(
+                .init(conversation: conversation, place: place, history: history.wrappedValue))
+        }
+    }
+
+    private func reopen(with proxy: ScrollViewProxy) {
+        position.bringIntoView = { proxy.scrollTo($0, anchor: .center) }
+        position.measureRows = { [history = $history, thread] message in
+            guard !history.wrappedValue.hasExpandedHTML(in: thread) else { return }
+            history.wrappedValue.measure(upTo: message, in: thread)
+        }
+        guard let saved = workspace?.session.readingPlaces.reopen(conversation, replying: replying) else {
+            return showFocusTarget(with: proxy)
+        }
+        history = saved.history.returning(to: saved.place.message, in: thread)
+        position.hold(saved.place)
+    }
+
+    private func showFocusTarget(with proxy: ScrollViewProxy) {
+        guard let focusTarget else { return }
+        history.reveal(focusTarget)
+        guard !replying else { return }
+        position.forget()
+        Task { proxy.scrollTo(focusTarget, anchor: .top) }
+    }
 
     var focusTarget: MailMessage.ID? {
         guard let workspace, workspace.mailbox.folder == .inbox else { return nil }
@@ -60,78 +96,55 @@ struct ThreadReader: View {
     }
 
     private var subject: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(verbatim: thread.subject)
                 .font(theme.subjectFont)
                 .textSelection(.enabled)
                 .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 6)
             if let workspace {
                 Spacer(minLength: 8)
                 ReaderCategory(workspace: workspace, thread: thread)
+                    .layoutPriority(1)
             }
         }
-        .padding(.bottom, 6)
-    }
-
-    private func column(@ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .frame(maxWidth: theme.readerWidth, alignment: .leading)
-            .padding(.horizontal, theme.readerInset)
-            .padding(.top, theme.readerInset)
-            .frame(maxWidth: .infinity)
     }
 }
 
-private struct ReadingEnd: NSViewRepresentable {
-    let replying: Bool
+struct ReaderScrollView<Content: View>: View {
+    let reading: Bool
+    let workspace: Workspace?
+    @ViewBuilder let content: Content
+    @State private var scrollBarWidth: CGFloat = 0
+    @Environment(\.mailTheme) private var theme
 
-    func makeNSView(context _: Context) -> Marker { Marker() }
-
-    func updateNSView(_ view: Marker, context _: Context) { view.replying = replying }
-
-    final class Marker: NSView {
-        var replying = false
-        private var bottom: CGFloat?
-        private var offset: CGFloat = 0
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let center = NotificationCenter.default
-            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
-            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
-            bottom = nil
-            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
-            let clip = scroll.contentView
-            center.addObserver(self, selector: #selector(track), name: NSView.boundsDidChangeNotification, object: clip)
-            center.addObserver(self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: clip)
-            center.addObserver(
-                self, selector: #selector(track), name: NSView.frameDidChangeNotification, object: document)
-            track()
+    var body: some View {
+        GeometryReader { pane in
+            let columnWidth = min(theme.readerWidth, max(0, pane.size.width - 2 * theme.readerInset))
+            let gutter = (pane.size.width - columnWidth) / 2
+            ScrollView {
+                content
+                    .environment(\.pageSideMargin, min(theme.pageMargin, max(0, gutter - scrollBarWidth - 1)))
+                    .frame(width: columnWidth, alignment: .leading)
+                    .padding(.leading, gutter)
+                    .padding(.vertical, theme.readerInset - FocusRing.clearance)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background {
+                        ReadingFocus(reading: reading, workspace: workspace, scrollBarWidth: $scrollBarWidth)
+                    }
+            }
         }
-
-        @objc private func track(_: Notification? = nil) {
-            guard let scroll = enclosingScrollView else { return }
-            let clip = scroll.contentView
-            let previousBottom = bottom
-            let previousOffset = offset
-            offset = clip.bounds.minY
-            let target = clip.documentRect.maxY - clip.bounds.height
-            bottom = target
-
-            guard replying, let previousBottom, previousOffset >= previousBottom - 1,
-                offset >= previousOffset, target > previousBottom, target > offset
-            else { return }
-            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: target))
-            scroll.reflectScrolledClipView(clip)
-        }
+        .padding(.vertical, FocusRing.clearance)
     }
 }
 
 struct ThreadHistory {
     private static let longestArrival = 6
+    private static let mostMeasured = 20
     private(set) var arrives = false
     private var showingPreviews: Bool?
     private var expanded: Set<MailMessage.ID> = []
+    private(set) var measured = 0..<0
 
     func showsPreviews(count: Int) -> Bool {
         count == 1 || (showingPreviews ?? (count == 2))
@@ -145,10 +158,30 @@ struct ThreadHistory {
         expanded.contains(id)
     }
 
+    func hasExpandedHTML(in thread: MailThread) -> Bool {
+        guard !expanded.isEmpty else { return false }
+        return thread.messages.dropLast().contains { message in
+            if case .html = message.body { isExpanded(message.id) } else { false }
+        }
+    }
+
     mutating func reveal(_ id: MailMessage.ID) {
         arrives = false
         showingPreviews = true
         expanded.insert(id)
+    }
+
+    func returning(to id: MailMessage.ID, in thread: MailThread) -> Self {
+        var history = self
+        history.arrives = false
+        history.measure(upTo: id, in: thread)
+        return history
+    }
+
+    mutating func measure(upTo id: MailMessage.ID, in thread: MailThread) {
+        let earlier = thread.messages.dropLast()
+        let end = min(earlier.count, earlier.prefix { $0.id != id }.count + 1)
+        measured = max(0, end - Self.mostMeasured)..<end
     }
 
     mutating func toggle(_ id: MailMessage.ID) {
@@ -188,8 +221,12 @@ private struct EarlierMessages: View {
                     Label {
                         HStack(spacing: 6) {
                             Text("\(messages.count) earlier messages")
-                            if !visible, workspace?.hasJevSuggestion(in: thread, includingLatest: false) == true {
+                            if let workspace, workspace.jevSettings?.enabledSince != nil {
+                                let show = !visible && workspace.hasJevSuggestion(in: thread, includingLatest: false)
                                 JevIndicator()
+                                    .opacity(show ? 1 : 0)
+                                    .accessibilityHidden(!show)
+                                    .allowsHitTesting(show)
                             }
                         }
                     } icon: {
@@ -200,18 +237,36 @@ private struct EarlierMessages: View {
                 .accessibilityValue(visible ? "Expanded" : "Collapsed")
                 .help(visible ? "Hide earlier messages" : "Show earlier messages")
                 Spacer()
-                Button(allExpanded ? "Collapse All" : "Expand All") {
+                Button {
                     history.toggleAll(messages)
+                } label: {
+                    FixedWidthExpansionTitle(allExpanded: allExpanded)
                 }
                 .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
             }
-            .buttonStyle(.borderless)
-            .padding(.vertical, 8)
+            .buttonStyle(TextButtonStyle())
+            .padding(.vertical, 2)
             Divider()
         }
 
         if visible {
             EarlierMessageList(thread: thread, workspace: workspace, history: $history)
+        }
+    }
+}
+
+private struct FixedWidthExpansionTitle: View {
+    let allExpanded: Bool
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Group {
+                Text("Expand All")
+                Text("Collapse All")
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            Text(allExpanded ? "Collapse All" : "Expand All")
         }
     }
 }
@@ -227,33 +282,56 @@ private struct EarlierMessageList: View {
     var body: some View {
         let motion = theme.motion(reduceMotion: reduceMotion)
         let atRest = arrived || !history.arrives || motion.disclosure == nil
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(thread.messages.dropLast()) { message in
-                let expanded = history.isExpanded(message.id)
-                VStack(alignment: .leading, spacing: 0) {
-                    ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
-                        withAnimation(motion.disclosure) {
-                            history.toggle(message.id)
-                        }
-                    }
-                    .animation(motion.disclosure) { header in
-                        header
-                            .opacity(atRest ? 1 : 0.2)
-                            .visualOffset(y: atRest ? 0 : -4)
-                    }
-
-                    if expanded {
-                        MessageBodyView(message: message, workspace: workspace)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
-                    }
-                    Divider()
-                }
-                .id(message.id)
+        let messages = thread.messages.dropLast()
+        let measured = history.measured.clamped(to: messages.indices)
+        VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                rows(messages[..<measured.lowerBound], motion: motion, atRest: atRest)
+            }
+            rows(messages[measured], motion: motion, atRest: atRest)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                rows(messages[measured.upperBound...], motion: motion, atRest: atRest)
             }
         }
         .onAppear { arrived = true }
+    }
+
+    private func rows(_ messages: ArraySlice<MailMessage>, motion: MailMotion, atRest: Bool) -> some View {
+        ForEach(messages) { message in
+            let expanded = history.isExpanded(message.id)
+            VStack(alignment: .leading, spacing: 0) {
+                ReaderHeader(
+                    workspace: workspace, thread: thread, message: message, expanded: expanded,
+                    arrival: HeaderArrival(animation: motion.disclosure, atRest: atRest)
+                ) {
+                    withAnimation(motion.disclosure) {
+                        history.toggle(message.id)
+                    }
+                }
+
+                if expanded {
+                    MessageBodyView(message: message, workspace: workspace)
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity))
+                }
+                Divider()
+            }
+            .id(message.id)
+        }
+    }
+}
+
+private struct HeaderArrival: ViewModifier {
+    var animation: Animation?
+    var atRest = true
+
+    func body(content: Content) -> some View {
+        content.animation(animation) { header in
+            header
+                .opacity(atRest ? 1 : 0.2)
+                .visualOffset(y: atRest ? 0 : -4)
+        }
     }
 }
 
@@ -262,6 +340,7 @@ private struct ReaderHeader: View {
     let thread: MailThread
     let message: MailMessage
     let expanded: Bool
+    var arrival = HeaderArrival()
     var toggle: (() -> Void)?
 
     var body: some View {
@@ -270,6 +349,7 @@ private struct ReaderHeader: View {
         let header = MessageHeader(
             message: message, expanded: expanded, collapsible: toggle != nil, jevState: jev?.state
         )
+        .modifier(arrival)
         .contentShape(.rect)
         Group {
             if let toggle {
@@ -283,7 +363,7 @@ private struct ReaderHeader: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if expanded, let workspace {
-                ImageShield(workspace: workspace, message: message).padding(.bottom, 13)
+                ImageShield(workspace: workspace, message: message).padding(.bottom, 8)
             }
         }
         .contextMenu {
@@ -313,7 +393,7 @@ private struct MessageBodyView: View {
     @ViewBuilder private var content: some View {
         switch message.body {
         case .plain(let text):
-            PlainMessage(text: text)
+            PlainMessage(text: text).background { ReadingMark(message: message.id, text: text) }
         case .html(let markup):
             HTMLMessage(message: message, markup: markup)
         }
@@ -339,7 +419,7 @@ private struct MessageHeader: View {
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Text(verbatim: initials)
                 .font(theme.metadataFont.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -369,7 +449,9 @@ private struct MessageHeader: View {
                 Text(verbatim: expanded ? message.address : snippet)
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(expanded ? 2 : 1)
+                    .truncationMode(expanded ? .middle : .tail)
+                    .padding(.trailing, expanded ? theme.toolTarget + 4 : 0)
             }
         }
         .padding(.vertical, 15)

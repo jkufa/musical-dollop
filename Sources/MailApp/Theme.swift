@@ -54,6 +54,14 @@ struct CommandColors {
     let detail: ContrastStyle
 }
 
+struct FloatingColors {
+    let backing: ContrastStyle
+    let detail: ContrastStyle
+    let action: ContrastStyle
+    let hover: ContrastStyle
+    let pressed: ContrastStyle
+}
+
 struct NavigationColors {
     let fill: SystemStyle<HierarchicalShapeStyle>
     let outline: ContrastStyle
@@ -70,10 +78,10 @@ struct MailColors {
         case .emphasized:
             InboxRowColors(
                 text: SystemStyle(native: .primary, replacement: selectedText),
-                fill: replacement(.selectedRow) ?? solid { selection, _ in PaletteColor(selection.fill) },
+                fill: replacement(.selectedRow) ?? solid { PaletteColor($0.fill) },
                 outline: replacement(.text) ?? ContrastStyle(.primary),
                 detail: replacement(.selectedRowDetail)
-                    ?? solid { PaletteColor($0.ink, opacity: SolidSelection.detailOpacity(increased: $1)) },
+                    ?? solid { PaletteColor($0.ink, opacity: $0.detailOpacity) },
                 unread: selectedText)
         case .unemphasized:
             InboxRowColors(
@@ -90,6 +98,19 @@ struct MailColors {
         CommandColors(fill: accentFill, outline: accentCue, detail: detail)
     }
 
+    var floating: FloatingColors {
+        FloatingColors(
+            backing: palette == nil
+                ? listBackground.opacity(standard: 0.7, increased: 0.85)
+                : listBackground.opacity(standard: 0.94, increased: 0.96),
+            detail: detail,
+            action: replacement(.toastAction)
+                ?? ContrastStyle(
+                    standard: accent.mix(with: .primary, by: 0.55), increased: accent.mix(with: .primary, by: 0.75)),
+            hover: ContrastStyle(.primary).opacity(standard: 0.05, increased: 0.08),
+            pressed: ContrastStyle(.primary).opacity(standard: 0.12, increased: 0.2))
+    }
+
     var navigationSelection: NavigationColors {
         NavigationColors(
             fill: SystemStyle(native: .quaternary, replacement: replacement(.navigationFill)),
@@ -100,8 +121,16 @@ struct MailColors {
         replacement(.problem) ?? ContrastStyle(.red.mix(with: .primary, by: 0.05))
     }
 
+    static let tableBackground = NSColor(name: nil) { appearance in
+        var color = NSColor.controlBackgroundColor
+        appearance.performAsCurrentDrawingAppearance {
+            color = color.usingColorSpace(.sRGB) ?? color
+        }
+        return color
+    }
+
     var listBackground: ContrastStyle {
-        replacement(.list) ?? ContrastStyle(Color(nsColor: .controlBackgroundColor))
+        replacement(.list) ?? ContrastStyle(Color(nsColor: Self.tableBackground))
     }
 
     var text: SystemStyle<HierarchicalShapeStyle> {
@@ -125,7 +154,7 @@ struct MailColors {
     }
 
     private var selectedText: ContrastStyle {
-        replacement(.selectedRowText) ?? solid { selection, _ in PaletteColor(selection.ink) }
+        replacement(.selectedRowText) ?? solid { PaletteColor($0.ink) }
     }
 
     private var accentFill: ContrastStyle {
@@ -139,16 +168,14 @@ struct MailColors {
                 standard: accent.mix(with: .primary, by: 0.4), increased: accent.mix(with: .primary, by: 0.6))
     }
 
-    private func solid(
-        _ color: @escaping @Sendable (_ selection: SolidSelection, _ increased: Bool) -> PaletteColor
-    ) -> ContrastStyle {
-        let accent = NSColor(accent)
+    private func solid(_ color: @escaping @Sendable (SolidSelection) -> PaletteColor) -> ContrastStyle {
+        let accent = accent == .accentColor ? NSColor.controlAccentColor : NSColor(accent)
         func style(increased: Bool) -> Color {
             Color(
                 nsColor: NSColor(name: nil) { appearance in
                     let dark = appearance.isDark
                     let selection = SolidSelection(accent: SRGB(accent, dark: dark), dark: dark, increased: increased)
-                    return NSColor(color(selection, increased))
+                    return NSColor(color(selection))
                 })
         }
         return ContrastStyle(standard: style(increased: false), increased: style(increased: true))
@@ -171,6 +198,12 @@ extension Color {
             nsColor: NSColor(name: nil) { appearance in
                 appearance.isDark ? dark : light
             })
+    }
+}
+
+extension Color {
+    init(page color: SRGB) {
+        self.init(.sRGB, red: color.red, green: color.green, blue: color.blue)
     }
 }
 
@@ -203,6 +236,10 @@ extension ContrastStyle {
     init(_ color: Color) {
         self.init(standard: color, increased: color)
     }
+
+    fileprivate func opacity(standard: Double, increased: Double) -> Self {
+        Self(standard: self.standard.opacity(standard), increased: self.increased.opacity(increased))
+    }
 }
 
 struct MailTheme: Equatable {
@@ -222,8 +259,14 @@ struct MailTheme: Equatable {
 
     var previewLines: Int { density == .compact ? 1 : 2 }
     var rowInset: CGFloat { 16 }
+    var textColumn: CGFloat { rowInset + 12 }
+    var iconColumn: CGFloat { 17 }
+    var iconGap: CGFloat { 10 }
+    var categoryWidth: CGFloat { 132 }
+    var toolTarget: CGFloat { 28 }
     var rowVerticalPadding: CGFloat { density == .compact ? 7 : 12 }
     var readerInset: CGFloat { 28 }
+    var pageMargin: CGFloat { 12 }
     var composerWidth: CGFloat { 550 }
     var editorFont: NSFont { .preferredFont(forTextStyle: .title3) }
     var readerWidth: CGFloat { 680 }
@@ -263,6 +306,17 @@ extension View {
 
     package func separatorOutline(in shape: some InsettableShape) -> some View {
         overlay(SeparatorOutline(shape: shape))
+    }
+}
+
+struct FloatingSurface<Outline: InsettableShape>: View {
+    let shape: Outline
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        shape.fill(.regularMaterial)
+            .overlay { shape.fill(theme.colors.floating.backing) }
+            .separatorOutline(in: shape)
     }
 }
 

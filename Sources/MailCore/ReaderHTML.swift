@@ -331,7 +331,8 @@ private struct ReaderHTMLWriter {
             return UInt(value).map { $0 <= 4096 } ?? false
         case "cellspacing", "cellpadding", "border", "colspan", "rowspan", "span":
             return UInt(value).map { $0 <= 128 } ?? false
-        case "bgcolor", "color":
+        case "text" where tag != "body": return false
+        case "bgcolor", "color", "text":
             return value.wholeMatch(of: colorPattern) != nil
         case "scope": return ["row", "col", "rowgroup", "colgroup"].contains(keyword)
         default: return typography(key, value: value, tag: tag)

@@ -8,7 +8,7 @@ import WebKit
 @MainActor
 @Suite(.serialized)
 struct ReaderTests {
-    private let logo =
+    let logo =
         "iVBORw0KGgoAAAANSUhEUgAAAA4AAABQCAIAAACmrtMBAAAAJklEQVR4nO3KMQ0AAAwDoM6/6NVCBZBw"
         + "kvytVFVVVVVVVVVV1b0WwgpgPevjHWoAAAAASUVORK5CYII="
 
@@ -242,6 +242,176 @@ struct ReaderTests {
         #expect(!above.intersects(below))
     }
 
+    @Test func aPictureCanPushWordsToTheEdgeOfTheirPage() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        let services = ReaderServices(load: { _, _, remote in
+            remote ? [0: ReaderImage(data: picture, mimeType: "image/png")] : [:]
+        })
+        let markup = """
+            <div style="box-sizing: border-box; height: 120px; padding: 20px; color: #111111">
+              <img style="display: block" src="https://images.example.org/map.png" alt="">Proofs
+            </div>
+            """
+        let message = MailMessage(
+            id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .html(markup))
+        let thread = MailThread(id: 1, subject: "Paper", preview: "", unread: false, latest: message)
+        let view = try app.show(thread, services: services, scheme: .dark)
+        let document = try #require(view.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.remote == .blocked }
+        try await app.wait(for: view, condition: "document.images[0].getBoundingClientRect().height < 40")
+        try await Task.sleep(for: .milliseconds(200))
+        try #require(document.crowdedEdges == nil)
+        document.loadRemoteImages()
+        try await app.wait(for: view, condition: "document.images[0].naturalHeight === 80")
+        try await waitUntil { document.crowdedEdges?.bottom == true }
+        #expect(document.crowdedEdges?.sides == false && document.crowdedEdges?.top == false)
+        #expect(view.bounds.height == 120)
+    }
+
+    @Test(arguments: ["", "color: #111111"])
+    func changingAppearanceKeepsAnEarlierMessageAsItWas(style: String) async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        var approvedLoads = 0
+        let services = ReaderServices(load: { _, _, remote in
+            guard remote else { return [:] }
+            approvedLoads += 1
+            return [0: ReaderImage(data: picture, mimeType: "image/png")]
+        })
+        func message(_ id: Int, style: String, _ content: String = "") -> MailMessage {
+            let lines = String(repeating: "<p>Paper samples for the gallery</p>", count: content.isEmpty ? 1 : 40)
+            return MailMessage(
+                id: id, sender: "Ari", address: "ari@example.com", timestamp: "",
+                body: .html("<div style='\(style)'>Notes\(lines)\(content)\(lines)Until Saturday</div>"))
+        }
+        let content = """
+            <img src="https://images.example.org/map.png" alt="Map"><p><a href="https://example.org">Map</a></p>
+            """
+        let thread = MailThread(
+            id: 1, subject: "Paper", preview: "", unread: false,
+            earlier: [message(1, style: "color: #111111"), message(2, style: style, content)],
+            latest: message(3, style: ""))
+        _ = try app.show(thread, services: services)
+        try app.host.historyButton("all earlier messages").control.press()
+        var bodies: [WKWebView] {
+            app.host.layoutSubtreeIfNeeded()
+            return app.bodies.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+        }
+        try await waitUntil { bodies.count == 3 && bodies.allSatisfy { $0.alphaValue > 0 } }
+        let earlier = bodies[1]
+        let document = try #require(earlier.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.remote == .blocked }
+        document.loadRemoteImages()
+        try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+        let clip = try #require(earlier.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: 0, y: earlier.convert(earlier.bounds, to: clip.documentView).minY + 1_200))
+        try #require(app.window.makeFirstResponder(earlier))
+        _ = try await earlier.evaluateJavaScript("document.links[0].focus()", contentWorld: .defaultClient)
+        func top() -> CGFloat { earlier.convert(earlier.bounds, to: clip).minY - clip.bounds.minY }
+        let place = top()
+        var heights: [CGFloat] = []
+        for scheme in [ColorScheme.light, .dark, .light, .dark] {
+            _ = try app.show(thread, services: services, scheme: scheme)
+            for _ in 0..<25 {
+                try await Task.sleep(for: .milliseconds(10))
+                app.host.layoutSubtreeIfNeeded()
+            }
+            heights.append(clip.documentRect.height)
+            #expect(bodies.contains(earlier) && app.window.firstResponder === earlier)
+            #expect(document.remote == .unavailable && approvedLoads == 1)
+            #expect(abs(top() - place) <= 0.5, "\(scheme), \(top()) instead of \(place)")
+            try await app.wait(
+                for: earlier,
+                condition: "document.activeElement === document.links[0] && document.images[0].naturalHeight === 80")
+        }
+        let margins = style.isEmpty ? 0 : 2 * app.theme.pageMargin
+        #expect(heights == [0, margins, 0, margins].map { heights[0] + $0 })
+
+        app.resize(to: 324)
+        try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+        for reading in [true, false] {
+            app.resize(to: reading ? 680 : 324)
+            _ = try app.show(thread, services: services, scheme: .dark, reading: reading)
+            try #require(bodies.contains(earlier))
+            try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+            #expect(earlier.navigationDelegate === document)
+            #expect(document.remote == .unavailable && approvedLoads == 1)
+        }
+    }
+
+    @Test func zenKeepsTheImageInAnEarlierMessageAboveTheViewport() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        var approvals = 0
+        let services = ReaderServices(load: { _, _, remote in
+            guard remote else { return [:] }
+            approvals += 1
+            return [0: ReaderImage(data: picture, mimeType: "image/png")]
+        })
+        func message(_ id: Int, _ body: MessageBody) -> MailMessage {
+            MailMessage(id: id, sender: "Ari", address: "ari@example.com", timestamp: "", body: body)
+        }
+        let map = message(1, .html("<p>Our route</p><img src='https://images.example.org/map' alt='Map'>"))
+        let directions = String(repeating: "Follow the river down to the lower bridge.\n", count: 160)
+        let thread = MailThread(
+            id: 1, subject: "Saturday", preview: "", unread: false,
+            earlier: [map, message(2, .plain("See you there."))], latest: message(3, .plain(directions)))
+        func show(zen: Bool) {
+            app.resize(to: zen ? 680 : 324)
+            app.host.rootView = AnyView(
+                ThreadReader(thread: thread, reading: zen, replying: false)
+                    .environment(\.readerServices, services)
+                    .environment(\.accessibilityEnabled, true))
+            app.host.layoutSubtreeIfNeeded()
+        }
+        show(zen: false)
+        try app.host.historyButton("all earlier messages").control.press()
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return !app.bodies.isEmpty
+        }
+        let web = try #require(app.bodies.first)
+        let document = try #require(web.navigationDelegate as? ReaderDocument)
+        try await app.wait(for: web, condition: "document.images.length === 1")
+        try #require(document.remote == .blocked && approvals == 0)
+        document.loadRemoteImages()
+        try await app.wait(for: web, condition: "document.images[0].naturalHeight === 80")
+        let scroll = try #require(web.enclosingScrollView)
+        let clip = scroll.contentView
+        let away = (clip.documentRect.height - clip.bounds.height) * 0.75
+        try #require(away > 3 * clip.bounds.height)
+        scroll.beginReaderNavigation()
+        clip.scroll(to: CGPoint(x: 0, y: away))
+        scroll.reflectScrolledClipView(clip)
+        for _ in 0..<8 {
+            app.host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(12))
+        }
+        let scrolledOut =
+            web.window == nil || !clip.documentVisibleRect.intersects(web.convert(web.bounds, to: clip.documentView))
+        try #require(scrolledOut)
+        show(zen: true)
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return clip.bounds.width > 680 && clip.bounds.minY > clip.bounds.height
+        }
+        scroll.beginReaderNavigation()
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return app.bodies.first?.alphaValue == 1
+        }
+        let returned = try #require(app.bodies.first)
+        try #require(returned.navigationDelegate === document)
+        try await app.wait(for: returned, condition: "document.images[0].naturalHeight === 80")
+        #expect(document.remote == .unavailable && approvals == 1)
+    }
+
     @Test(arguments: [false, true])
     func imageOnlyMessagesRetainTheirHeightAndImageAction(remote: Bool) async throws {
         let app = ReaderWindow()
@@ -358,12 +528,12 @@ struct ReaderTests {
         #expect(view.url?.absoluteString == "about:blank")
     }
 
-    private func waitUntil(_ ready: () -> Bool) async throws {
+    private func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(ready())
+        try #require(ready(), sourceLocation: sourceLocation)
     }
 
     @Test func plainLinksKeepOriginalWhitespaceAndOnlyValidatedURLs() async throws {
@@ -408,11 +578,14 @@ private final class ReaderWindow {
         window.close()
     }
 
-    func show(_ thread: MailThread, services: ReaderServices, scheme: ColorScheme = .light) throws -> WKWebView {
+    func show(_ thread: MailThread, services: ReaderServices, scheme: ColorScheme = .light, reading: Bool = false)
+        throws -> WKWebView
+    {
         host.rootView = AnyView(
-            ThreadReader(thread: thread, reading: false, replying: false)
+            ThreadReader(thread: thread, reading: reading, replying: false)
                 .environment(\.readerServices, services)
-                .environment(\.colorScheme, scheme))
+                .environment(\.colorScheme, scheme)
+                .environment(\.accessibilityEnabled, true))
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
         return try #require(bodies.first)
@@ -431,13 +604,6 @@ private final class ReaderWindow {
         window.setContentSize(NSSize(width: width + 2 * theme.readerInset, height: 640))
     }
 
-    private func bodyWidthBesideScrollBar(for view: WKWebView) -> CGFloat {
-        guard let scroll = view.enclosingScrollView, scroll.scrollerStyle == .legacy,
-            let scroller = scroll.verticalScroller, !scroller.isHidden
-        else { return width }
-        return width - NSScroller.scrollerWidth(for: scroller.controlSize, scrollerStyle: .legacy)
-    }
-
     private struct Timeout: Error {
         let bounds: CGRect
         let state: String
@@ -448,8 +614,7 @@ private final class ReaderWindow {
         var state = "Awaiting layout"
         while ContinuousClock.now < deadline {
             host.layoutSubtreeIfNeeded()
-            let expected = bodyWidthBesideScrollBar(for: view)
-            if view.alphaValue > 0, !view.isLoading, view.bounds.width == expected {
+            if view.alphaValue > 0, !view.isLoading, view.bounds.width == width {
                 let script = """
                     const body = document.querySelector('delight-body');
                     if (!body || !(\(condition))) return "Awaiting content";
@@ -459,9 +624,15 @@ private final class ReaderWindow {
                     return "ready";
                     """
                 let result = try await view.callAsyncJavaScript(
-                    script, arguments: ["width": expected, "height": view.bounds.height], contentWorld: .defaultClient)
+                    script, arguments: ["width": width, "height": view.bounds.height], contentWorld: .defaultClient)
                 state = try #require(result as? String)
-                if state == "ready" { return }
+                if state == "ready" {
+                    let clip = try #require(view.enclosingScrollView?.contentView)
+                    let column = view.convert(view.bounds, to: clip)
+                    #expect(column.minX - clip.bounds.minX == theme.readerInset)
+                    #expect(column.maxX <= clip.bounds.maxX)
+                    return
+                }
             }
             try await Task.sleep(for: .milliseconds(10))
         }

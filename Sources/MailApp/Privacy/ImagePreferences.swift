@@ -8,6 +8,11 @@ struct ImagePreferences: View {
 
     private var privacy: MailPrivacy { workspace.privacy }
 
+    private func accountLabel(_ label: String) -> Text {
+        guard let provider = workspace.connection?.identity.provider else { return Text(verbatim: label) }
+        return Text("\(label) for \(provider.rawValue)")
+    }
+
     var body: some View {
         @Bindable var privacy = privacy
         VStack(alignment: .leading, spacing: 10) {
@@ -20,6 +25,7 @@ struct ImagePreferences: View {
                     Text("Saved Images Only").tag(ImageMode.background)
                 }
             }
+            .accessibilityLabel(accountLabel("Remote images"))
             .fixedSize()
             .disabled(privacy.changing)
             if confirming {
@@ -38,6 +44,7 @@ struct ImagePreferences: View {
                 ProblemLabel(problem).fixedSize(horizontal: false, vertical: true)
             }
             Toggle("Remove tracking from links you open", isOn: $privacy.cleansLinks)
+                .accessibilityLabel(accountLabel("Remove tracking from links you open"))
         }
     }
 
@@ -79,12 +86,15 @@ struct ImagePreferences: View {
                 Text(note).fixedSize(horizontal: false, vertical: true)
             }
             Toggle("Include mail already on this Mac", isOn: $includesExisting)
+                .accessibilityLabel(accountLabel("Include mail already on this Mac"))
             HStack {
                 Button("Turn On") {
                     confirming = false
                     choose(.background, includingExisting: includesExisting)
                 }
+                .accessibilityLabel(accountLabel("Turn on private image loading"))
                 Button("Cancel") { confirming = false }
+                    .accessibilityLabel(accountLabel("Cancel private image loading"))
             }
         }
         .font(.callout)

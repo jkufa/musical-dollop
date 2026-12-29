@@ -21,7 +21,7 @@ extension Workspace {
                 session.notice = MailNotice(label + reminder.due.mailTime)
             }
         } catch {
-            session.notice = MailNotice("Couldn’t update reminders.", isError: true)
+            session.notice = .failedAttempt("Couldn’t update reminders.")
         }
     }
 
@@ -29,7 +29,7 @@ extension Workspace {
         var updated = session.mail
         updated.reveal(reminder.thread)
         guard updated.inbox.selected?.id == reminder.thread else {
-            session.notice = MailNotice("This conversation is hidden. Check snoozes and hidden senders.", isError: true)
+            session.notice = .failedAttempt("This conversation is hidden. Check snoozes and hidden senders.")
             return
         }
         session.cancelSearch()
@@ -57,7 +57,7 @@ extension Workspace {
             clearNotice()
             session.notice = MailNotice("Queued on this Mac · " + date.mailTime + simulationSuffix, delivery: item.id)
         } catch {
-            session.notice = MailNotice("Couldn’t change the time. Check the Outbox.", isError: true)
+            session.notice = .failedAttempt("Couldn’t change the time. Check the Outbox.")
         }
     }
 }

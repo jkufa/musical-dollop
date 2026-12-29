@@ -12,9 +12,10 @@ struct FocusSetupOffer: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Choose…") { workspace.accounts?.openFocusSetup() }
+                    .controlSize(.large)
                     .accessibilityLabel("Choose what matters to you")
                 Button("Not Now") { workspace.answerFocusSetup() }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.textAction)
                     .help("You can choose later in Accounts")
             }
         }
@@ -49,7 +50,7 @@ struct FocusSetupView: View {
                     "No recent mail to choose from", systemImage: "tray",
                     description: Text("Come back when new mail arrives. Until then, everything stays in Focus.")
                 )
-                .frame(minHeight: 280)
+                .frame(maxWidth: .infinity, minHeight: 280)
             } else {
                 ForEach(setup.accounts.filter(\.included)) { AccountChoices(account: $0) }
                 if !setup.accounts.contains(where: \.included) {
@@ -100,19 +101,19 @@ struct SetupPage<Content: View, Actions: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, SettingsSection.inset)
             .padding(.vertical, 16)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(24)
+                    .padding(SettingsSection.inset)
             }
             Divider()
             HStack {
                 Group {
                     if isError {
-                        ProblemLabel(status)
+                        ProblemLabel(status).announced()
                     } else {
                         Text(status).foregroundStyle(.secondary)
                     }
@@ -122,7 +123,7 @@ struct SetupPage<Content: View, Actions: View>: View {
                 Spacer(minLength: 12)
                 actions.fixedSize()
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, SettingsSection.inset)
             .padding(.vertical, 14)
         }
     }
@@ -169,6 +170,15 @@ struct SetupRowLabel: View {
     }
 }
 
+extension View {
+    func accessibilityLabel(in space: MailSpace) -> some View {
+        accessibilityLabel { label in
+            label
+            Text(space.rawValue)
+        }
+    }
+}
+
 private struct AccountToggle: View {
     @Bindable var account: FocusSetup.Account
 
@@ -202,6 +212,7 @@ private struct AccountChoices: View {
                             scope: sample.scope)
                     }
                     .toggleStyle(.checkbox)
+                    .accessibilityLabel(in: account.id)
                 }
             }
         }

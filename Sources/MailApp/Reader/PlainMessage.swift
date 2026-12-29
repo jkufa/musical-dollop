@@ -15,6 +15,7 @@ extension EnvironmentValues {
 }
 
 struct PlainMessage: View {
+    static let lineSpacing: CGFloat = 4
     let text: String
     @State private var linked: AttributedString?
     @Environment(\.mailTheme) private var theme
@@ -25,7 +26,7 @@ struct PlainMessage: View {
             if let linked { Text(linked) } else { Text(verbatim: text) }
         }
         .font(theme.messageFont)
-        .lineSpacing(4)
+        .lineSpacing(Self.lineSpacing)
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(

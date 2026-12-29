@@ -44,6 +44,42 @@ Give each expanded HTML message a focusable view immediately. A constant app-own
 
 Vertical scrolling over a body should move the conversation. Preserve horizontal movement where needed, keyboard activation, copy, reply anchoring and the user’s position as images arrive. Instantiate WebKit only for displayed HTML. Reuse unchanged documents, invalidate old content on selection changes and release handlers, observers and loads on teardown. A toast or draft edit should cause **zero document reloads**.
 
+### Leave room at the edges of a light page
+
+In a dark window, a light newsletter can have a visible edge right against its first letter.
+WebKit reports which edges need space along with the document height and reading landmarks.
+The native reader can extend a solid light background into the existing side insets, up to
+12 points on each side. Space above and below the page participates in layout so it stays
+clear of the header and image controls. The web view keeps its width and the background
+accepts no clicks. Leave the sender’s own margins, full-width backgrounds and dark designs
+intact. Hold the visible paragraph or the end of the message when the appearance changes.
+Keep expanded web views in the same stack during a Zen Mode transition. Moving a page to
+another stack recreates its document and loses images the reader already chose to load.
+
+### Check the text around links
+
+Try a dark newsletter with an ordinary underlined link, a link with its own text color
+and a light inset containing a third link. Check each link against its immediate background
+in both appearances. The default blue can be readable in the inset and nearly invisible
+on the rest of the page. Preserve the sender’s text colors and verify that changing
+appearance keeps the same line breaks and keyboard focus.
+
+For older mail, try a navy `bgcolor` and white `text` on the body. Verify that both a
+paragraph with its own white text and a paragraph inheriting the body color are visible.
+The sender’s CSS takes precedence over these attributes.
+
+Tab to a padded button directly below a line ending in a letter such as “g”. Then move
+past it and return with Shift-Tab. Check the actual outline at 1× and 2× for a clear gap
+between the stroke and the tail of the letter. A check for overwritten pixels alone
+can miss two edges that touch.
+
+Focus a link that disappears in a narrow window. Select a few words in the link, narrow
+the window and widen it again. Check that the selection survives. While the link is
+invisible, check that clicking its old position or pressing Return opens nothing and
+that Tab continues to the next visible link. Repeat with a link that leaves only a
+space with a transparent underline. Verify the list of links in the accessibility tree,
+including a labeled image that hasn’t loaded and an ordinary link below the fold.
+
 ## Use the sender’s dark design or none
 
 Many senders ship dark colors in a `prefers-color-scheme` media query. Delight applies them and never invents its own. Recoloring helps with mail that has no dark design, but clients that do it get reports of [lost button backgrounds](https://bugzilla.mozilla.org/show_bug.cgi?id=2092929) and [white text on white](https://bugzilla.mozilla.org/show_bug.cgi?id=1992554).

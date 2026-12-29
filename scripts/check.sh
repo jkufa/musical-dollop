@@ -123,30 +123,60 @@ run_tests() {
     printf 'ok    %s: %s (%ss)\n' "$name" "$summary" $((SECONDS - start))
 }
 
-# Offscreen AppKit and WebKit tests share their process’s main run loop. Competing windows can
-# steal focus or delay layout past another suite’s deadline. Tests in one process run in sequence,
-# and the slowest suites get a process each. The core tests could run in parallel, but that uses
-# several more cores at once and the check would still wait for the window tests.
-# “rest” skips exactly what the other processes run, so new suites and targets are always included.
+# A healthy run of the keyboard tests can exceed ten minutes. Run smaller batches in sequence
+# with the same timeout and a fresh AppKit run loop for each. The last filter covers the whole
+# group, skipping only tests already assigned to a batch. New tests are included automatically.
+run_batches() {
+    local group="$1" batch=0 filter name result=0
+    local skip=()
+    shift
+    while [[ "$1" == --skip ]]; do
+        skip+=(--skip "$2")
+        shift 2
+    done
+    rm -f "$logs/test-$group-"[0-9]*.log
+    : >"$logs/test-$group.log"
+    for filter in "$@"; do
+        # Background groups can outlive a cancelled check. Don’t start more work with its lock.
+        ps -p "$$" -o state= | grep -q '^[^Z]' || return 1
+        batch=$((batch + 1))
+        name="$group-$batch"
+        run_tests "$name" --no-parallel --filter "$filter" "${skip[@]+"${skip[@]}"}" || result=1
+        cat "$logs/test-$name.log" >>"$logs/test-$group.log" || return 1
+        skip+=(--skip "$filter")
+    done
+    return "$result"
+}
+
+hotkeys='^MailAppTests\.HotkeyTests/'
+run_hotkeys() {
+    run_batches hotkeys "${hotkeys}[a-f]" "${hotkeys}([g-s]|ta)" "$hotkeys"
+}
+
+# Keep at most seven test processes running at once. AppKit windows and WebKit views in one
+# process share the main run loop, so keep their tests serial. The final batch of “rest”
+# catches every suite or target not assigned to another group.
 run_all_tests() {
-    local core='^MailCoreTests\.' lab='^SwiftUILabTests\.' hotkeys='^MailAppTests\.HotkeyTests/'
+    local core='^MailCoreTests\.' lab='^SwiftUILabTests\.'
     local privacy='^MailAppTests\.PrivacyTests/' rows='^MailAppTests\.RowMoveTests/'
+    local reading='^MailAppTests\.ReadingPlaceTests/'
     local pids=() pid status=0
     run_tests core --no-parallel --filter "$core" & pids+=($!)
     run_tests lab --no-parallel --filter "$lab" & pids+=($!)
-    run_tests hotkeys --no-parallel --filter "$hotkeys" & pids+=($!)
+    run_hotkeys & pids+=($!)
     run_tests privacy --no-parallel --filter "$privacy" & pids+=($!)
     run_tests rows --no-parallel --filter "$rows" & pids+=($!)
-    run_tests rest --no-parallel \
-        --skip "$core" --skip "$lab" --skip "$hotkeys" --skip "$privacy" --skip "$rows" & pids+=($!)
+    run_batches reading "${reading}a" "$reading" & pids+=($!)
+    run_batches rest --skip "$core" --skip "$lab" --skip "$hotkeys" --skip "$privacy" --skip "$rows" --skip "$reading" \
+        '^MailAppTests\.RuleViewTests/' '^MailAppTests\.[A-J]' '^MailAppTests\.[K-R]' '.*' & pids+=($!)
     for pid in "${pids[@]}"; do wait "$pid" || status=1; done
     return "$status"
 }
 
 if want build || want hotkeys || want test; then
     mkdir -p "$logs"
-    rm -f "$logs"/test-*-stuck.txt
     take_turn
+    rm -f "$logs"/test-*-stuck.txt
     if [[ ! -d Tests ]]; then
         step "swift build" swift build "${swift_flags[@]}"
     else
@@ -154,7 +184,7 @@ if want build || want hotkeys || want test; then
         if want build; then
             run_all_tests
         elif want hotkeys; then
-            run_tests hotkeys --no-parallel --filter '^MailAppTests\.HotkeyTests/'
+            run_hotkeys
         else
             run_tests filtered --no-parallel "${filters[@]}"
         fi

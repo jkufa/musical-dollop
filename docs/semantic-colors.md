@@ -25,6 +25,10 @@ Circle().fill(colors.unread)
 | `inboxRow(_:).text` | `.primary` for the sender and subject. White or black on the solid fill. | The same |
 | `inboxRow(_:).detail` | `.primary` at 78% for the preview, timestamp and counts. The text color at 90% on the solid fill. | Full strength |
 | `commandSelection` | Accent at 14% for the fill, and mixed 40% toward `.primary` for the outline. Detail is `.primary` at 78%. | Fill at 20%. Outline is mixed 60%. Detail is `.primary`. |
+| `floating.backing` | `listBackground` at 70% between the material and its text, or 94% with a custom palette. | 85%, or 96% with a custom palette |
+| `floating.detail` | `.primary` at 78% for command hints and quiet text in the palette and toasts. | Full strength |
+| `floating.action` | Accent mixed 55% toward `.primary` for actions in a toast. | Mixed 75% |
+| `floating.hover` and `floating.pressed` | `.primary` at 5% and 12%. | 8% and 20% |
 | `navigationSelection` | `.quaternary` fill with no outline. | Adds a `.primary` outline. |
 | `problemSymbol` | System red mixed 5% toward `.primary` | The same mix. macOS adjusts its system red. |
 | `listBackground` | System control background | The same |
@@ -42,6 +46,15 @@ the selected sidebar mailbox and the command under the Return key alone.
 drive `RowSelection`. An unselected row is `.ordinary`. A selected row is `.emphasized` while
 the list has focus and `.unemphasized` after focus moves, even if the window stays key.
 [SelectionHighlight](../Sources/MailApp/SelectionHighlight.swift) draws the rounded fill.
+The table resolves the system control background to sRGB for the current appearance. This keeps
+the Mac’s wallpaper tint from changing the contrast between a solid selection and the surrounding list.
+Each hosted row receives the list’s contrast setting, including when the table reuses a row.
+
+[Drafts, Outbox and Reminders](../Sources/MailApp/Collections.swift) keep SwiftUI’s native list and
+use the same fill, text colors, corner radius and insets as the inbox. The selected row reads
+`backgroundProminence` to tell when the list has focus. Its background covers the system highlight
+so only one selection is visible. The list passes the window’s contrast setting to the row’s text
+and background separately.
 
 - While the list has focus, the fill is the accent. After focus moves, it’s the gray macOS uses for an unfocused selection.
 - Increase Contrast and Differentiate Without Color add an outline. Differentiate Without Color makes the
@@ -54,7 +67,20 @@ On other rows, sender and subject keep the default foreground.
 handles the same distinction.
 
 **Command palette.** The pending command uses `commandSelection` over the palette material.
-Its title and any category name use the row foreground.
+Its title and any category name use the row foreground. Hover is a faint gray with no outline, so the pending
+command and a press both stand out from it.
+
+**Floating surfaces.** The palette and toasts share `FloatingSurface`, which puts `floating.backing` over
+`.regularMaterial`. The blur still picks up the mail behind it, and the backing limits how light or dark it gets.
+Drawing the material as a shape also turns off vibrancy for the text and fills above it. With vibrancy, a
+`.quinary` hover became a bright slab in light mode and a black one in dark mode. Use `floating.detail` for quiet
+text here. `.secondary` can fall below 4.5:1 over HTML mail.
+
+The playground uses one action tint for links and notifications. Its custom palettes need
+more backing over mail than the system accent does. With a `#686868` seed, a black message
+showed through a light notification enough to push Undo below 4.5:1. The stronger backing
+keeps the chosen tint. On press, the text moves halfway toward `.primary` to stay legible
+against the pressed fill. In dark mode the fill uses 60% of its usual strength.
 
 **Sidebar.** Mailboxes and categories share one `navigationSelection` background.
 
@@ -71,10 +97,13 @@ macOS puts white text on every accent. On its yellow selection that measures abo
 2. The fill moves to a luminance where the text passes and, at standard contrast, the fill stands out from the list by 3:1.
 3. With increased contrast, the text gets 7:1 and the outline separates the row from the list.
 
-The accent is always read at standard contrast. macOS darkens some accents for Increase Contrast, which could switch the text color.
+The row reads AppKit’s control accent at standard contrast. This keeps Graphite neutral and prevents
+Increase Contrast from changing the text color when macOS darkens an accent.
 
 ## How colors adapt
 
+- The playground reads the SwiftUI environment from a hosted color swatch when it builds the system
+  palette. A default environment can miss the Mac’s chosen accent and its increased-contrast tint.
 - `ContrastStyle` holds a standard and an increased color. SwiftUI calls `resolve(in:)` while
   drawing, and it picks one from `colorSchemeContrast`. `color(for:)` picks one directly for tests.
 - System colors, `Color(nsColor:)` and `mix(with: .primary)` resolve for the appearance they’re drawn in.
@@ -89,8 +118,9 @@ The accent is always read at standard contrast. macOS darkens some accents for I
   A highlighted palette row drops the tint and keeps the emoji and name.
 - [Draft text](../Sources/MailApp/DraftText.swift) uses native text colors. The
   [HTML reader](../Sources/MailApp/Reader/ReaderInput.swift) is independent. It uses CSS
-  `Canvas` and `CanvasText` for unstyled mail and a light color scheme when it detects
-  author colors. Keep app colors out of message markup.
+  `Canvas` and `CanvasText` for unstyled mail. The reader pane uses `listBackground` from
+  the toolbar through the reply editor to match the system canvas, including in a tinted
+  window. Preserve sender colors and image pixels. Keep app colors out of message markup.
 
 ## A palette from one color
 
@@ -166,7 +196,7 @@ eight system accents, including graphite.
 | Ordinary row: detail on the list | 7.23 | 16.29 |
 | Ordinary row: dot on the list | 4.26 | 9.44 |
 | Emphasized: fill against the list | 3.07 | 2.29, with an outline |
-| Emphasized: sender and subject on the fill | 5.35 | 7.22 |
+| Emphasized: sender and subject on the fill | 4.86 | 7.22 |
 | Emphasized: detail on the fill | 4.58 | 7.22 |
 | Unemphasized: outline against the list | 4.61 | 16.29 |
 | Unemphasized: outline against the fill | 3.36 | 9.44 |
@@ -175,17 +205,25 @@ eight system accents, including graphite.
 | Command: outline against the window background | 3.65 | 7.43 |
 | Command: outline against the fill | 3.51 | 6.10 |
 | Command: detail on the fill | 5.01 | 7.79 |
+| Toast action over mail | 5.19 | 12 or higher |
+| Command hint over mail, selected or not | 5.83 | 12 or higher |
+| “Simulation” in a toast over mail | 6.08 | 12 or higher |
 | Problem symbol on the window background | 3.31 | 4.80 |
 | Problem symbol on the list | 3.91 | 6.01 |
 | Problem symbol in a group box | 3.11 | 4.39 |
+
+The three “over mail” rows come from `SurfaceColorTests` and `ToastTests`. They draw the real blur over white, gray,
+black, blue, yellow and split backgrounds. The hint and “Simulation” rows measure the text as drawn. The toast action
+row covers nine accents.
 
 The emphasized rows were computed for the system accents, including graphite, over `#FFFFFF` and `#1E1E1E`.
 The dot uses the same color as the sender.
 
 Yellow in light mode sets the lowest standard value for every other dot and accent outline. At standard contrast,
 the sender has at least 1.42 times the contrast of the detail on ordinary and unemphasized rows. On the solid
-fill there’s less room, so the sender’s weight and a 90% detail color set them apart. With Increase
-Contrast they share a color everywhere.
+fill there’s less room, so the sender’s weight and the preview’s opacity set them apart. The preview
+uses 96% opacity for white text in dark mode and 90% otherwise. With Increase Contrast they share a
+color everywhere.
 
 macOS darkens its accents for Increase Contrast in dark mode. Yellow outlines and dots lose some
 contrast there and stay at 5.50:1 or higher. Every other pair in the table gains contrast.
@@ -207,6 +245,10 @@ After focus moves, the gray fill measures about 1.4:1 against the list in light 
 
 People who need a stronger cue get an outline from Increase Contrast or Differentiate Without Color. The registry
 requires 3:1 from that outline. Differentiate Without Color uses the standard column in the table above.
+
+The conversation pane passes its contrast setting to the inbox and collection lists. SwiftUI can reset that
+setting when it hosts a list or an individual row. `CollectionListTests` samples the edge, fill and background
+of both lists in a full mail window, with and without keyboard focus, in light and dark appearances.
 
 ### How the probe works
 
@@ -238,7 +280,10 @@ for nine SwiftUI accents.
 
 [SurfaceColorTests](../Tests/MailAppTests/SurfaceColorTests.swift) renders the real palette, sidebar and
 setup error offscreen. It checks the highlighted command, the shared sidebar selection, category labels, and
-the red symbol beside primary text.
+the red symbol beside primary text. It also draws the palette, its row states and toast action colors over seven
+backgrounds. [ToastTests](../Tests/MailAppTests/ToastTests.swift) does the same for both undo actions, the menu for several
+sends, “Simulation” and a fading toast. These tests use `CARenderer`, because `cacheDisplay` leaves out the mail
+behind a material that has a shadow. They need a Metal device and don’t open a visible window.
 
 The `SeedPalette` tests check conversion, hex input and every generated pair across a grid of seeds, including black,
 white, gray and neon, with Reduce Transparency off and on. [PaletteRenderingTests](../Tests/MailAppTests/PaletteRenderingTests.swift) draws the real rows,
@@ -249,7 +294,7 @@ It requires 3:1 from the focused row’s edge and from every outline.
 [InboxListTests](../Tests/MailAppTests/InboxListTests.swift) switches palettes and checks that rows, selection and scroll position stay put.
 
 The increased colors come from `color(for:)`, so these tests need no system setting. They don’t check
-that the real setting reaches the app or how colors look over real materials.
+that the real setting reaches the app, or how the window server draws a material on screen.
 
 ## Check by hand
 

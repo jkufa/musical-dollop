@@ -13,9 +13,12 @@ struct DesignCatalogTests {
     ]
     private static let measures: [String: (MailTheme) -> CGFloat] = [
         "previewLines": { CGFloat($0.previewLines) }, "rowInset": \.rowInset,
-        "rowVerticalPadding": \.rowVerticalPadding, "readerInset": \.readerInset, "composerWidth": \.composerWidth,
+        "rowVerticalPadding": \.rowVerticalPadding, "readerInset": \.readerInset, "pageMargin": \.pageMargin,
+        "composerWidth": \.composerWidth,
         "readerWidth": \.readerWidth, "toastWidth": \.toastWidth, "toastBottomInset": \.toastBottomInset,
         "toolbarHeight": \.toolbarHeight, "messagePointSize": \.messagePointSize,
+        "textColumn": \.textColumn, "iconColumn": \.iconColumn, "iconGap": \.iconGap,
+        "categoryWidth": \.categoryWidth, "toolTarget": \.toolTarget,
     ]
 
     @Test func catalogListsEveryFontAndMeasureInTheTheme() throws {
@@ -65,7 +68,7 @@ struct DesignCatalogTests {
             ("inboxRow(.\(selection))", parts(of: colors.inboxRow(selection)))
         }
         let surfaces: [(String, [String: ContrastStyle?])] = [
-            ("commandSelection", parts(of: colors.commandSelection)),
+            ("commandSelection", parts(of: colors.commandSelection)), ("floating", parts(of: colors.floating)),
             ("navigationSelection", ["fill": navigation.fill.replacement, "outline": navigation.outline]),
             ("problemSymbol", ["symbol": colors.problemSymbol]),
             ("listBackground", ["fill": colors.listBackground]),

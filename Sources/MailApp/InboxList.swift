@@ -14,6 +14,7 @@ struct InboxList: NSViewRepresentable {
     @Environment(\.mailTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var section: Section {
         Section(space: space, mailbox: mail?.mailbox, category: mail?.selectedCategory, search: mail?.search)
@@ -37,6 +38,7 @@ struct InboxList: NSViewRepresentable {
         table.identifier = NSUserInterfaceItemIdentifier("InboxTable")
         table.setAccessibilityLabel("Conversations")
         table.style = .plain
+        table.backgroundColor = MailColors.tableBackground
         table.headerView = nil
         table.rowSizeStyle = .custom
         table.intercellSpacing = .zero
@@ -64,7 +66,8 @@ struct InboxList: NSViewRepresentable {
             thread: thread, theme: theme, selection: view?.selection ?? .ordinary,
             aboveSelection: view?.isNextRowSelected ?? false,
             viewed: mail.map { !$0.isUnread(thread) } ?? false,
-            focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace)
+            focus: mail?.focusRow(for: thread), showsCategory: mail?.mailbox == .allMail, workspace: workspace,
+            listContrast: contrast)
     }
 
     private struct Section: Equatable {
@@ -100,7 +103,7 @@ struct InboxList: NSViewRepresentable {
                 positions[previousSpace] = viewportAnchor()
             }
             let changedInbox = switched || list?.threads != next.threads
-            let changedStyle = self.theme != theme
+            let changedStyle = self.theme != theme || list?.contrast != next.contrast
             let changedDensity = self.theme?.density != theme.density
             let oldCount = list?.threads.count ?? 0
             let reveals = list?.selectedThread != next.selectedThread || list?.section != next.section
@@ -433,6 +436,11 @@ private final class ScrollerSkippedByTab: NSScroller {
 }
 
 private final class InboxScrollView: NSScrollView {
+    private var isOffered: Bool { (documentView as? NSTableView)?.isEnabled == true }
+
+    override func isAccessibilityElement() -> Bool { isOffered && super.isAccessibilityElement() }
+    override func accessibilityChildren() -> [Any]? { isOffered ? super.accessibilityChildren() : [] }
+
     override func tile() {
         super.tile()
         guard let table = documentView as? NSTableView,
@@ -451,6 +459,7 @@ struct InboxRow: View, Equatable {
     var focus: FocusRow?
     var showsCategory = false
     var workspace: Workspace?
+    var listContrast: ColorSchemeContrast?
 
     var selected: Bool { selection != .ordinary }
     var unread: Bool { thread.unread && !viewed }
@@ -459,6 +468,7 @@ struct InboxRow: View, Equatable {
         lhs.thread == rhs.thread && lhs.theme == rhs.theme && lhs.selection == rhs.selection
             && lhs.aboveSelection == rhs.aboveSelection && lhs.viewed == rhs.viewed
             && lhs.focus == rhs.focus && lhs.showsCategory == rhs.showsCategory && lhs.workspace === rhs.workspace
+            && lhs.listContrast == rhs.listContrast
     }
 
     var body: some View {
@@ -469,6 +479,7 @@ struct InboxRow: View, Equatable {
                     .font(theme.senderFont)
                     .replacingStyle(with: colors.text)
                     .lineLimit(1)
+                    .layoutPriority(1)
                     .overlay(alignment: .leading) {
                         if unread {
                             Circle()
@@ -481,17 +492,16 @@ struct InboxRow: View, Equatable {
                     Text(thread.messages.count, format: .number)
                         .accessibilityLabel("\(thread.messages.count) messages")
                         .font(theme.metadataFont).foregroundStyle(colors.detail)
+                        .fixedSize()
                 }
                 Spacer(minLength: 0)
                 if let focus {
                     if showsCategory, let name = focus.category {
-                        Text(verbatim: name + "  ·").font(theme.metadataFont).foregroundStyle(colors.detail)
-                            .lineLimit(1).truncationMode(.tail).frame(maxWidth: 105, alignment: .trailing)
+                        note(colors) {
+                            Text(verbatim: name).lineLimit(1).frame(minWidth: 44, maxWidth: 105, alignment: .trailing)
+                        }
                     } else if focus.newerCount > 0 {
-                        let count = focus.newerCount
-                        Text(count == 1 ? "1 newer reply  ·" : "\(count) newer replies  ·")
-                            .font(theme.metadataFont.weight(.medium)).foregroundStyle(colors.detail)
-                            .lineLimit(1).fixedSize()
+                        note(colors) { newerReplies(focus.newerCount).fontWeight(.medium) }
                     }
                 }
                 Text(verbatim: (focus?.message ?? thread.latest).timestamp)
@@ -514,7 +524,7 @@ struct InboxRow: View, Equatable {
                 .lineLimit(theme.previewLines, reservesSpace: true)
         }
         .padding(.vertical, theme.rowVerticalPadding)
-        .padding(.leading, theme.rowInset + 12)
+        .padding(.leading, theme.textColumn)
         .padding(.trailing, theme.rowInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background {
@@ -524,12 +534,30 @@ struct InboxRow: View, Equatable {
         }
         .overlay(alignment: .bottom) {
             if !selected && !aboveSelection {
-                divider.padding(.leading, theme.rowInset + 12)
+                divider.padding(.leading, theme.textColumn)
             }
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "Unread" : "Read")
+        .transformEnvironment(\._colorSchemeContrast) { $0 = listContrast ?? $0 }
+    }
+
+    private func note(_ colors: InboxRowColors, @ViewBuilder label: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            label()
+            Text(verbatim: "·").fixedSize().accessibilityHidden(true)
+        }
+        .font(theme.metadataFont)
+        .foregroundStyle(colors.detail)
+    }
+
+    private func newerReplies(_ count: Int) -> some View {
+        let full = count == 1 ? "1 newer reply" : "\(count) newer replies"
+        return ViewThatFits(in: .horizontal) {
+            Text(verbatim: full).fixedSize()
+            Text("\(count) newer").fixedSize().accessibilityLabel(full)
+        }
     }
 
     @ViewBuilder private var divider: some View {

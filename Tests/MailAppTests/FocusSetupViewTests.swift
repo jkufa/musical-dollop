@@ -166,6 +166,30 @@ struct FocusSetupViewTests {
         }
     }
 
+    @Test func repeatedExamplesNameTheirAccount() async throws {
+        try await RuleTrial.run { trial in
+            let sheet = open(trial)
+            defer { sheet.close() }
+            await sheet.layout()
+            try await trial.wait(in: sheet) { sheet.checkboxes.count == 2 }
+            func expectOneForEachAccount(_ names: [String]) {
+                let examples = MailSpace.allCases.map { space in
+                    names.filter { $0.hasSuffix(", " + space.rawValue) }.map { $0.dropLast(space.rawValue.count) }
+                }
+                #expect(examples.allSatisfy { $0.count == 1 } && Set(examples).count == 1, "\(names)")
+            }
+            expectOneForEachAccount(sheet.checkboxes.map(\.name))
+            let setup = try #require(trial.center.focusSetup)
+            for account in setup.accounts { account.skipped = [.kind(.linkedInJobs)] }
+            try sheet.press("Save")
+            try await waitForReview(sheet, in: trial)
+            expectOneForEachAccount(sheet.checkboxes.map(\.name))
+            for space in MailSpace.allCases {
+                #expect(sheet.button("Show preview of \(RuleTrial.first) in \(space.rawValue)") != nil)
+            }
+        }
+    }
+
     private func dismiss(_ sheet: RuleSheetWindow, _ title: String, byKey: Bool) throws {
         _ = try #require(sheet.button(title), "No “\(title)” in \(sheet.summary)")
         guard byKey else { return try sheet.press(title) }

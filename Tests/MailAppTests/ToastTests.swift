@@ -185,7 +185,7 @@ struct ToastTests {
         workspace.clearNotice()
         #expect(toasts.controls.isEmpty)
         let item = try #require(workspace.sendReply())
-        #expect(toasts.controls == ["Undo settle", "Undo Send"])
+        #expect(toasts.controls == ["Undo settle", "Undo send"])
         workspace.session.submitting = item.id
         #expect(toasts.controls == ["Undo settle"])
         workspace.session.submitting = nil
@@ -197,6 +197,99 @@ struct ToastTests {
         #expect(toasts.controls == ["Undo settle", "Dismiss"])
     }
 
+    @Test func noticeAndCountdownActionsHaveFullHeightTargets() throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true)
+        defer { toasts.close() }
+        let size = MailTheme(density: .comfortable).toolTarget
+        workspace.run(.settle)
+        for title in ["Undo settle", "Dismiss"] {
+            let target = try #require(toasts.frame(of: title))
+            #expect(target.height >= size && target.width >= size)
+        }
+        _ = try #require(workspace.sendReply())
+        for title in ["Undo settle", "Undo send"] {
+            let target = try #require(toasts.frame(of: title))
+            #expect(target.height >= size && target.width >= size)
+        }
+    }
+
+    @Test(arguments: ["Undo settle", "Undo send", "Dismiss"], PaletteVariant.all)
+    func aPressFillsTheWholeTargetUntilItLeaves(title: String, variant: PaletteVariant) throws {
+        for (edge, leaves) in [(CGRectEdge.minYEdge, false), (.maxYEdge, false), (.minYEdge, true)] {
+            let workspace = Workspace()
+            let toasts = ToastSurface(workspace, reduceMotion: true, over: .gray, variant: variant)
+            defer { toasts.close() }
+            toasts.receiveClicks()
+            if title == "Undo send" { _ = try #require(workspace.sendReply()) } else { workspace.run(.settle) }
+            let target = try #require(toasts.drawnFrame(of: title))
+            func pressedArea(since resting: SurfaceImage) throws -> CGRect? {
+                try resting.changes(to: toasts.image(), in: target.insetBy(dx: -4, dy: -4))
+            }
+            let resting = try toasts.image()
+            #expect(try pressedArea(since: resting) == nil)
+            let control = try #require(toasts.frame(of: title))
+            let start = CGPoint(x: control.midX, y: edge == .minYEdge ? control.minY + 1 : control.maxY - 1)
+            var held: CGRect?
+            var releasing: CGRect?
+            try toasts.press(
+                at: start, releasingAt: leaves ? CGPoint(x: start.x, y: control.maxY + 60) : start,
+                whileHeld: { held = try pressedArea(since: resting) },
+                beforeRelease: { releasing = try pressedArea(since: resting) })
+            #expect(held == target)
+            #expect(releasing == (leaves ? nil : target))
+            #expect(toasts.controls.contains(title) == leaves)
+        }
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func pressedActionsStayReadableOverMail(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true, over: backdrop, variant: variant)
+        defer { toasts.close() }
+        toasts.receiveClicks()
+        workspace.run(.settle)
+        #expect(try toasts.contrastWhilePressing("Undo settle") >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Dismiss") >= 3)
+        _ = try #require(workspace.sendReply())
+        #expect(try toasts.contrastWhilePressing("Undo send") >= 4.5)
+    }
+
+    @Test(arguments: SeededToast.all)
+    fileprivate func actionsStayReadableBeforeAndDuringPressInSeededPalettes(_ toast: SeededToast) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(
+            workspace, reduceMotion: true, over: toast.backdrop, variant: toast.variant, palette: try toast.palette())
+        defer { toasts.close() }
+        toasts.receiveClicks()
+        workspace.run(.settle)
+        let action = try #require(toasts.drawnFrame(of: "Undo settle"))
+        let resting = try toasts.image().textContrast(in: action)
+        #expect(resting >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Undo settle") >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Dismiss") >= 3)
+    }
+
+    @Test func focusRingsClearTheLettering() throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true)
+        defer { toasts.close() }
+        workspace.run(.settle)
+        for title in ["Undo settle", "Dismiss"] { try toasts.checkFocusRing(around: title) }
+        _ = try #require(workspace.sendReply())
+        for title in ["Undo settle", "Undo send"] { try toasts.checkFocusRing(around: title) }
+    }
+
+    @Test func severalSendsKeepTheirNativeMenu() throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true)
+        defer { toasts.close() }
+        _ = try #require(workspace.sendReply())
+        #expect(toasts.nativeControls.isEmpty)
+        _ = try #require(workspace.sendReply())
+        #expect(toasts.nativeControls.count == 1)
+    }
+
     @Test(arguments: [1, 10])
     func undoSettleNeverTakesThePlaceOfUndoSend(delay: Int) throws {
         let workspace = Workspace()
@@ -204,7 +297,7 @@ struct ToastTests {
         defer { toasts.close() }
         workspace.undoDelay = delay
         let item = try #require(workspace.sendReply())
-        let recall = try #require(toasts.frame(of: "Undo Send"))
+        let recall = try #require(toasts.frame(of: "Undo send"))
         func undoStaysClear() throws -> Bool {
             let undo = try #require(toasts.frame(of: "Undo settle"))
             return !undo.isEmpty && undo.maxX < recall.minX
@@ -226,15 +319,16 @@ struct ToastTests {
         let moving = ToastSurface(workspace, reduceMotion: false)
         defer { [still, moving].forEach { $0.close() } }
         let item = try #require(workspace.sendReply())
-        for name in ["Undo settle", "Undo Send"] {
+        for name in ["Undo settle", "Undo send"] {
             let resting = try #require(still.frame(of: name))
             let arriving = try #require(moving.frame(of: name))
             #expect(arriving == resting.offsetBy(dx: 0, dy: -4))
             #expect(moving.shape.contains(arriving))
         }
         let undo = try #require(still.frame(of: "Undo settle"))
-        let recall = try #require(still.frame(of: "Undo Send"))
-        #expect(abs(undo.minX - still.shape.minX - 14) <= 1 && abs(still.shape.maxX - recall.maxX - 14) <= 1)
+        let recall = try #require(still.frame(of: "Undo send"))
+        let margin = 14 - ToastAction.clearance
+        #expect(abs(undo.minX - still.shape.minX - margin) <= 1 && abs(still.shape.maxX - recall.maxX - margin) <= 1)
         workspace.session.submitting = item.id
         #expect(moving.controls == ["Undo settle"])
         #expect(try moving.shape.contains(#require(moving.frame(of: "Undo settle"))))
@@ -273,7 +367,7 @@ struct ToastTests {
         defer { toasts.close() }
         func frames(secondsLeft: Double) throws -> [CGRect] {
             workspace.session.outbox[0].due = .now + secondsLeft - 0.5
-            return try ["Undo settle", "Undo Send"].map { try #require(toasts.frame(of: $0)) } + [toasts.shape]
+            return try ["Undo settle", "Undo send"].map { try #require(toasts.frame(of: $0)) } + [toasts.shape]
         }
         let initial = try frames(secondsLeft: 30)
         for seconds in [10.0, 9, 1, 0] {
@@ -327,7 +421,7 @@ struct ToastTests {
         workspace.clearNotice()
         #expect(toasts.controls.isEmpty)
         let item = try #require(workspace.sendReply())
-        #expect(toasts.controls.contains("Undo Send"))
+        #expect(toasts.controls.contains("Undo send"))
         workspace.process(now: item.due)
         let sent = try undoPosition()
         #expect(sent < ordinary)
@@ -341,22 +435,23 @@ struct ToastTests {
 
     @Test(arguments: [false, true])
     func expiringToastLetsClicksThrough(reduceMotion: Bool) throws {
-        let app = TestWindow(reduceMotion: reduceMotion)
+        let app = TestWindow.withToasts(reduceMotion: reduceMotion)
         defer { app.close() }
         let source = app.workspace.inbox.selected
-        #expect(app.toastButton(at: .undo) == nil)
         app.workspace.run(.settle)
-        try #require(app.toastButton(at: .undo)).performClick(nil)
-        #expect(app.workspace.inbox.selected == source)
-        #expect(app.toastButton(at: .undo) == nil)
-        app.workspace.run(.settle)
-        #expect(app.toastButton(at: .undo) != nil)
+        let settled = app.workspace.inbox.selected
+        let undo = try app.toastPoint("Undo settle")
         app.workspace.session.expireNotice(at: .distantFuture)
-        let hits = (0..<5).map { _ in
+        for _ in 0..<5 {
             RunLoop.letSwiftUIApplyPendingState()
-            return app.toastButton(at: .undo)
+            app.host.layoutSubtreeIfNeeded()
         }
-        #expect(hits.last == .some(nil))
+        try app.window.press(at: undo)
+        #expect(app.workspace.inbox.selected == settled && app.workspace.session.noticeExpired)
+        app.workspace.run(.undo)
+        app.workspace.run(.settle)
+        try app.window.press(at: app.toastPoint("Undo settle"))
+        #expect(app.workspace.inbox.selected == source)
     }
 
     @Test(arguments: ["Undo settle", "Dismiss"])
@@ -388,27 +483,27 @@ struct ToastTests {
         #expect(landed, "Every toast finished fading before its click")
     }
 
-    @Test func fadingToastKeepsItsSurfaceButNoNativeControls() throws {
+    @Test func fadingToastKeepsItsSurfaceButNoButtons() throws {
         let workspace = Workspace()
         let toasts = ToastSurface(workspace, reduceMotion: false)
         defer { toasts.close() }
         func surfaceOutlivesControls() -> Bool {
             workspace.run(.settle)
             toasts.layout()
-            #expect(toasts.nativeControls.count == 2)
+            #expect(toasts.buttonShapes.count == 2)
             workspace.session.expireNotice(at: .distantFuture)
             for _ in 0..<3 {
                 RunLoop.letSwiftUIApplyPendingState()
                 toasts.layout()
             }
-            #expect(toasts.nativeControls.isEmpty)
+            #expect(toasts.buttonShapes.isEmpty)
             #expect(toasts.controls.isEmpty)
             return !toasts.shape.isEmpty
         }
         #expect((0..<5).contains { _ in surfaceOutlivesControls() }, "Every toast vanished without fading")
         workspace.run(.settle)
         #expect(toasts.controls == ["Undo settle", "Dismiss"])
-        #expect(toasts.nativeControls.count == 2)
+        #expect(toasts.buttonShapes.count == 2)
     }
 
     @Test func fadingLabelsKeepTheSizeOfTheirButtons() {
@@ -421,6 +516,46 @@ struct ToastTests {
         }
         #expect(size(content).width > 0)
         #expect(size(content.buttonStyle(InertButtonStyle())) == size(content))
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func sendingLabelsStayReadableOverMail(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(workspace, reduceMotion: true, over: backdrop, variant: variant)
+        defer { toasts.close() }
+        _ = try #require(workspace.sendReply())
+        let image = try toasts.image()
+        let undo = try #require(toasts.drawnFrame(of: "Undo settle"))
+        let recall = try #require(toasts.drawnFrame(of: "Undo send"))
+        let provider = CGRect(x: undo.maxX + 28, y: undo.midY + 3, width: recall.minX - undo.maxX - 36, height: 14)
+        for (label, area) in [("Undo settle", undo), ("Undo send", recall), ("Simulation", provider)] {
+            #expect(image.textContrast(in: area) >= 4.5, "\(label) over \(backdrop), \(variant)")
+        }
+        _ = try #require(workspace.sendReply())
+        let menu = CGRect(x: recall.minX, y: recall.minY, width: recall.width, height: recall.height)
+        let several = try toasts.image()
+        #expect(toasts.drawnFrame(of: "Undo send") == nil)
+        #expect(several.textContrast(in: menu) >= 4.5, "Undo send menu over \(backdrop), \(variant)")
+    }
+
+    @Test(arguments: MailBackdrop.allCases, PaletteVariant.all)
+    func fadingActionsKeepTheirColor(backdrop: MailBackdrop, variant: PaletteVariant) throws {
+        let act = Workspace().clearNotice
+        let content = NoticeContent(notice: MailNotice("Settled"), dismiss: act) {
+            ToastAction(title: "Undo settle", action: act)
+        }
+        func image(_ toast: some View) throws -> SurfaceImage {
+            let surface = OffscreenSurface(
+                toast.toastSurface(arrives: false).over(backdrop, variant), size: CGSize(width: 300, height: 80),
+                dark: variant.scheme == .dark)
+            defer { surface.close() }
+            return try surface.compositedImage()
+        }
+        let live = try image(content)
+        let fading = try image(content.buttonStyle(InertButtonStyle()))
+        let action = CGRect(x: 135, y: 26, width: 65, height: 28)
+        #expect(live.textContrast(in: action) >= 4.5)
+        #expect(fading.textContrast(in: action) == live.textContrast(in: action))
     }
 
     @Test func aNoticeDuringTheFadeOutlivesTheOldToast() async throws {
@@ -445,11 +580,11 @@ struct ToastTests {
         workspace.run(.settle)
         #expect(toasts.controls == ["Undo settle", "Dismiss"])
         try await Task.sleep(for: .milliseconds(300))
-        #expect(toasts.nativeControls.count == 2)
+        #expect(toasts.buttonShapes.count == 2)
         #expect(try await settles(at: expected))
         workspace.session.expireNotice(at: .distantFuture)
         #expect(try await settles(at: .zero))
-        #expect(toasts.nativeControls.isEmpty)
+        #expect(toasts.buttonShapes.isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -471,21 +606,20 @@ struct ToastTests {
         workspace.run(.settle)
         #expect(toasts.controls == ["Undo settle", "Dismiss"])
         workspace.session.expireNotice(at: .distantFuture)
-        #expect(!toasts.shape.isEmpty && toasts.nativeControls.isEmpty)
+        #expect(!toasts.shape.isEmpty && toasts.buttonShapes.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func controlsHeldPastExpiryDoNothing(reduceMotion: Bool) throws {
-        let app = TestWindow(reduceMotion: reduceMotion)
+    @Test(arguments: ["Undo settle", "Dismiss"], [false, true])
+    func controlsHeldPastExpiryDoNothing(title: String, reduceMotion: Bool) throws {
+        let app = TestWindow.withToasts(reduceMotion: reduceMotion)
         defer { app.close() }
         let session = app.workspace.session
         app.workspace.run(.settle)
         let settled = app.workspace.inbox.selected
-        let undo = try #require(app.toastButton(at: .undo))
-        let dismiss = try #require(app.toastButton(at: .dismiss))
-        session.expireNotice(at: .distantFuture)
-        app.host.layoutSubtreeIfNeeded()
-        for button in [undo, dismiss] { button.performClick(nil) }
+        try app.window.press(at: app.toastPoint(title)) {
+            session.expireNotice(at: .distantFuture)
+            app.host.layoutSubtreeIfNeeded()
+        }
         #expect(app.workspace.inbox.selected == settled)
         #expect(session.noticeExpired)
     }
@@ -509,38 +643,62 @@ struct ToastTests {
         #expect(workspace.session.notice == nil)
     }
 
-    @Test(arguments: [false, true])
-    func heldControlsStayWithTheOriginalFiling(reduceMotion: Bool) throws {
-        let app = TestWindow(reduceMotion: reduceMotion)
+    @Test(arguments: ["Undo settle", "Dismiss"], [false, true])
+    func heldControlsStayWithTheOriginalFiling(title: String, reduceMotion: Bool) throws {
+        let app = TestWindow.withToasts(reduceMotion: reduceMotion)
         defer { app.close() }
         app.workspace.run(.settle)
         let previous = app.workspace.inbox.selected
-        let undo = try #require(app.toastButton(at: .undo))
-        let dismiss = try #require(app.toastButton(at: .dismiss))
-        app.workspace.run(.settle)
-        let latest = try #require(app.workspace.session.notice)
-        let selected = app.workspace.inbox.selected
-        app.host.layoutSubtreeIfNeeded()
-        for button in [undo, dismiss] { button.performClick(nil) }
-        #expect(app.workspace.inbox.selected == selected)
-        #expect(app.workspace.session.notice?.id == latest.id)
-        try #require(app.toastButton(at: .undo)).performClick(nil)
+        try app.window.press(at: app.toastPoint(title)) {
+            app.workspace.run(.settle)
+            app.host.layoutSubtreeIfNeeded()
+        }
+        #expect(app.workspace.inbox.selected != previous)
+        #expect(app.workspace.session.notice?.undoFiling == true)
+        try app.window.press(at: app.toastPoint("Undo settle"))
         #expect(app.workspace.inbox.selected == previous)
     }
 }
 
-private enum ToastControl: CGFloat {
-    case undo = 630
-    case dismiss = 690
+@MainActor
+extension KeyTestWindow {
+    func press(
+        at start: CGPoint, releasingAt end: CGPoint? = nil, whileHeld: (() throws -> Void)? = nil,
+        beforeRelease: (() throws -> Void)? = nil
+    ) throws {
+        let end = end ?? start
+        try send(.leftMouseDown, at: start)
+        try whileHeld?()
+        if end != start { try send(.leftMouseDragged, at: end) }
+        try beforeRelease?()
+        try send(.leftMouseUp, at: end)
+    }
+
+    private func send(_ type: NSEvent.EventType, at point: CGPoint) throws {
+        let event = try #require(
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseUp ? 0 : 1))
+        NSApp.sendEvent(event)
+        RunLoop.letSwiftUIApplyPendingState()
+    }
 }
 
 @MainActor
 extension TestWindow {
-    fileprivate func toastButton(at control: ToastControl) -> NSButton? {
+    fileprivate static func withToasts(reduceMotion: Bool) -> TestWindow {
+        let app = TestWindow(reduceMotion: reduceMotion, accessibility: true)
+        app.window.drawUnseen()
+        app.window.activate()
+        return app
+    }
+
+    fileprivate func toastPoint(_ title: String) throws -> CGPoint {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
-        let height = MailTheme(density: .comfortable).toastBottomInset + 18
-        return host.hitTest(CGPoint(x: control.rawValue, y: height)) as? NSButton
+        let control = try #require(SheetControl.all(in: host).first { $0.role == .button && $0.name == title })
+        return window.convertPoint(fromScreen: CGPoint(x: control.frame.midX, y: control.frame.midY))
     }
 }
 
@@ -558,6 +716,29 @@ extension Workspace {
 @MainActor
 extension SpaceSession {
     fileprivate var toastPhases: [Toast.Phase] { toastsFromBottom.map(\.phase) }
+}
+
+private struct SeededToast: CustomTestStringConvertible {
+    let seed: String
+    let neutrals: NeutralStyle
+    let variant: PaletteVariant
+    let backdrop: MailBackdrop
+
+    static let all = ["#686868", "#009933", "#FF99FF"].flatMap { seed in
+        NeutralStyle.allCases.flatMap { neutrals in
+            PaletteVariant.all.flatMap { variant in
+                [MailBackdrop.white, .black, .yellow, .blue].map { backdrop in
+                    Self(seed: seed, neutrals: neutrals, variant: variant, backdrop: backdrop)
+                }
+            }
+        }
+    }
+
+    var testDescription: String { "\(seed) \(neutrals) \(variant.scheme) \(variant.contrast) over \(backdrop)" }
+
+    @MainActor func palette() throws -> SeedPalette {
+        SeedPalette(seed: try SRGB(hex: seed), neutrals: neutrals, system: .system())
+    }
 }
 
 private final class ClickCounter: NSView {
@@ -602,32 +783,68 @@ private struct ToastSurface {
     private let host: NSView
 
     init(_ workspace: Workspace, reduceMotion: Bool, above view: NSView = NSView()) {
+        self.init(workspace, reduceMotion: reduceMotion, dark: false) { toasts in
+            toasts.background { Underlay(view: view) }.background(Self.backdropWithoutGreen)
+        }
+    }
+
+    init(
+        _ workspace: Workspace, reduceMotion: Bool, over backdrop: MailBackdrop, variant: PaletteVariant,
+        palette: SeedPalette? = nil
+    ) {
+        self.init(workspace, reduceMotion: reduceMotion, dark: variant.scheme == .dark) { toasts in
+            toasts.over(backdrop, variant).environment(\.designPalette, palette)
+        }
+    }
+
+    private init(
+        _ workspace: Workspace, reduceMotion: Bool, dark: Bool, @ViewBuilder on mail: (AnyView) -> some View
+    ) {
         _ = NSApplication.shared
         motion = MotionSetting(reduced: reduceMotion)
         host = NSHostingView(
-            rootView: MailToasts(workspace: workspace)
-                .modifier(MotionChoice(setting: motion))
-                .environment(\.accessibilityEnabled, true)
-                .frame(width: 600, height: 300)
-                .background { Underlay(view: view) }
-                .background(Self.backdropWithoutGreen))
+            rootView: mail(
+                AnyView(
+                    MailToasts(workspace: workspace)
+                        .modifier(MotionChoice(setting: motion))
+                        .environment(\.accessibilityEnabled, true)
+                        .frame(width: 600, height: 300))))
         window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: .borderless, backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
+        window.scale = 2
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.colorSpace = .sRGB
         window.contentView = host
         layout()
     }
 
+    func image() throws -> SurfaceImage {
+        layout()
+        return try SurfaceImage(compositing: host)
+    }
+
+    func drawnFrame(of title: String) -> CGRect? {
+        frame(of: title).map { frame in
+            let inWindow = window.convertFromScreen(frame)
+            return CGRect(
+                x: inWindow.minX, y: host.bounds.height - inWindow.maxY, width: inWindow.width, height: inWindow.height)
+        }
+    }
+
     var controls: [String] { buttons.map(\.title) }
 
-    var nativeControls: [NSControl] {
-        func controls(in view: NSView) -> [NSControl] {
-            [view as? NSControl].compactMap(\.self) + view.subviews.flatMap(controls)
+    var buttonShapes: [NSView] { views { "\(type(of: $0))".hasSuffix("FocusRingView") } }
+
+    var nativeControls: [NSView] { views { $0 is NSButton } }
+
+    private func views(where matches: (NSView) -> Bool) -> [NSView] {
+        func matching(in view: NSView) -> [NSView] {
+            (matches(view) ? [view] : []) + view.subviews.flatMap(matching)
         }
-        return controls(in: host)
+        layout()
+        return matching(in: host)
     }
 
     func frame(of title: String) -> CGRect? { buttons.first { $0.title == title }?.frame }
@@ -663,16 +880,30 @@ private struct ToastSurface {
         return host.hitTest(host.superview?.convert(center(of: control), from: nil) ?? .zero)
     }
 
-    func click(_ control: CGRect) throws {
+    func click(_ control: CGRect) throws { try press(at: CGPoint(x: control.midX, y: control.midY)) }
+
+    func press(
+        at start: CGPoint, releasingAt end: CGPoint? = nil, whileHeld: (() throws -> Void)? = nil,
+        beforeRelease: (() throws -> Void)? = nil
+    ) throws {
         layout()
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(
-                NSEvent.mouseEvent(
-                    with: type, location: center(of: control), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            NSApp.sendEvent(event)
-        }
+        try window.press(
+            at: window.convertPoint(fromScreen: start), releasingAt: end.map(window.convertPoint(fromScreen:)),
+            whileHeld: whileHeld, beforeRelease: beforeRelease)
+    }
+
+    func contrastWhilePressing(_ title: String) throws -> Double {
+        let control = try #require(frame(of: title))
+        let area = try #require(drawnFrame(of: title))
+        var contrast = 0.0
+        try press(
+            at: CGPoint(x: control.midX, y: control.midY), releasingAt: CGPoint(x: control.midX, y: 290),
+            whileHeld: { contrast = try image().textContrast(in: area) })
+        return contrast
+    }
+
+    func checkFocusRing(around title: String) throws {
+        _ = try host.checkShapeOfFocusRing(around: #require(drawnFrame(of: title)))
     }
 
     private func center(of control: CGRect) -> CGPoint {

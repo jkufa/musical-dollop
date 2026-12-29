@@ -103,7 +103,7 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
     private static let commands: [Self] = [
         Self(.commands, "command", "Command name", .text, .text, on: [.material], .commands),
         Self(.commands, "command-selected", "Selected command name", .text, .text, on: selectedCommand, .commands),
-        Self(.commands, "shortcut", "Command shortcut", .text, .secondaryText, on: [.material], .commands),
+        Self(.commands, "shortcut", "Command shortcut", .text, .detail, on: [.material], .commands),
         Self(
             .commands, "shortcut-selected", "Shortcut on the selected command", .text, .detail, on: selectedCommand,
             .commands),
@@ -140,7 +140,7 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
     private static let feedback: [Self] = [
         Self(.feedback, "link", "Link", .text, .link, on: [.list], .actions),
         Self(.feedback, "link-window", "Link in a window", .text, .link, on: [.window], .actions),
-        Self(.feedback, "link-toast", "Action in a toast", .text, .action, on: [.material], .toasts),
+        Self(.feedback, "link-toast", "Action in a toast", .text, .toastAction, on: [.material], .toasts),
         Self(.feedback, "text-window", "Text in a window", .text, .text, on: [.window], .problem),
         Self(
             .feedback, "text-window-secondary", "Secondary text in a window", .text, .secondaryText, on: [.window],
@@ -166,7 +166,7 @@ package nonisolated struct ContrastPair: Identifiable, Hashable, Sendable {
 extension ContrastPair {
     nonisolated var sharingActionTint: Self {
         var pair = self
-        if foreground == .link { pair.foreground = .action }
+        if foreground == .link || foreground == .toastAction { pair.foreground = .action }
         return pair
     }
 

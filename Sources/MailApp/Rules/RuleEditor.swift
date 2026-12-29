@@ -52,7 +52,7 @@ struct RuleEditor: View {
                 .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, SettingsSection.inset)
         .padding(.vertical, 14)
     }
 
@@ -74,7 +74,7 @@ struct RuleEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
                 if let problem {
-                    ProblemLabel(problem)
+                    ProblemLabel(problem).announced()
                 } else {
                     Text(verbatim: draft.missing ?? scope(preview)).foregroundStyle(.secondary)
                 }
@@ -98,7 +98,7 @@ struct RuleEditor: View {
                 .disabled(rule == nil)
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, SettingsSection.inset)
         .padding(.vertical, 14)
         .confirmationDialog("Delete this rule?", isPresented: $confirmingDelete) {
             Button("Delete Rule", role: .destructive) {
@@ -155,10 +155,13 @@ private struct RuleConditions: View {
         ForEach(draft.subjects.indices, id: \.self) { index in
             HStack {
                 TextField(
-                    index == 0 ? "Subject contains" : "or", text: phrase(at: index), prompt: Text("weekly digest"))
+                    index == 0 ? "Subject contains" : "or", text: phrase(at: index), prompt: Text("weekly digest")
+                )
+                .accessibilityLabel(index == 0 ? "Subject contains" : "Or subject contains, phrase \(index + 1)")
                 if draft.subjects.count > 1 {
-                    Button("Remove phrase", systemImage: "minus.circle") { draft.subjects.remove(at: index) }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove phrase")
+                    let title = "Remove phrase \(index + 1)"
+                    Button(title, systemImage: "minus.circle") { draft.subjects.remove(at: index) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help(title)
                 }
             }
         }
@@ -166,7 +169,7 @@ private struct RuleConditions: View {
             Text("Matches whole words. Keep the part that repeats.").font(.callout).foregroundStyle(.secondary)
             Spacer()
             Button("Add Phrase") { draft.subjects.append("") }
-                .buttonStyle(.borderless)
+                .buttonStyle(.link)
                 .disabled(draft.subjects.count >= 5)
         }
     }

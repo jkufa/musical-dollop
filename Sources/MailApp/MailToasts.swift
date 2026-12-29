@@ -10,6 +10,12 @@ struct MailNotice {
     let rule: RuleOffer?
     let expiresAt: Date?
     private(set) var confirmsSend = false
+    private var reportsAttempt = false
+    private let hearing = Hearing()
+
+    private final class Hearing {
+        var heard = false
+    }
 
     init(
         _ text: String, isError: Bool = false, undoFiling: Bool = false, delivery: Delivery.ID? = nil,
@@ -28,7 +34,54 @@ struct MailNotice {
         notice.confirmsSend = true
         return notice
     }
+
+    static func failedAttempt(_ text: String) -> Self {
+        var notice = Self(text, isError: true)
+        notice.reportsAttempt = true
+        return notice
+    }
+
+    func claimAnnouncement() -> Bool {
+        defer { hearing.heard = true }
+        return !hearing.heard
+    }
+
+    fileprivate func continues(_ earlier: MailNotice) -> Bool {
+        !reportsAttempt && text == earlier.text
+            && (isError && earlier.isError || delivery != nil && delivery == earlier.delivery)
+    }
 }
+
+struct Announcer {
+    var post: (_ message: String, _ urgent: Bool) -> Void = { message, urgent in
+        var speech = AttributedString(message)
+        speech.accessibilitySpeechAnnouncementPriority = urgent ? .high : .default
+        AccessibilityNotification.Announcement(speech).post()
+    }
+
+    func callAsFunction(_ message: String, urgent: Bool = false) { post(message, urgent) }
+}
+
+extension EnvironmentValues {
+    @Entry var announcer = Announcer()
+}
+
+private struct NoticeMoment: Equatable {
+    let session: ObjectIdentifier
+    let notice: MailNotice?
+
+    static func == (left: Self, right: Self) -> Bool {
+        left.session == right.session && left.notice?.id == right.notice?.id
+    }
+
+    func isNews(after previous: Self) -> Bool {
+        guard let notice, notice.claimAnnouncement() else { return false }
+        guard previous != self, previous.session == session else { return notice.delivery == nil }
+        return previous.notice.map { !notice.continues($0) } ?? true
+    }
+}
+
+private let announcedWarnings = NSMapTable<Workspace, NSString>.weakToStrongObjects()
 
 extension SpaceSession {
     func expireNotice(at now: Date) {
@@ -49,11 +102,21 @@ extension Workspace {
         guard session.notice?.id == notice.id else { return }
         action()
     }
+
+    func announcement(for notice: MailNotice, now: Date = .now) -> String {
+        guard !notice.isError else { return "Error: " + notice.text }
+        guard session.showingCountdown, let item = session.undoableSends.first(where: { $0.id == notice.delivery })
+        else { return notice.text }
+        guard sendingAllowed else { return notice.text + ". Sending is paused." }
+        let seconds = max(1, Int(ceil(item.due.timeIntervalSince(now))))
+        return notice.text + ". Sending in \(seconds) \(seconds == 1 ? "second" : "seconds")."
+    }
 }
 
 struct MailToasts: View {
     let workspace: Workspace
     @State private var dismissedWarning: String?
+    @Environment(\.announcer) private var announce
 
     var body: some View {
         let session = workspace.session
@@ -72,26 +135,36 @@ struct MailToasts: View {
         )
         .id(ObjectIdentifier(session))
         .onChange(of: warning) { _, _ in dismissedWarning = nil }
+        .onChange(of: warning, initial: true) { _, warning in announceWarning(warning) }
+        .onChange(
+            of: NoticeMoment(session: ObjectIdentifier(session), notice: session.notice), initial: true
+        ) { previous, current in
+            guard current.isNews(after: previous), let notice = current.notice else { return }
+            announce(workspace.announcement(for: notice), urgent: notice.isError)
+        }
+    }
+
+    private func announceWarning(_ warning: String?) {
+        let known = announcedWarnings.object(forKey: workspace) as String?
+        guard let warning else { return announcedWarnings.removeObject(forKey: workspace) }
+        announcedWarnings.setObject(warning as NSString, forKey: workspace)
+        if warning != known { announce("Error: " + warning, urgent: true) }
     }
 
     private func notified(_ notice: MailNotice) -> some View {
         let dismiss = { workspace.act(on: notice, workspace.clearNotice) }
         return NoticeContent(notice: notice, dismiss: dismiss) {
             if let item = workspace.session.recallableDelivery(for: notice) {
-                Button("Undo Send") { workspace.act(on: notice) { workspace.recall(item) } }
-                    .foregroundStyle(.tint)
+                ToastAction(title: MailCommand.undoSend.label) { workspace.act(on: notice) { workspace.recall(item) } }
             }
             if notice.undoFiling {
-                let mail = workspace.session.mail
-                Button(!mail.canUndoFocus && mail.lastDestination == .settled ? "Undo settle" : "Undo") {
-                    workspace.act(on: notice) { workspace.run(.undo) }
-                }
-                .foregroundStyle(.tint)
+                ToastAction(title: workspace.title(for: .undo)) { workspace.act(on: notice) { workspace.run(.undo) } }
             }
             if let offer = notice.rule {
-                Button(workspace.ruleTitle(for: offer)) { workspace.act(on: notice) { workspace.openRule(offer) } }
-                    .foregroundStyle(.tint)
-                    .disabled(!workspace.canOpenRule)
+                ToastAction(title: workspace.ruleTitle(for: offer)) {
+                    workspace.act(on: notice) { workspace.openRule(offer) }
+                }
+                .disabled(!workspace.canOpenRule)
             }
         }
     }
@@ -131,11 +204,15 @@ struct NoticeContent<Actions: View>: View {
             }
             .toastLabel(for: .notice(notice.text))
             if !leadsWithUndo { actions.id(notice.id) }
-            Button("Dismiss", systemImage: "xmark", action: dismiss)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(theme.colors.secondaryText)
-                .help("Dismiss")
-                .id(notice.id)
+            Button(action: dismiss) {
+                Label("Dismiss", systemImage: "xmark")
+                    .frame(width: theme.toolTarget, height: theme.toolTarget)
+                    .contentShape(.rect)
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(theme.colors.secondaryText)
+            .help("Dismiss")
+            .id(notice.id)
         }
     }
 }

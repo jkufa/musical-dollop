@@ -16,11 +16,18 @@ final class DraftEditor: Identifiable {
     var draft: Draft {
         didSet {
             changed(
-                oldValue.body != draft.body || oldValue.recipient != draft.recipient
+                oldValue.detail != draft.detail || oldValue.recipient != draft.recipient
                     || oldValue.subject != draft.subject)
         }
     }
     private let changed: (Bool) -> Void
+
+    func attach(_ choice: Result<URL, any Error>) {
+        switch choice {
+        case .success(let url): importFile(at: url)
+        case .failure: importFailed = true
+        }
+    }
 
     func importFile(at url: URL) {
         guard importTask == nil else { return }

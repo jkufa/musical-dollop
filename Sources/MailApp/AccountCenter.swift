@@ -48,10 +48,12 @@ final class AccountCenter {
             guard !presented else { return }
             section = .accounts
             focusSetup = nil
+            requestedSending = nil
         }
     }
     var focusSetup: FocusSetup?
     var section = SettingsSection.accounts
+    private(set) var requestedSending: MailProvider?
     var busy: MailProvider?
     var problem: String?
     var undoDelay = 10 {
@@ -262,15 +264,25 @@ final class AccountCenter {
 
     func select(_ workspace: Workspace) {
         guard !isPreview || workspaces.contains(where: { $0 === workspace }) else { return }
-        if current !== workspace { current?.library.save() }
         workspace.undoDelay = undoDelay
+        guard current !== workspace else { return }
+        current?.rememberFocus()
+        current?.library.save()
         current = workspace
+        workspace.returnFocus()
     }
 
     func show(_ section: SettingsSection) {
         self.section = section
         presented = true
     }
+
+    func showSending(for workspace: Workspace) {
+        requestedSending = workspace.connection?.identity.provider
+        show(.accounts)
+    }
+
+    func finishShowingSending() { requestedSending = nil }
 
     func showSamples() {
         if let samples { select(samples) }

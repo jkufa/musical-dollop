@@ -15,7 +15,15 @@ final class SpaceSession {
     var answeredFocusSetup: Bool { includedInFocusSetup != nil }
     var ruleDraft: RuleDraft?
     var searching = false
-    var searchRequest = 0
+    var searchRequest = 0 {
+        didSet {
+            openingField = .search(searchRequest)
+            focusOnReturn = nil
+        }
+    }
+    @ObservationIgnored var openingField: OpeningField?
+    @ObservationIgnored var placeBeforeSearch: DraftPlace?
+    @ObservationIgnored var focusOnReturn: WritingFocus?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
     var searchText: String { pendingSearch ?? mail.search }
@@ -28,8 +36,13 @@ final class SpaceSession {
     var collectionSelections: [Mailbox: String] = [:]
     var collectionSearch: String?
     var zen = false
+    @ObservationIgnored var readingPlaces = ReadingPlaces()
     var editor: DraftEditor? {
         didSet {
+            if editor !== oldValue {
+                openingField = editor.map { .draft($0.id) }
+                focusOnReturn = nil
+            }
             if editor != nil { cancelSearch() }
         }
     }
@@ -54,6 +67,10 @@ final class SpaceSession {
 
     func finishClearing() {
         move?.clearsFocus = false
+    }
+
+    func foldReplyWithoutItsSource() {
+        if editor?.threadID != mail.inbox.selected?.id { editor = nil }
     }
 
     func cancelSearch() {
@@ -91,10 +108,12 @@ final class Workspace {
     var session: SpaceSession { space == .work ? work : personal }
     var guidePresented = false
     var undoDelay = 10
+    var editingText = false
     var inbox: Inbox { session.collection == nil ? session.mail.inbox : Inbox(threads: []) }
     var mailbox: Mailbox { session.collection ?? session.mail.mailbox }
     var largeSample: Bool { session.mail.largeSample }
     var zen: Bool { session.zen }
+    var reading: Bool { zen && editor == nil }
     var editor: DraftEditor? { session.editor }
     var drafts: [DraftEditor] { library.drafts(in: space) }
     var reply: DraftEditor? {
@@ -113,7 +132,9 @@ final class Workspace {
     var composingNew: Bool { editor != nil && editor?.threadID == nil }
     private(set) var sidebar = true
     private(set) var density = Density.comfortable
+    @ObservationIgnored private(set) var focusBeforePalette: WritingFocus?
     private(set) var palette = false {
+        willSet { if newValue && !palette { focusBeforePalette = writingFocus } }
         didSet {
             if palette { session.cancelSearch() }
             suggestionMenu = palette ? SuggestionPreview(self).map { (UUID(), $0) } : nil
@@ -174,11 +195,12 @@ final class Workspace {
         let session = session
         guard text != session.searchText else { return }
         session.cancelSearch()
-        session.editor = nil
+        if session.editor?.threadID == nil { session.editor = nil }
         clearNotice()
         guard text != session.mail.search else { return }
         guard !text.isEmpty, session.mail.threadCount > 256 else {
             session.mail.filter(text)
+            session.foldReplyWithoutItsSource()
             return
         }
         session.pendingSearch = text
@@ -188,6 +210,7 @@ final class Workspace {
             session.searchTask = nil
             guard session.mail.search == mail.search else { return }
             session.mail.apply(result)
+            session.foldReplyWithoutItsSource()
         }
     }
 
@@ -247,12 +270,17 @@ final class Workspace {
         case .reply: reply == nil ? "Reply" : "Resume reply"
         case .toggleFocus: focusActionTitle
         case .rule: ruleActionTitle
-        case .undo where session.mail.canUndoFocus: "Undo change"
+        case .undo: undoTitle
         case .recall(let id): session.undoableSends.first { $0.id == id }?.recallLabel ?? ""
         case .resume(let identifier): "Draft · " + (drafts.first { $0.id == identifier }?.draft.preview ?? "")
         case .tomorrow: "Tomorrow at " + deliveryTime(.tomorrow).formatted(date: .omitted, time: .shortened)
         default: command.label
         }
+    }
+
+    private var undoTitle: String {
+        if session.mail.canUndoFocus { return "Undo change" }
+        return session.mail.lastDestination == .settled ? "Undo settle" : MailCommand.undo.label
     }
 
     func enabled(_ command: MailCommand) -> Bool {
@@ -401,7 +429,13 @@ final class Workspace {
         case .samples: toggleSamples()
         case .space(let target):
             session.move = nil
-            if connection != nil { accounts?.switchAccount(to: target) } else { space = target }
+            if connection != nil {
+                accounts?.switchAccount(to: target)
+            } else {
+                rememberFocus()
+                space = target
+                returnFocus()
+            }
         default: performMessageAction(command)
         }
     }
@@ -468,7 +502,7 @@ final class Workspace {
             if let thread = saved.draft.threadID, thread != inbox.selected?.id { session.mail.reveal(thread) }
             session.editor = saved
         case .failure:
-            session.notice = MailNotice("Couldn’t schedule. Try again.", isError: true)
+            session.notice = .failedAttempt("Couldn’t schedule. Try again.")
             library.save()
         default: break
         }
@@ -525,6 +559,7 @@ final class Workspace {
             option.title.localizedCaseInsensitiveContains(term)
                 || (option.id == .settle && "archive".localizedCaseInsensitiveContains(term))
                 || (option.id == .move && "move".localizedCaseInsensitiveContains(term))
+                || (option.id == .undo && option.id.label.localizedCaseInsensitiveContains(term))
                 || (option.id == .suggestions && "Ask Delight".localizedCaseInsensitiveContains(term))
         }
         guard let alias = MailCommand.letterCommand(for: term),
@@ -555,6 +590,13 @@ final class Workspace {
         let options = commands.filter { enabled($0) }.map { PaletteOption(id: $0, title: title(for: $0)) }
         guard step == nil else { return options }
         return options + drafts.map { PaletteOption(id: .resume($0.id), title: "Draft · " + $0.draft.preview) }
+    }
+
+    var currentChoice: MailCommand? {
+        guard step == .move, let target = categoryTarget, target.space == space,
+            let thread = session.mail.thread(target.thread)
+        else { return nil }
+        return .categorize(session.mail.focusRow(for: thread).category)
     }
 
     private var initialHighlight: Int {

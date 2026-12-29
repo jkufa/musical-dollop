@@ -42,7 +42,7 @@ enum CollectionItem: Identifiable {
 
     var detail: String {
         switch self {
-        case .draft(let editor): editor.draft.body.isEmpty ? "Empty draft" : editor.draft.body
+        case .draft(let editor): editor.draft.detail
         case .delivery(let item): item.due.mailTime
         case .reminder(let item): item.due.mailTime
         }
@@ -139,6 +139,7 @@ extension Workspace {
     }
 
     func startSearch() {
+        session.placeBeforeSearch = draftPlace
         session.zen = false
         session.searchRequest += 1
         if mailbox.isCollection {
@@ -147,63 +148,112 @@ extension Workspace {
             session.searching = true
         }
     }
+
+    var searchScope: SearchScope { SearchScope(space: space, collection: session.collection) }
+
+    var searchOpen: Bool { mailbox.isCollection ? session.collectionSearch != nil : session.searching }
+
+    var searchText: String { mailbox.isCollection ? session.collectionSearch ?? "" : session.searchText }
+
+    func search(for text: String) {
+        if mailbox.isCollection { session.collectionSearch = text } else { filter(text) }
+    }
+
+    func closeSearch(returningFocus: Bool) {
+        defer { session.placeBeforeSearch = nil }
+        if mailbox.isCollection {
+            session.collectionSearch = nil
+        } else {
+            let (editor, opening) = (session.editor, session.openingField)
+            filter("")
+            session.editor = editor
+            session.openingField = opening
+            session.searching = false
+        }
+        if returningFocus { session.placeBeforeSearch?.restoreFocus(in: session.editor) }
+    }
 }
 
 struct CollectionList: View {
     let workspace: Workspace
     @Environment(\.mailTheme) private var theme
-    @FocusState private var searching: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    private var selection: Binding<String?> {
+    private static let nativeCellMargins = EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 9)
+
+    private var selection: Binding<String> {
         Binding(
-            get: { workspace.selectedItem?.id },
-            set: { value in
-                if let value { workspace.session.collectionSelections[workspace.mailbox] = value }
-            })
+            get: { workspace.selectedItem?.id ?? "" },
+            set: { workspace.session.collectionSelections[workspace.mailbox] = $0 })
+    }
+
+    private var insets: EdgeInsets {
+        EdgeInsets(
+            top: 0, leading: theme.textColumn - Self.nativeCellMargins.leading,
+            bottom: 0, trailing: theme.rowInset - Self.nativeCellMargins.trailing)
     }
 
     var body: some View {
-        if workspace.session.collectionSearch != nil {
-            HStack {
-                TextField(
-                    "Search this section",
-                    text: Binding(
-                        get: { workspace.session.collectionSearch ?? "" },
-                        set: { workspace.session.collectionSearch = $0 })
-                )
-                .focused($searching)
-                .modifier(
-                    FieldFocus(
-                        workspace: workspace, value: true, trigger: .search(workspace.session.searchRequest),
-                        resting: false,
-                        focus: $searching)
-                )
-                .textFieldStyle(.plain)
-                .onSubmit { searching = false }
-                .onExitCommand { workspace.session.collectionSearch = nil }
-                Button("Close search", systemImage: "xmark.circle.fill") { workspace.session.collectionSearch = nil }
-                    .buttonStyle(.borderless).labelStyle(.iconOnly)
-            }
-            .padding(12)
-            Divider()
-        }
+        let selected = selection.wrappedValue
         ScrollViewReader { proxy in
             List(workspace.collectionItems, selection: selection) { item in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title).font(theme.senderFont).lineLimit(1)
-                    Text(verbatim: item.subject).font(theme.listSubjectFont).lineLimit(1)
-                    Text(verbatim: item.detail).font(theme.previewFont)
-                        .foregroundStyle(.secondary).lineLimit(theme.previewLines)
+                VStack(spacing: 0) {
+                    SelectionReader(selected: item.id == selected) { state in
+                        CollectionRow(item: item, selection: state).environment(\._colorSchemeContrast, contrast)
+                    }
                 }
-                .padding(.vertical, theme.rowVerticalPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowInsets(insets)
+                .listRowBackground(
+                    Rectangle().fill(theme.colors.listBackground).overlay {
+                        SelectionReader(selected: item.id == selected) { selection in
+                            if selection != .ordinary {
+                                SelectionHighlight(selection: selection, colors: theme.colors.inboxRow(selection))
+                                    .environment(\.backgroundProminence, .standard)
+                            }
+                        }
+                    }
+                    .environment(\._colorSchemeContrast, contrast)
+                )
                 .tag(item.id)
             }
-            .listStyle(.inset)
-            .onChange(of: selection.wrappedValue, initial: true) { _, value in
-                if let value { proxy.scrollTo(value) }
-            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(theme.colors.listBackground)
+            .background { ListName(name: workspace.mailbox.rawValue).frame(width: 0, height: 0) }
+            .onChange(of: selected, initial: true) { _, value in proxy.scrollTo(value) }
+            .task(id: selected) { proxy.scrollTo(selected) }
         }
+    }
+}
+
+private struct SelectionReader<Content: View>: View {
+    let selected: Bool
+    @ViewBuilder let content: (RowSelection) -> Content
+    @Environment(\.backgroundProminence) private var prominence
+
+    private var selection: RowSelection {
+        guard selected else { return .ordinary }
+        return prominence == .increased ? .emphasized : .unemphasized
+    }
+
+    var body: some View { content(selection) }
+}
+
+private struct CollectionRow: View {
+    let item: CollectionItem
+    let selection: RowSelection
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let colors = theme.colors.inboxRow(selection)
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: item.title).font(theme.senderFont).replacingStyle(with: colors.text).lineLimit(1)
+            Text(verbatim: item.subject).font(theme.listSubjectFont).replacingStyle(with: colors.text).lineLimit(1)
+            Text(verbatim: item.detail).font(theme.previewFont).foregroundStyle(colors.detail)
+                .lineLimit(theme.previewLines)
+        }
+        .padding(.vertical, theme.rowVerticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -213,7 +263,7 @@ struct CollectionReader: View {
 
     var body: some View {
         if let item = workspace.selectedItem {
-            ScrollView {
+            ReaderScrollView(reading: workspace.reading, workspace: workspace) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: item.subject).font(theme.subjectFont).textSelection(.enabled)
                     switch item {
@@ -229,15 +279,12 @@ struct CollectionReader: View {
                         reminderActions(reminder)
                     }
                 }
-                .frame(maxWidth: theme.readerWidth, alignment: .leading)
-                .padding(theme.readerInset)
-                .frame(maxWidth: .infinity)
             }
             .id(item.id)
         } else if workspace.session.collectionSearch?.isEmpty == false {
-            ContentUnavailableView("No matches", systemImage: "magnifyingglass")
+            EmptyReader(title: "No matches", symbol: "magnifyingglass")
         } else {
-            ContentUnavailableView("\(workspace.mailbox.rawValue) is empty", systemImage: workspace.mailbox.symbol)
+            EmptyReader(title: "\(workspace.mailbox.rawValue) is empty", symbol: workspace.mailbox.symbol)
         }
     }
 
@@ -256,7 +303,7 @@ struct CollectionReader: View {
                 switch item.state {
                 case .queued:
                     if item.immediate != true || workspace.connection != nil {
-                        Button("Undo Send") { workspace.recall(item) }
+                        Button(MailCommand.undoSend.label) { workspace.recall(item) }
                     }
                     Menu("Reschedule") {
                         Button("In one hour") { workspace.reschedule(item, to: workspace.deliveryTime(.later)) }
@@ -354,15 +401,55 @@ private struct DraftPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("From  \(draft.from ?? sender)")
-            Text("To  \(draft.recipient)")
-            if !draft.copies.isEmpty { Text("Cc  \(draft.copies)") }
-            if !draft.blindCopies.isEmpty { Text("Bcc  \(draft.blindCopies)") }
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {
+                field("From", draft.from ?? sender)
+                field("To", draft.recipient)
+                if !draft.copies.isEmpty { field("Cc", draft.copies) }
+                if !draft.blindCopies.isEmpty { field("Bcc", draft.blindCopies) }
+            }
             ForEach(Array(draft.attachmentNames.enumerated()), id: \.offset) { _, name in
                 Label(name, systemImage: "paperclip")
             }
             Divider().padding(.vertical, 8)
             Text(verbatim: draft.body).font(theme.messageFont)
         }.textSelection(.enabled)
+    }
+
+    private func field(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(verbatim: value.isEmpty ? "No recipient" : value)
+                .foregroundStyle(value.isEmpty ? .secondary : .primary)
+        }
+    }
+}
+
+private struct ListName: NSViewRepresentable {
+    let name: String
+
+    func makeNSView(context _: Context) -> Mark { Mark() }
+
+    func updateNSView(_ mark: Mark, context _: Context) { mark.name = name }
+
+    final class Mark: NSView {
+        var name = "" { didSet { if name != oldValue { nameListOnceInstalled() } } }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            nameListOnceInstalled()
+        }
+
+        private func nameListOnceInstalled() {
+            Task { [weak self] in
+                guard let self, window != nil else { return }
+                sequence(first: self as NSView, next: \.superview).lazy.compactMap(Self.list).first?
+                    .setAccessibilityLabel(name)
+            }
+        }
+
+        private static func list(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table is ConversationTable ? nil : table }
+            return view.subviews.lazy.compactMap(list).first
+        }
     }
 }

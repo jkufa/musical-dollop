@@ -57,7 +57,7 @@ struct PaletteRenderingTests {
                     .settle, selected: selected, appearance: .suggested(for: "Travel"), action: { () }
                 )
                 .overlay {
-                    Swatches([selected ? colors.commandSelection.detail : colors.secondaryText, colors.text])
+                    Swatches([selected ? colors.commandSelection.detail : colors.floating.detail, colors.text])
                 }
             }
         }
@@ -75,8 +75,7 @@ struct PaletteRenderingTests {
         #expect(outline.contrast(with: fill) >= 3, context)
         #expect(outline.contrast(with: material) >= 3, context)
         #expect(selected.allSatisfy { $0.contrast(with: fill) >= 4.5 }, context)
-        #expect(scene.usesSystemSecondaryInLight || ordinary[0].contrast(with: material) >= 4.5, context)
-        #expect(ordinary[1].contrast(with: material) >= 4.5, context)
+        #expect(ordinary.allSatisfy { $0.contrast(with: material) >= 4.5 }, context)
     }
 
     @Test(arguments: PaletteScene.all)
@@ -121,7 +120,7 @@ struct PaletteRenderingTests {
         let content = NoticeToast(
             notice: MailNotice("Settled"), dismiss: { () },
             actions: {
-                Swatches([.tint, colors.text, colors.problemSymbol, colors.secondaryText])
+                Swatches([colors.floating.action, colors.text, colors.problemSymbol, colors.floating.detail])
             })
         let size = CGSize(width: 320, height: 70)
         let image = try scene.image(of: content, palette: palette, size: size)
@@ -131,7 +130,7 @@ struct PaletteRenderingTests {
         #expect(sampled[0].contrast(with: material) >= 4.5, context)
         #expect(sampled[1].contrast(with: material) >= 4.5, context)
         #expect(sampled[2].contrast(with: material) >= 3, context)
-        #expect(scene.usesSystemSecondaryInLight || sampled[3].contrast(with: material) >= 4.5, context)
+        #expect(sampled[3].contrast(with: material) >= 4.5, context)
     }
 
     @Test(arguments: PaletteScene.all)

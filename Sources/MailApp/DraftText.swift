@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DraftText: NSViewRepresentable {
     let editor: DraftEditor
+    let opens: Bool
     let covered: Bool
     @Environment(\.mailTheme) private var theme
 
@@ -10,25 +11,49 @@ struct DraftText: NSViewRepresentable {
         Coordinator(editor)
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let text = editor.bodyView
-        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: text.frame.size))
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        if text.font != theme.editorFont { text.font = theme.editorFont }
-        text.delegate = context.coordinator
-        text.covered = covered
-        text.focusOnOpen = editor.draft.threadID != nil || !editor.draft.recipient.isEmpty
-        scroll.documentView = text
-        text.setFrameSize(NSSize(width: scroll.contentSize.width, height: text.frame.height))
-        return scroll
+    func makeNSView(context: Context) -> BodyScroll {
+        BodyScroll(editor, opens: opens, delegate: context.coordinator)
     }
 
-    func updateNSView(_ scroll: NSScrollView, context _: Context) {
-        guard let text = scroll.documentView as? BodyView else { return }
+    func updateNSView(_: BodyScroll, context _: Context) {
+        let text = editor.bodyView
         text.covered = covered
         if text.font != theme.editorFont { text.font = theme.editorFont }
+    }
+
+    final class BodyScroll: NSScrollView {
+        private let editor: DraftEditor
+        private let opens: Bool
+        private weak var textDelegate: Coordinator?
+
+        init(_ editor: DraftEditor, opens: Bool, delegate: Coordinator) {
+            self.editor = editor
+            self.opens = opens
+            textDelegate = delegate
+            super.init(frame: .zero)
+            drawsBackground = false
+            hasVerticalScroller = true
+            autohidesScrollers = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) {
+            nil
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { takeSharedBody() }
+        }
+
+        private func takeSharedBody() {
+            let text = editor.bodyView
+            guard documentView !== text else { return }
+            text.delegate = textDelegate
+            text.focusOnOpen = opens
+            documentView = text
+            text.setFrameSize(NSSize(width: contentSize.width, height: text.frame.height))
+        }
     }
 
     final class BodyView: NSTextView {

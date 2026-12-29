@@ -5,25 +5,32 @@ import UniformTypeIdentifiers
 struct MailboxStatus: View {
     let workspace: Workspace
     let mailbox: ConnectedMailbox
+    @Environment(\.mailTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(verbatim: workspace.sender).lineLimit(1).truncationMode(.middle).help(workspace.sender)
-                Spacer(minLength: 2)
+            HStack(spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: workspace.sender).lineLimit(1).truncationMode(.middle).help(workspace.sender)
+                    if mailbox.problem == nil, let last = mailbox.lastChecked {
+                        Text("Updated \(last, style: .time)")
+                    }
+                }
+                Spacer(minLength: 0)
                 if mailbox.refreshing {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).frame(width: theme.toolTarget, height: theme.toolTarget)
+                        .accessibilityLabel("Refreshing mail")
                 } else {
                     Button("Refresh Mail", systemImage: "arrow.clockwise") { workspace.refreshMail() }
-                        .labelStyle(.iconOnly).buttonStyle(.plain).help("Refresh Mail (⌥⌘R)")
+                        .buttonStyle(ToolbarIconStyle()).help("Refresh Mail (⌥⌘R)")
                 }
             }
             if let problem = mailbox.problem {
-                Text(problem).fixedSize(horizontal: false, vertical: true)
-            } else if let last = mailbox.lastChecked {
-                Text("Updated \(last, style: .time)")
+                Text(problem).fixedSize(horizontal: false, vertical: true).padding(.trailing, 9)
             }
-        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.bottom, 10)
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .padding(.leading, 18).padding(.trailing, 9).padding(.bottom, 8)
     }
 }
 
@@ -39,8 +46,16 @@ struct AccountsView: View {
     @State private var forgotten: MailProvider?
     @State private var ruleDraft: RuleDraft?
     @State private var ruleSpace: MailSpace?
+    @State private var attempted: MailProvider?
+    @FocusState private var focused: SendingControl?
+
+    private struct SendingControl: Hashable { let provider: MailProvider }
 
     private var editing: Bool { editingAlias || editingJev != nil }
+
+    private var needsAttention: MailProvider? {
+        attempted ?? accounts.providers.first(where: accounts.unavailable.contains)
+    }
 
     var body: some View {
         Group {
@@ -65,7 +80,23 @@ struct AccountsView: View {
             .padding(.vertical, 14)
             Divider()
             switch accounts.section {
-            case .accounts: ScrollView { accountList.padding(24) }
+            case .accounts:
+                ScrollViewReader { list in
+                    ScrollView { accountList.padding(SettingsSection.inset) }
+                        .onChange(of: accounts.problem, initial: true) {
+                            if let provider = accounts.requestedSending {
+                                list.scrollTo(SendingControl(provider: provider), anchor: .center)
+                            } else if accounts.problem != nil, let needsAttention {
+                                list.scrollTo(needsAttention)
+                            }
+                        }
+                        .onceSheetTakesKeyboard {
+                            guard let provider = accounts.requestedSending else { return }
+                            focused = SendingControl(provider: provider)
+                            accounts.finishShowingSending()
+                        }
+                }
+                if let problem = accounts.problem { SettingsProblem(message: problem) }
             case .rules: RulesPane(accounts: accounts, draft: $ruleDraft, chosen: $ruleSpace)
             }
             if ruleDraft == nil {
@@ -113,7 +144,7 @@ struct AccountsView: View {
     }
 
     private var accountList: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if accounts.isPreview {
                 Text("This preview uses synthetic mail only. Sending and Delight suggestions are off.")
             } else {
@@ -139,15 +170,20 @@ struct AccountsView: View {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(provider.rawValue + " · " + provider.space.rawValue).font(.headline)
+                            .accessibilityAddTraits(.isHeader)
                         if let workspace = accounts.connected[provider.space], let mailbox = workspace.connection {
                             connected(workspace, mailbox: mailbox)
                         } else if accounts.isPreview {
                             Button("Connect Synthetic Account") {
                                 connect(provider) { try await accounts.connectSynthetic(provider) }
                             }
+                            .accessibilityLabel("Connect Synthetic Account for \(provider.rawValue)")
                             .disabled(task != nil)
                         } else if accounts.unavailable.contains(provider) {
                             Button("Remove unavailable login from Keychain…") { forgotten = provider }
+                                .accessibilityLabel(
+                                    "Remove unavailable login from Keychain for \(provider.rawValue)"
+                                )
                                 .disabled(task != nil)
                         } else if provider == .gmail {
                             Button("Choose Google Desktop client JSON…") { choosingClient = true }
@@ -172,7 +208,6 @@ struct AccountsView: View {
                 Text("Sending starts paused at launch. Keep Delight open to send. Logins stay in Keychain.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if let problem = accounts.problem { ProblemLabel(problem) }
         }
     }
 
@@ -185,7 +220,7 @@ struct AccountsView: View {
             Spacer()
             Button("Done") { accounts.presented = false }.keyboardShortcut(.cancelAction)
         }.disabled(task != nil || editing)
-            .padding(.horizontal, 24).padding(.vertical, 14)
+            .padding(.horizontal, SettingsSection.inset).padding(.vertical, 14)
     }
 
     private var appleLogin: some View {
@@ -210,24 +245,30 @@ struct AccountsView: View {
     private func connected(_ workspace: Workspace, mailbox: ConnectedMailbox) -> some View {
         @Bindable var mailbox = mailbox
         let queued = workspace.session.outbox.count { $0.state == .queued }
+        let provider = mailbox.identity.provider
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(verbatim: workspace.sender).lineLimit(1).truncationMode(.middle)
+                    .help(workspace.sender)
                 Spacer()
                 Button("Open") {
                     accounts.select(workspace)
                     accounts.presented = false
                 }
+                .accessibilityLabel("Open \(provider.rawValue)")
                 Button("Disconnect…") { removal = workspace }
+                    .accessibilityLabel("Disconnect \(provider.rawValue)")
                     .disabled(queued > 0 || mailbox.sending != nil)
             }.disabled(editing)
-            ImagePreferences(workspace: workspace)
             if !accounts.isPreview {
-                if mailbox.identity.provider == .iCloud {
+                if provider == .iCloud {
                     AliasField(accounts: accounts, workspace: workspace, mailbox: mailbox, editing: $editingAlias)
                         .disabled(queued > 0 || mailbox.sending != nil || editingJev != nil)
                 }
                 Toggle("Enable real sending for this session", isOn: $mailbox.sendingEnabled)
+                    .accessibilityLabel("Enable real sending for this session from \(provider.rawValue)")
+                    .focused($focused, equals: SendingControl(provider: provider))
+                    .id(SendingControl(provider: provider))
                     .disabled(mailbox.sending != nil || editing)
                 if queued > 0 {
                     Text(
@@ -235,17 +276,17 @@ struct AccountsView: View {
                             + " Enabling sending resumes delivery."
                     ).font(.caption)
                 }
-                if let settings = workspace.jevSettings {
-                    let provider = mailbox.identity.provider
-                    Divider()
-                    JevConsent(
-                        settings: settings, problem: workspace.jevProblem,
-                        editing: Binding(
-                            get: { editingJev == provider },
-                            set: { editingJev = $0 ? provider : nil })
-                    )
-                    .disabled(editingAlias || (editingJev != nil && editingJev != provider))
-                }
+            }
+            ImagePreferences(workspace: workspace)
+            if let settings = workspace.jevSettings {
+                Divider()
+                JevConsent(
+                    settings: settings, provider: provider, problem: workspace.jevProblem,
+                    editing: Binding(
+                        get: { editingJev == provider },
+                        set: { editingJev = $0 ? provider : nil })
+                )
+                .disabled(editingAlias || (editingJev != nil && editingJev != provider))
             }
         }.disabled(task != nil)
     }
@@ -261,6 +302,7 @@ struct AccountsView: View {
         guard task == nil else { return }
         accounts.problem = nil
         accounts.busy = provider
+        attempted = provider
         task = Task {
             defer {
                 accounts.busy = nil
@@ -323,6 +365,7 @@ private struct AliasField: View {
 
 private struct JevConsent: View {
     let settings: JevSettings
+    let provider: MailProvider
     let problem: String?
     @Binding var editing: Bool
     @State private var key = ""
@@ -354,13 +397,17 @@ private struct JevConsent: View {
     @ViewBuilder private var controls: some View {
         if !enabled && settings.mayHoldKey {
             Button("Remove Key") { turnOff() }
+                .accessibilityLabel("Remove Key for \(provider.rawValue) suggestions")
         }
         Button(enabled ? "Replace Key…" : "Set Up…") {
             failure = nil
             editing = true
         }
+        .accessibilityLabel(
+            enabled ? "Replace Key for \(provider.rawValue) suggestions" : "Set Up \(provider.rawValue) suggestions")
         if enabled {
             Button("Turn Off") { turnOff() }
+                .accessibilityLabel("Turn Off \(provider.rawValue) suggestions")
         }
     }
 

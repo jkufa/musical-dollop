@@ -1,20 +1,22 @@
 nonisolated struct SolidSelection {
     let fill: SRGB
     let ink: SRGB
+    let detailOpacity: Double
 
     init(accent: SRGB, dark: Bool, increased: Bool) {
         let takesWhite = accent.contrast(with: Self.white) >= Self.contrastNeededForWhite
-        let target = takesWhite ? (increased ? 0.095 : 0.145) : (increased ? 0.32 : 0.29)
+        let standard = takesWhite ? (dark ? Self.luminanceOverWallpaperTint : 0.145) : 0.29
+        let target = increased ? (takesWhite ? 0.095 : 0.32) : standard
         ink = takesWhite ? Self.white : Self.black
+        detailOpacity = increased ? 1 : takesWhite && dark ? 0.96 : 0.9
         fill = accent.with(
             luminance: !dark ? min(accent.luminance, target) : takesWhite ? target : max(accent.luminance, target))
     }
 
-    static func detailOpacity(increased: Bool) -> Double { increased ? 1 : 0.9 }
-
     private static let white = SRGB(gray: 255)
     private static let black = SRGB(gray: 0)
     private static let contrastNeededForWhite = 3.0
+    private static let luminanceOverWallpaperTint = 0.165
 }
 
 extension SRGB {

@@ -284,6 +284,133 @@ extension HotkeyTests {
         #expect(workspace.session.mail.lastFiled != nil)
     }
 
+    @Test(
+        arguments: [false, true],
+        [(false, 0), (false, 1), (false, 2), (true, 0), (true, 1), (true, 2), (true, 3), (true, 4)])
+    func laterTypingStaysWhereFastTabsLeftIt(
+        besideReply: Bool, stop: (copies: Bool, tabs: Int)
+    ) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        let workspace = app.workspace
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        if besideReply { try app.queue("r", 15, .command) }
+        try app.queue("n", 45, .command)
+        let message = try #require(workspace.editor)
+        message.extraFields = stop.copies
+        for _ in 0..<stop.tabs { try app.type("\t", 48) }
+        try app.type("e", 14)
+        await app.settle()
+
+        let fields: [KeyPath<Draft, String>] =
+            [\.recipient] + (stop.copies ? [\.copies, \.blindCopies] : []) + [\.subject, \.body]
+        #expect(message.draft[keyPath: fields[stop.tabs]] == "e" && app.accessibilityFocusedText == "e")
+        try app.type("n", 45)
+        await app.settle()
+        #expect(fields.map { message.draft[keyPath: $0] } == fields.indices.map { $0 == stop.tabs ? "en" : "" })
+        #expect(app.accessibilityFocusedText == "en")
+        #expect(message.editingHeader == (stop.tabs < fields.count - 1))
+        #expect(workspace.editor === message && !workspace.palette)
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    enum ComposerOrigin: CaseIterable { case inbox, reply, search, drafts }
+
+    @Test(arguments: ComposerOrigin.allCases, [false, true])
+    func typingImmediatelyAfterTheNewMessageCommand(origin: ComposerOrigin, tab: Bool) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let workspace = app.workspace
+        var command = MailCommand.compose
+        switch origin {
+        case .inbox: break
+        case .reply: try app.queue("r", 15, .command)
+        case .search:
+            try app.press("f", 3, .command)
+            await app.settle()
+            try app.typeInSearch("Ari")
+            await app.settle()
+        case .drafts:
+            workspace.run(.compose)
+            let draft = try #require(workspace.editor)
+            draft.draft.body = "Saved"
+            workspace.run(.fold)
+            workspace.choose(.drafts)
+            await app.settle()
+            command = .resume(draft.id)
+        }
+        workspace.run(command)
+        let editor = try #require(app.workspace.editor)
+        if tab { try app.type("\t", 48) }
+        try app.type("e", 14)
+        await app.settle()
+        #expect(app.accessibilityFocusedText == "e")
+        try app.type("n", 45)
+        await app.settle()
+        #expect(editor.draft.recipient == (tab ? "" : "en"))
+        #expect(editor.draft.subject == (tab ? "en" : ""))
+        #expect(editor.draft.body == (origin == .drafts ? "Saved" : ""))
+        #expect(workspace.editor === editor && app.accessibilityFocusedText == "en")
+        #expect(workspace.session.searchText == (origin == .search ? "Ari" : ""))
+        #expect(workspace.session.mail.lastFiled == nil && workspace.session.outbox.isEmpty)
+    }
+
+    @Test func aClickInTheFocusedListTakesPriorityOverOpeningSearch() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.drawUnseen()
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        let table = try #require(app.table)
+        try app.queue("f", 3, .command)
+        let row = table.convert(table.rect(ofRow: 1), to: app.host)
+        let point = CGPoint(x: row.midX, y: row.midY)
+        let down = try app.mouse(.leftMouseDown, at: point)
+        app.window.releaseForTracking = try app.mouse(.leftMouseUp, at: point)
+        _ = try #require(app.keyMonitor).filter(down)
+        table.mouseDown(with: down)
+        app.window.releaseForTracking = nil
+        await app.settle()
+        try #require(table.selectedRow == 1)
+        #expect(app.window.firstResponder === table)
+        try app.type("j", 38)
+        await app.settle()
+        #expect(table.selectedRow == 2 && app.workspace.session.searchText.isEmpty)
+    }
+
+    @Test func laterTypingStaysInToAfterAFastShiftTab() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("n", 45, .command)
+        try app.type("\t", 48)
+        try app.type("s", 1)
+        try app.type("\u{19}", 48, .shift)
+        try app.type("e", 14)
+        await app.settle()
+        try app.type("n", 45)
+        #expect(app.workspace.editor?.draft.recipient == "en" && app.workspace.editor?.draft.subject == "s")
+        #expect(app.accessibilityFocusedText == "en")
+    }
+
+    @Test func anOpeningSearchLetsAFastTabLeave() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("f", 3, .command)
+        try app.type("\t", 48)
+        let reached = try #require(app.window.firstResponder)
+        await app.settle()
+        #expect(app.window.firstResponder === reached)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func searchKeepsItsKeysWhileTheFiledRowMoves(reduceMotion: Bool, beforeLayout: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)
@@ -495,6 +622,27 @@ extension HotkeyTests {
         #expect(app.workspace.inbox.selectedIndex == 1)
     }
 
+    @Test(arguments: [0, 1, 3, 20], [0, 1, 3, 20])
+    func thePaletteKeepsTypingThatFollowsZenAtAnySpeed(afterZen: Int, afterPalette: Int) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.window.activate()
+        try app.focus(ConversationTable.self)
+        try app.queue("z", 6, [.option, .command])
+        for _ in 0..<afterZen { await Task.yield() }
+        try app.queue("k", 40, .command)
+        for (letter, code) in [("z", UInt16(6)), ("e", 14), ("n", 45)] {
+            for _ in 0..<afterPalette { await Task.yield() }
+            try app.type(letter, code)
+        }
+        await app.settle()
+        #expect(app.workspace.zen && app.workspace.palette && app.workspace.query == "zen")
+        #expect(app.workspace.inbox.selectedIndex == 0 && app.workspace.session.mail.lastFiled == nil)
+        try app.press("\u{1b}", 53)
+        await app.settle()
+        #expect(app.workspace.zen && !app.workspace.palette)
+    }
+
     @Test(arguments: [false, true])
     func theScrimCatchesAClickOnItsFirstFrame(reduceMotion: Bool) async throws {
         let app = TestWindow(reduceMotion: reduceMotion)
@@ -565,16 +713,13 @@ extension HotkeyTests {
 }
 
 extension TestWindow {
-    fileprivate func layOut() {
+    func layOut() {
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
     }
 
-    fileprivate func settle() async {
-        for _ in 0..<20 {
-            await Task.yield()
-            layOut()
-        }
+    fileprivate var accessibilityFocusedText: String? {
+        (window.accessibilityFocusedUIElement as? any NSAccessibilityProtocol)?.accessibilityValue() as? String
     }
 
     fileprivate func pressAndLayOut(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
@@ -587,7 +732,7 @@ extension TestWindow {
 
     fileprivate func view(at point: CGPoint) -> NSView? { host.hitTest(host.convert(point, to: host.superview)) }
 
-    fileprivate func click(at point: CGPoint) async throws {
+    func click(at point: CGPoint) async throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.sendEvent(try mouse(type, at: point))
             RunLoop.letSwiftUIApplyPendingState()
@@ -595,7 +740,7 @@ extension TestWindow {
         await settle()
     }
 
-    fileprivate func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
         try #require(
             NSEvent.mouseEvent(
                 with: type, location: host.convert(point, to: nil), modifierFlags: [],
@@ -603,8 +748,8 @@ extension TestWindow {
                 eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
     }
 
-    fileprivate func type(_ key: String, _ code: UInt16) throws {
-        let event = try event(key, code, [])
+    func type(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws {
+        let event = try event(key, code, flags)
         NSApp.sendEvent(event)
         window.sendEvent(event)
     }
