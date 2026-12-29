@@ -89,18 +89,59 @@ struct ToastStack<Content: View>: View {
 }
 
 struct ToastAction: View {
+    static let clearance: CGFloat = 4
     let title: String
     let action: () -> Void
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            ToastActionTitle(title: title)
+                .padding(.horizontal, Self.clearance)
                 .frame(minHeight: theme.toolTarget)
                 .contentShape(.rect)
         }
-        .foregroundStyle(theme.colors.floating.action)
         .fixedSize()
+        .padding(.horizontal, -Self.clearance)
+    }
+}
+
+private struct ToastActionTitle: View {
+    let title: String
+    @Environment(\.toastButtonPressed) private var pressed
+    @Environment(\.mailTheme) private var theme
+
+    var body: some View {
+        let color = theme.colors.floating.action
+        Text(title).foregroundStyle(pressed ? color.strengthened : color)
+    }
+}
+
+extension ContrastStyle {
+    fileprivate var strengthened: Self {
+        Self(standard: standard.mix(with: .primary, by: 0.5), increased: increased.mix(with: .primary, by: 0.5))
+    }
+}
+
+private struct ToastButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTheme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        let legibleStrength = scheme == .dark ? 0.6 : 1
+        configuration.label
+            .environment(\.toastButtonPressed, configuration.isPressed)
+            .background {
+                shape.fill(theme.colors.floating.pressed).opacity(configuration.isPressed ? legibleStrength : 0)
+            }
+            .contentShape(.focusEffect, shape)
+    }
+}
+
+private struct ToastMenuStyle: MenuStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Menu(configuration).buttonStyle(.borderless)
     }
 }
 
@@ -162,6 +203,7 @@ private struct ToastLabel: ViewModifier {
 
 extension EnvironmentValues {
     @Entry fileprivate var toastChangesInPlace = false
+    @Entry fileprivate var toastButtonPressed = false
 }
 
 extension View {
@@ -173,7 +215,8 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return
             self
-            .buttonStyle(.borderless)
+            .buttonStyle(ToastButtonStyle())
+            .menuStyle(ToastMenuStyle())
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background {
