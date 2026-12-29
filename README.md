@@ -480,6 +480,8 @@ while we test how the app feels to use.
 
 The [SwiftUI design system guide](docs/design-system.md) shows how to divide presentation work
 between the theme, reusable components and screens. It follows a density change into AppKit.
+In the design playground, custom palettes use a more opaque background behind commands and
+notifications to keep actions readable over light and dark mail.
 
 The [delivery plan](docs/delivery-plan.md) defines what to build first, what to demonstrate
 and where to pause for product decisions.

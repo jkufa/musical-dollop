@@ -100,7 +100,9 @@ struct MailColors {
 
     var floating: FloatingColors {
         FloatingColors(
-            backing: listBackground.opacity(standard: 0.7, increased: 0.85),
+            backing: palette == nil
+                ? listBackground.opacity(standard: 0.7, increased: 0.85)
+                : listBackground.opacity(standard: 0.94, increased: 0.96),
             detail: detail,
             action: replacement(.toastAction)
                 ?? ContrastStyle(

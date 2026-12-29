@@ -256,13 +256,16 @@ struct ToastTests {
     }
 
     @Test(arguments: SeededToast.all)
-    fileprivate func pressedActionsStayReadableInSeededPalettes(_ toast: SeededToast) throws {
+    fileprivate func actionsStayReadableBeforeAndDuringPressInSeededPalettes(_ toast: SeededToast) throws {
         let workspace = Workspace()
         let toasts = ToastSurface(
             workspace, reduceMotion: true, over: toast.backdrop, variant: toast.variant, palette: try toast.palette())
         defer { toasts.close() }
         toasts.receiveClicks()
         workspace.run(.settle)
+        let action = try #require(toasts.drawnFrame(of: "Undo settle"))
+        let resting = try toasts.image().textContrast(in: action)
+        #expect(resting >= 4.5)
         #expect(try toasts.contrastWhilePressing("Undo settle") >= 4.5)
         #expect(try toasts.contrastWhilePressing("Dismiss") >= 3)
     }

@@ -25,7 +25,7 @@ Circle().fill(colors.unread)
 | `inboxRow(_:).text` | `.primary` for the sender and subject. White or black on the solid fill. | The same |
 | `inboxRow(_:).detail` | `.primary` at 78% for the preview, timestamp and counts. The text color at 90% on the solid fill. | Full strength |
 | `commandSelection` | Accent at 14% for the fill, and mixed 40% toward `.primary` for the outline. Detail is `.primary` at 78%. | Fill at 20%. Outline is mixed 60%. Detail is `.primary`. |
-| `floating.backing` | `listBackground` at 70%, between the material and its text. | 85% |
+| `floating.backing` | `listBackground` at 70% between the material and its text, or 94% with a custom palette. | 85%, or 96% with a custom palette |
 | `floating.detail` | `.primary` at 78% for command hints and quiet text in the palette and toasts. | Full strength |
 | `floating.action` | Accent mixed 55% toward `.primary` for actions in a toast. | Mixed 75% |
 | `floating.hover` and `floating.pressed` | `.primary` at 5% and 12%. | 8% and 20% |
@@ -75,6 +75,12 @@ command and a press both stand out from it.
 Drawing the material as a shape also turns off vibrancy for the text and fills above it. With vibrancy, a
 `.quinary` hover became a bright slab in light mode and a black one in dark mode. Use `floating.detail` for quiet
 text here. `.secondary` can fall below 4.5:1 over HTML mail.
+
+The playground uses one action tint for links and notifications. Its custom palettes need
+more backing over mail than the system accent does. With a `#686868` seed, a black message
+showed through a light notification enough to push Undo below 4.5:1. The stronger backing
+keeps the chosen tint. On press, the text moves halfway toward `.primary` to stay legible
+against the pressed fill. In dark mode the fill uses 60% of its usual strength.
 
 **Sidebar.** Mailboxes and categories share one `navigationSelection` background.
 
