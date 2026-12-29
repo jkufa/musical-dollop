@@ -220,8 +220,9 @@ struct ReadingPlaceTests {
         try #require(abs(try await app.markTopFromPage() - 100) < 1)
         let place = try await app.markTopInWindow()
         for command in Self.changesWhileReplying {
+            let before = app.extent
             app.workspace.run(command)
-            try await app.settle(after: command)
+            try await app.settle(after: command, from: before)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             let top = try await app.markTopInWindow()
@@ -229,8 +230,9 @@ struct ReadingPlaceTests {
         }
         app.scroll(to: app.end)
         for command in Self.changesWhileReplying {
+            let before = app.extent
             app.workspace.run(command)
-            try await app.settle(after: command)
+            try await app.settle(after: command, from: before)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             #expect(abs(app.offset - app.end) <= 1, "\(command), offset \(app.offset) of \(app.end)")
@@ -257,8 +259,9 @@ struct ReadingPlaceTests {
         }
         let placeInTheDark = try await app.markTopInWindow()
         for command in Self.changesWhileReplying {
+            let before = app.extent
             app.workspace.run(command)
-            try await app.settle(after: command)
+            try await app.settle(after: command, from: before)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             if edge == .bottom {
@@ -288,12 +291,13 @@ struct ReadingPlaceTests {
         let (offset, viewport, reply) = try (app.offset, app.scroll.frame, app.reply)
         let returning = [MailCommand.space(.personal), .space(.work)]
         for command in [.fold, .reply] + returning + returning + [.zen, .zen] {
+            let before = app.extent
             workspace.run(command)
             for frame in 0..<5 where command == .space(.work) {
                 try await app.nextFrame()
                 #expect(try app.reply == reply, "Frame \(frame)")
             }
-            try await app.settle(after: command)
+            try await app.settle(after: command, from: before)
             guard workspace.space == .work, workspace.editor != nil, !workspace.zen else { continue }
             try await app.settle { app.end > 3_000 }
             #expect(try app.scroll.frame == viewport, "\(command)")
@@ -797,6 +801,7 @@ extension MailThread {
 private final class ReadingWindow {
     nonisolated static let mark = String(repeating: "█", count: 12)
     private static let pageOverlap: CGFloat = 40
+    private static let longestWebKitReflow = Duration.seconds(15)
     let app: TestWindow
     var workspace: Workspace { app.workspace }
     private let size: CGSize
@@ -886,36 +891,58 @@ private final class ReadingWindow {
             steady = bounds == last && laidOut ? steady + 1 : 0
             last = bounds
         }
-        let width = (try? scroll.frame.width) ?? 0
-        try #require(
-            steady == 6, "Offset \(offset) of \(end), reader \(width) wide", sourceLocation: sourceLocation)
+        try #require(steady == 6, "\(extent)", sourceLocation: sourceLocation)
     }
 
-    func settle(after command: MailCommand, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    func settle(
+        after command: MailCommand, from before: Extent, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
         guard command == .zen else { return try await settle(sourceLocation: sourceLocation) }
-        try await waitForPageToAnswerAtNewWidth()
-        try await settle(
-            until: {
-                let pageFits = try await pageFitsReader()
-                return try pageFits && readerFitsZen
-            }, sourceLocation: sourceLocation)
+        try #require(workspace.zen != before.zen, "Zen didn’t change", sourceLocation: sourceLocation)
+        try await waitForReflow(from: before, sourceLocation: sourceLocation)
+        try await settle(until: { hasReflowed(from: before) }, sourceLocation: sourceLocation)
     }
 
-    private func waitForPageToAnswerAtNewWidth() async throws {
-        for _ in 0..<100 where try !readerFitsZen { try await nextFrame() }
-        _ = try await pageFitsReader()
+    private func waitForReflow(from before: Extent, sourceLocation: SourceLocation) async throws {
+        let deadline = ContinuousClock.now + Self.longestWebKitReflow
+        while !hasReflowed(from: before), ContinuousClock.now < deadline {
+            try await nextFrame()
+            deliverResizeToHiddenPage()
+        }
+        try #require(
+            hasReflowed(from: before), "Zen \(workspace.zen), \(extent), before \(before)",
+            sourceLocation: sourceLocation)
     }
 
-    private var readerFitsZen: Bool {
-        get throws { try (scroll.frame.width >= size.width - 1) == workspace.zen }
+    private func deliverResizeToHiddenPage() {
+        guard let reader = try? scroll, let page = webView(in: reader) else { return }
+        page.evaluateJavaScript("0", in: nil, in: .defaultClient)
     }
 
-    private func pageFitsReader() async throws -> Bool {
-        guard let page = try webView(in: scroll) else { return true }
-        let script = "[innerWidth, Math.ceil(document.body.firstElementChild.getBoundingClientRect().height)]"
-        let value = try await page.evaluateJavaScript(script, contentWorld: .defaultClient)
-        let laidOut = try #require(value as? [Double])
-        return abs(laidOut[0] - page.bounds.width) < 1 && abs(laidOut[1] - page.bounds.height) < 1
+    private func hasReflowed(from before: Extent) -> Bool {
+        let now = extent
+        let fillsWindow = now.width >= size.width - 1
+        guard fillsWindow == workspace.zen, now.end != before.end else { return false }
+        guard case .html = workspace.inbox.selected?.latest.body else { return true }
+        guard let page = now.page, let pageBefore = before.page else { return false }
+        let theme = MailTheme(density: .comfortable)
+        let column = min(theme.readerWidth, now.width - 2 * theme.readerInset)
+        return abs(page.width - column) < 1 && page.height != pageBefore.height
+    }
+
+    struct Extent {
+        let zen: Bool
+        let offset: CGFloat
+        let end: CGFloat
+        let width: CGFloat
+        let page: CGSize?
+    }
+
+    var extent: Extent {
+        let reader = try? scroll
+        return Extent(
+            zen: workspace.zen, offset: offset, end: end, width: reader?.frame.width ?? 0,
+            page: reader.flatMap { webView(in: $0) }?.frame.size)
     }
 
     func layOut() {
