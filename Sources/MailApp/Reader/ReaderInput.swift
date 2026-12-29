@@ -534,24 +534,37 @@ nonisolated struct ReaderInput: Equatable {
               const level = luminance(ink);
               return Math.max((level + 0.05) / (lightest + 0.05), (darkest + 0.05) / (level + 0.05), 1);
             };
-            const choices = [system, ...inks];
-            const ink = choices.find(ink => contrast(ink) >= 4.5) ??
-              choices.reduce((best, ink) => contrast(ink) > contrast(best) ? ink : best);
+            // When more than one color might be behind the words, only take an ink that suits them all.
+            const ink = [system, ...inks].find(ink => contrast(ink) >= 4.5) ?? system;
             chosenInks.set(key, ink);
             return ink;
           };
+          const isClear = color => /^rgba.*, 0\\)$/.test(color);
+          const colorsIn = value => value.match(/rgba?\\([^)]*\\)/g) ?? [];
           const readLayer = (element, below) => {
             const style = getComputedStyle(element);
             const {backgroundColor: color, backgroundImage: image, visibility} = style;
-            const isClear = visibility !== 'visible' || (image === 'none' && /^rgba.*, 0\\)$/.test(color));
+            // Table columns paint behind the rows but have no boxes to measure, so any of them might be behind a cell.
+            const columns = element.localName !== 'table' ? [] :
+              [...element.querySelectorAll(':scope > colgroup, :scope > colgroup > col')]
+                .map(column => getComputedStyle(column))
+                .flatMap(column => colorsIn(column.backgroundColor + column.backgroundImage))
+                .filter(color => !isClear(color));
+            const isEmpty = visibility !== 'visible' || (image === 'none' && isClear(color) && !columns.length);
             const area = crop(element);
-            if (isClear && !area) return below;
-            const sizes = style.backgroundSize.split(', ');
+            if (isEmpty && !area) return below;
+            const [sizes, positions, repeats] = [style.backgroundSize, style.backgroundPosition, style.backgroundRepeat]
+              .map(list => list.split(', '));
             const gradients = image.split(/, (?=none|[a-z-]+-gradient)/).map((gradient, i) => ({
-              stops: gradient.match(/rgba?\\([^)]*\\)/g) ?? [],
-              isFull: /^(auto|cover|contain|100%( 100%| auto)?)$/.test(sizes[i % sizes.length])
-            })).filter(({stops}) => stops.length);
-            return {area, boxes: isClear ? [] : [...element.getClientRects()], color, gradients, below};
+              stops: colorsIn(gradient),
+              isFull: repeats[i % repeats.length] === 'repeat' ||
+                (/^(auto|cover|contain|100%( 100%| auto)?)$/.test(sizes[i % sizes.length]) &&
+                  !/[1-9][0-9.]*px/.test(positions[i % positions.length]))
+            }));
+            const fills = [{stops: columns, isFull: false}, ...gradients].filter(({stops}) => stops.length);
+            // A row also paints behind the part of a cell that reaches into the rows below.
+            const isRow = element.localName === 'tr';
+            return {area, isRow, boxes: isEmpty ? [] : [...element.getClientRects()], color, fills, below};
           };
           // Find the darkest and lightest colors that can show at a spot.
           const backingsAt = ({x, y}, layer, canvas) => {
@@ -561,9 +574,9 @@ nonisolated struct ReaderInput: Equatable {
             const spot = {x: Math.min(Math.max(x, left), right), y: Math.min(Math.max(y, top), bottom)};
             const below = () => backingsAt(spot, layer.below, canvas);
             const isBehind = box => contains(box, {left: spot.x, right: spot.x, top: spot.y, bottom: spot.y});
-            if (!layer.boxes.some(isBehind)) return below();
+            if (!layer.boxes.some(box => layer.isRow || isBehind(box))) return below();
             const behind = layer.color.startsWith('rgba') ? below() : [undefined];
-            return layer.gradients.reduceRight((under, {stops, isFull}) => {
+            return layer.fills.reduceRight((under, {stops, isFull}) => {
               const painted = stops.flatMap(stop => under.map(color => blend(stop, color)));
               return extremes(isFull ? painted : [...painted, ...under]);
             }, extremes(behind.map(color => blend(layer.color, color))));
@@ -597,7 +610,7 @@ nonisolated struct ReaderInput: Equatable {
               return isApart ? 'none' : lineUnder(element.parentElement, link);
             };
             const visit = (element, inherited, link) => {
-              if (!element.childElementCount && !layerOf(element)) return;
+              if (inherited === system && !element.childElementCount && !layerOf(element)) return;
               if (!getComputedStyle(element).color.startsWith('color(')) return;
               const spot = spotOf(element);
               const ink = spot ? inkOn(backingsAt(spot, spot.layer, canvas), system) : inherited;
