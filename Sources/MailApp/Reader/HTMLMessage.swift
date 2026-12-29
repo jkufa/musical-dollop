@@ -358,25 +358,25 @@ final class LinkRing: NSView {
         private static let contrastBetweenEdges = contrastWithAnyBackground * contrastWithAnyBackground
         private static let white = SRGB(gray: 255)
         private static let black = SRGB(gray: 0)
-        private static let lightMail = SRGB(gray: 245)
-        private static let darkMail = SRGB(gray: 37)
+        private static let dimmestLightMail = SRGB(gray: 221)
+        private static let brightestDarkMail = SRGB(gray: 51)
 
         let inner, middle, outer: SRGB
 
         init(accent: SRGB, dark: Bool, increased: Bool) {
             let (near, far) = dark ? (Self.black, Self.white) : (Self.white, Self.black)
             let onLightMail = Self.shade(
-                accent, toward: Self.black, until: Self.contrastWithAnyBackground, with: Self.lightMail)
+                accent, toward: Self.black, until: Self.contrastWithAnyBackground, with: Self.dimmestLightMail)
             inner = near
             middle = Self.shade(
-                onLightMail, toward: Self.white, until: Self.contrastWithAnyBackground, with: Self.darkMail)
+                onLightMail, toward: Self.white, until: Self.contrastWithAnyBackground, with: Self.brightestDarkMail)
             outer = increased ? far : Self.shade(accent, toward: far, until: Self.contrastBetweenEdges, with: near)
         }
 
         private static func shade(
             _ color: SRGB, toward end: SRGB, until contrast: Double, with background: SRGB
         ) -> SRGB {
-            stride(from: 0, to: 1, by: 0.02).lazy
+            stride(from: 0, to: 1, by: 0.005).lazy
                 .map { PaletteColor(end, opacity: $0).composited(over: color) }
                 .first { $0.contrast(with: background) >= contrast } ?? end
         }
@@ -388,29 +388,29 @@ final class LinkRing: NSView {
     nonisolated static let reach = gap + width
     nonisolated static let margin: CGFloat = 8
     nonisolated static let mostShapes = 64
-    private var link: CGPath?
+    private var shapes: [Shape] = []
 
     override var isFlipped: Bool { true }
 
     override func hitTest(_: NSPoint) -> NSView? { nil }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
 
     func surround(_ shapes: [Shape]) {
         isHidden = shapes.isEmpty
         guard !shapes.isEmpty else { return }
         setAccessibilityElement(false)
         frame = shapes.reduce(CGRect.null) { $0.union($1.box) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
-        link = shapes.reduce(into: CGMutablePath()) { path, shape in
-            let side = backingAlignedRect(
-                shape.ringed.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
-            ).insetBy(dx: -Self.gap, dy: -Self.gap)
-            let corner = min(shape.corner, side.width / 2, side.height / 2)
-            path.addRoundedRect(in: side, cornerWidth: corner, cornerHeight: corner)
-        }
+        self.shapes = shapes
         needsDisplay = true
     }
 
     override func draw(_: NSRect) {
-        guard let link, let context = NSGraphicsContext.current?.cgContext else { return }
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let link = linkOnWholePixels()
         let reader = superview?.superview ?? self
         let tones = tones(for: reader.effectiveAppearance)
         let strokesFromOutside = [
@@ -431,6 +431,16 @@ final class LinkRing: NSView {
     private var innerEdgeInWholePixels: CGFloat {
         let scale = window?.backingScaleFactor ?? 2
         return ((Self.gap + Self.edge) * scale).rounded(.up) / scale - Self.gap
+    }
+
+    private func linkOnWholePixels() -> CGPath {
+        shapes.reduce(into: CGMutablePath()) { path, shape in
+            let side = backingAlignedRect(
+                shape.ringed.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
+            ).insetBy(dx: -Self.gap, dy: -Self.gap)
+            let corner = min(shape.corner, side.width / 2, side.height / 2)
+            path.addRoundedRect(in: side, cornerWidth: corner, cornerHeight: corner)
+        }
     }
 
     private func cutOut(_ link: CGPath, from context: CGContext) {
