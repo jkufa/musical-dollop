@@ -9,6 +9,7 @@ import WebKit
 @Suite(.serialized)
 struct LinkInkTests {
     private nonisolated static let link = "<a href='https://example.org/open'>Read the story</a>"
+    private nonisolated static let anchor = "<a href='https://example.org'>"
     private nonisolated static let story =
         "<b>The reading room</b><p>At first light the bakery is already open.</p>\(link)"
     private static let day = "rgb(0, 0, 238)"
@@ -17,10 +18,12 @@ struct LinkInkTests {
     struct Letter: CustomTestStringConvertible, Sendable {
         let testDescription: String
         let markup: String
+        let words: String
 
-        init(_ testDescription: String, _ markup: String) {
+        init(_ testDescription: String, _ markup: String, words: String = "a") {
             self.testDescription = testDescription
             self.markup = markup
+            self.words = words
         }
     }
 
@@ -65,11 +68,56 @@ struct LinkInkTests {
             "<div style='background:rgba(0,0,0,.8);color:#fff;padding:16px'>\(story)</div>"),
     ]
 
-    @Test(arguments: backed, [false, true])
+    private nonisolated static let labels = [
+        Letter(
+            "dark label on a white page",
+            "<div style='background:#fff'>\(anchor)<span style='background:#20354a'>Browse maps</span></a></div>",
+            words: "a span"),
+        Letter(
+            "dark label in plain mail", "<p>Hello</p>\(anchor)<b style='background:#004d45'>Browse maps</b></a>",
+            words: "a b"),
+        Letter(
+            "words beside a white label",
+            "<div style='background:#333'>\(anchor)<b>Read</b> <span style='background:#fff'>now</span></a></div>",
+            words: "a b"),
+        Letter(
+            "white label beside words",
+            "<div style='background:#333'>\(anchor)<b>Read</b> <span style='background:#fff'>now</span></a></div>",
+            words: "a span"),
+        Letter(
+            "white label before the link’s own words",
+            "<div style='background:#333'>\(anchor)<i style='background:#fff'>New</i> <b>read</b> it</a></div>",
+            words: "a b"),
+        Letter(
+            "dark label inside a white label",
+            "<div style='background:#333'>\(anchor)Read <span style='background:#fff'>the "
+                + "<b style='background:#004d45'>news</b></span></a></div>",
+            words: "a b"),
+        Letter(
+            "name of a blocked picture",
+            "<div style='background:#004d45;padding:16px'>\(anchor)"
+                + "<img src='https://images.example.org/shop' alt='Shop now' width='200' height='40'></a></div>",
+            words: "a img"),
+        Letter(
+            "dark gradient declared apart from a white fill",
+            "<style>.card{background-image:linear-gradient(#004d45,#20354a)}</style>"
+                + "<div class='card' style='background-color:#fff;padding:16px'>\(link)</div>"),
+        Letter(
+            "dark fill under a stripe",
+            "<div style='background:linear-gradient(#06c,#06c) no-repeat 0 100%/100% 2px,#20354a;padding:16px'>"
+                + "\(link)</div>"),
+        Letter(
+            "translucent layers",
+            "<div style='background:#fff'><div style='background:rgba(0,0,0,.6)'>"
+                + "<div style='background:rgba(0,0,0,.6);padding:16px'>\(link)</div></div></div>"),
+    ]
+
+    @Test(arguments: backed + labels, [false, true])
     func linksWithoutAColorStandOutFromTheirBacking(letter: Letter, dark: Bool) async throws {
         let app = try await LinkWindow(letter.markup, dark: dark)
         defer { app.close() }
-        #expect(try await app.settledTextContrast() >= 4.5)
+        let contrast = try await app.settledTextContrast(of: letter.words)
+        #expect(contrast >= 4.5)
         #expect(try await app.style("textDecorationLine") == "underline")
     }
 
@@ -83,6 +131,36 @@ struct LinkInkTests {
     }
 
     @Test(arguments: [
+        Letter(
+            "white label in a gray box",
+            "<div style='background:#707070'>\(anchor)<span style='background:#fff'>Open</span></a></div>",
+            words: "a span"),
+        Letter(
+            "light gradient button in a dark box",
+            "<div style='background:#333;color:white'><a href='https://example.org' "
+                + "style='background:linear-gradient(#fff,#eee)'>Open</a></div>"),
+        Letter(
+            "nearly white button in a dark box",
+            "<div style='background:#333;color:white'><a href='https://example.org' "
+                + "style='background:rgba(255,255,255,.98)'>Open</a></div>"),
+        Letter(
+            "white fill that beats an inline gray one",
+            "<style>.card{background-color:white!important}</style><div class='card' "
+                + "style='background-color:#707070;background-image:none!important'>\(anchor)Open</a></div>"),
+        Letter(
+            "light gradient box inside a dark one",
+            "<div style='background:#333;color:white'><div style='background:linear-gradient(#fff,#eee)'>\(link)</div>"
+                + "</div>"),
+        Letter(
+            "dark box that collapsed around a float",
+            "<div style='background:#333'><a href='https://example.org' style='float:left'>Open</a></div>"),
+        Letter(
+            "words past the end of a short dark box",
+            "<div style='background:#333;height:4px'><p style='margin:0;padding:12px 0'>\(link)</p></div>"),
+        Letter(
+            "dark box that is hidden",
+            "<style>.off{visibility:hidden}.off p{visibility:visible}</style>"
+                + "<div class='off' style='background:#333'><p>\(link)</p></div>"),
         Letter("plain mail", "<p>Hello</p>\(link)"),
         Letter("white page", "<body style='background:#fff;color:#111'>\(link)</body>"),
         Letter("pale tint", "<body style='background:rgba(0,0,0,.04);color:#111'>\(link)</body>"),
@@ -91,7 +169,8 @@ struct LinkInkTests {
     func legibleLinksKeepTheSystemColor(letter: Letter) async throws {
         let app = try await LinkWindow(letter.markup)
         defer { app.close() }
-        #expect(try await app.colorInSRGB() == Self.day)
+        #expect(try await app.colorInSRGB(of: letter.words) == Self.day)
+        #expect(try await app.settledTextContrast(of: letter.words) >= 4.5)
     }
 
     @Test(arguments: [
@@ -111,6 +190,36 @@ struct LinkInkTests {
         #expect(try await app.colorInSRGB() == color)
         let removesLine = (css + attributes).contains("text-decoration:none")
         #expect(try await app.style("textDecorationLine") == (removesLine ? "none" : "underline"))
+    }
+
+    @Test(arguments: [
+        ("style='background:#fff;color:#005450'", "style='background:#fff'"),
+        ("style='color:#005450'", "style='background:#111'"),
+        ("", "style='background:#fff;color:#005450'"),
+    ])
+    func theSendersColorWinsInsideALinkToo(link: String, label: String) async throws {
+        let app = try await LinkWindow(
+            "<div style='background:#262626'><a href='https://example.org' \(link)>"
+                + "<span \(label)>Opening hours</span></a></div>")
+        defer { app.close() }
+        #expect(try await app.colorInSRGB(of: "a span") == "rgb(0, 84, 80)")
+    }
+
+    @Test func aLinkSuitsTheBoxItScrollsAcross() async throws {
+        let app = try await LinkWindow(
+            "<div style='background:#20354a;color:#fff'><table style='width:1600px;max-width:none'><tr>"
+                + "<td style='width:1400px'>Hello</td><td>\(Self.link)</td></tr></table></div>")
+        defer { app.close() }
+        #expect(try await app.evaluate("String(document.links[0].getBoundingClientRect().left > innerWidth)") == "true")
+        #expect(try await app.colorInSRGB() == Self.night)
+    }
+
+    @Test func aLabelKeepsAVisibleUnderline() async throws {
+        let app = try await LinkWindow(
+            "<div style='background:#333;font-size:40px'>\(Self.anchor)Read "
+                + "<span style='background:#fff'>now</span></a></div>")
+        defer { app.close() }
+        #expect(try await app.settledTextContrast(of: "a span", lowerPart: 0.2) >= 4.5)
     }
 
     @Test func linksFollowTheAppearanceAndWidthWithoutReloading() async throws {
@@ -215,36 +324,39 @@ private final class LinkWindow {
         try await evaluate("getComputedStyle(document.links[0]).\(property)")
     }
 
-    func colorInSRGB() async throws -> String {
+    func colorInSRGB(of selector: String = "a") async throws -> String {
         try await evaluate(
             """
             (() => {
               const canvas = document.createElement('canvas').getContext('2d');
-              canvas.fillStyle = getComputedStyle(document.links[0]).color;
+              canvas.fillStyle = getComputedStyle(document.querySelector('delight-body \(selector)')).color;
               canvas.fillRect(0, 0, 1, 1);
               return `rgb(${[...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).join(', ')})`;
             })()
             """)
     }
 
-    func settledTextContrast() async throws -> Double {
+    func settledTextContrast(of selector: String = "a", lowerPart: CGFloat = 1) async throws -> Double {
         let frame = try await evaluate(
             """
             (() => {
-              const {x, y, width, height} = document.links[0].getBoundingClientRect();
+              const {x, y, width, height} = document.querySelector('delight-body \(selector)').getBoundingClientRect();
               return [x, y, width, height].join();
             })()
             """)
         let sides = frame.split(separator: ",").compactMap { Double($0) }
         try #require(sides.count == 4)
-        let link = CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
-        var last = -1.0
-        var contrast = 0.0
+        let words = CGRect(
+            x: sides[0], y: sides[1] + sides[3] * (1 - lowerPart), width: sides[2], height: sides[3] * lowerPart)
+        let paintDeadline = ContinuousClock.now + .seconds(3)
+        let unpainted = 1.0
+        var samples: [Double] = []
         try await wait {
-            last = contrast
-            contrast = try SurfaceImage(host).textContrast(in: host.convert(link, from: web))
-            return contrast == last
+            samples.append(try SurfaceImage(host).textContrast(in: host.convert(words, from: web)))
+            let latest = Set(samples.suffix(3))
+            let isSteady = samples.count >= 3 && latest.count == 1 && latest != [unpainted]
+            return isSteady || ContinuousClock.now > paintDeadline
         }
-        return contrast
+        return try #require(samples.last)
     }
 }
