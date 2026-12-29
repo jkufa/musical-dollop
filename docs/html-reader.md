@@ -56,6 +56,23 @@ intact. Hold the visible paragraph or the end of the message when the appearance
 Keep expanded web views in the same stack during a Zen Mode transition. Moving a page to
 another stack recreates its document and loses images the reader already chose to load.
 
+### Check the text around links
+
+Try a dark newsletter with an ordinary underlined link, a link with its own text color
+and a light inset containing a third link. Check each link against its immediate background
+in both appearances. The default blue can be readable in the inset and nearly invisible
+on the rest of the page. Preserve the sender’s text colors and verify that changing
+appearance keeps the same line breaks and keyboard focus.
+
+For older mail, try a navy `bgcolor` and white `text` on the body. Verify that both a
+paragraph with its own white text and a paragraph inheriting the body color are visible.
+The sender’s CSS takes precedence over these attributes.
+
+Tab to a padded button directly below a line ending in a letter such as “g”. Then move
+past it and return with Shift-Tab. Check the actual outline at 1× and 2× for a clear gap
+between the stroke and the tail of the letter. A check for overwritten pixels alone
+can miss two edges that touch.
+
 ## Use the sender’s dark design or none
 
 Many senders ship dark colors in a `prefers-color-scheme` media query. Delight applies them and never invents its own. Recoloring helps with mail that has no dark design, but clients that do it get reports of [lost button backgrounds](https://bugzilla.mozilla.org/show_bug.cgi?id=2092929) and [white text on white](https://bugzilla.mozilla.org/show_bug.cgi?id=1992554).

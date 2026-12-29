@@ -346,6 +346,10 @@ design when it can show it in full. Even a colored illustration can give a newsl
 **Field Notes** a light background. If the words reach the edge of the page, Delight extends
 that background into the margin so the text keeps its line breaks.
 
+Use Tab and Shift-Tab to move between visible links. On a button with generous padding,
+the focus outline can move inward to leave room for nearby text. Delight keeps the
+sender’s link colors and adjusts the default blue for links on solid backgrounds.
+
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the
 sender your IP address and when you opened the message. It gives no permission to other
