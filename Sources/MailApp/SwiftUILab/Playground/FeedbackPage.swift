@@ -62,12 +62,7 @@ struct FeedbackPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func specimen(_ toast: PlaygroundToast) -> some View {
-        switch toast {
-        case .confirmation:
-            DesignToast("Settled", action: "Undo settle") { state.toasts.remove(toast) }
-        case .error:
-            DesignToast("Couldn’t save this change. Try again.", isError: true) { state.toasts.remove(toast) }
-        }
+    private func specimen(_ toast: PlaygroundToast) -> some View {
+        ToastWithStableButtons(toast: toast) { state.toasts.remove(toast) }.equatable()
     }
 }

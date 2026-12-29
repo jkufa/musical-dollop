@@ -33,7 +33,7 @@ enum PlaygroundPage: String, CaseIterable, Identifiable {
     var respondsToDensity: Bool { [.inbox, .typography, .spacing].contains(self) }
 }
 
-enum PlaygroundToast: String, CaseIterable, Identifiable {
+nonisolated enum PlaygroundToast: String, CaseIterable, Identifiable {
     case confirmation = "Confirmation"
     case error = "Error"
 
