@@ -509,6 +509,9 @@ private struct ConversationList: View {
                 .disabled(workspace.mailbox.isCollection)
                 .allowsHitTesting(!workspace.mailbox.isCollection)
                 .accessibilityHidden(workspace.mailbox.isCollection)
+                if let title = workspace.emptyListTitle {
+                    EmptyList(title: title)
+                }
                 if workspace.mailbox.isCollection {
                     CollectionList(workspace: workspace)
                         .environment(\._colorSchemeContrast, contrast)

@@ -281,6 +281,9 @@ query and close search. If you were writing, you can continue in the same field 
 same selection, even if the search found no messages.
 Press Escape again to fold the reply.
 
+When a search finds nothing, the reader says “No matches”. A new message takes the reader’s place,
+so the list shows that text while you write. It does the same when Focus is clear or a section is empty.
+
 V, E, J and K act immediately in the list or reader. In ⌘K, type a letter to put its command
 first, then press Return to run it. For example, V followed by Return opens the category picker.
 E followed by Return settles the conversation. Searching for “archive” also finds Settle.
