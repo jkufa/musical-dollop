@@ -662,7 +662,7 @@ struct ToastTests {
 
 @MainActor
 extension KeyTestWindow {
-    fileprivate func press(
+    func press(
         at start: CGPoint, releasingAt end: CGPoint? = nil, whileHeld: (() throws -> Void)? = nil,
         beforeRelease: (() throws -> Void)? = nil
     ) throws {

@@ -61,7 +61,12 @@ extension NSView {
         #expect(shape.roundsFocusRing(in: mask), sourceLocation: sourceLocation)
         let above = CGRect(x: drawn.minX, y: drawn.minY, width: drawn.width, height: control.minY - drawn.minY)
         let below = CGRect(x: drawn.minX, y: control.maxY, width: drawn.width, height: drawn.maxY - control.maxY)
-        #expect(!hasInk(above) && !hasInk(below), "The ring covers a neighbor", sourceLocation: sourceLocation)
+        let left = CGRect(
+            x: drawn.minX, y: drawn.minY, width: max(control.minX - drawn.minX, 0), height: drawn.height)
+        let right = CGRect(
+            x: control.maxX, y: drawn.minY, width: max(drawn.maxX - control.maxX, 0), height: drawn.height)
+        let neighbors = [above, below, left, right].filter { !$0.isEmpty && hasInk($0) }
+        #expect(neighbors.isEmpty, "The ring covers a neighbor in \(neighbors)", sourceLocation: sourceLocation)
         return drawn
     }
 
