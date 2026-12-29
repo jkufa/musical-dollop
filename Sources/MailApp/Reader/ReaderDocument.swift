@@ -49,10 +49,11 @@ final class ReaderDocument: NSObject {
         configuration.setURLSchemeHandler(self, forURLScheme: "delight-image")
         let controller = configuration.userContentController
         controller.add(self, contentWorld: .defaultClient, name: "reader")
-        controller.addUserScript(
-            WKUserScript(
-                source: ReaderInput.observer, injectionTime: .atDocumentEnd,
-                forMainFrameOnly: true, in: .defaultClient))
+        for source in [PageColors.script, ReaderInput.observer] {
+            controller.addUserScript(
+                WKUserScript(
+                    source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
         let reader = MessageWebView(frame: .zero, configuration: configuration)
         reader.navigationDelegate = self
         reader.allowsLinkPreview = false
