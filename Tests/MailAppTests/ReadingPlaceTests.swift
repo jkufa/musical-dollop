@@ -220,9 +220,8 @@ struct ReadingPlaceTests {
         try #require(abs(try await app.markTopFromPage() - 100) < 1)
         let place = try await app.markTopInWindow()
         for command in Self.changesWhileReplying {
-            let height = app.end
             app.workspace.run(command)
-            try await app.settle { command != .zen || app.end != height }
+            try await app.settle(after: command)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             let top = try await app.markTopInWindow()
@@ -230,9 +229,8 @@ struct ReadingPlaceTests {
         }
         app.scroll(to: app.end)
         for command in Self.changesWhileReplying {
-            let height = app.end
             app.workspace.run(command)
-            try await app.settle { command != .zen || app.end != height }
+            try await app.settle(after: command)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             #expect(abs(app.offset - app.end) <= 1, "\(command), offset \(app.offset) of \(app.end)")
@@ -259,9 +257,8 @@ struct ReadingPlaceTests {
         }
         let placeInTheDark = try await app.markTopInWindow()
         for command in Self.changesWhileReplying {
-            let height = app.end
             app.workspace.run(command)
-            try await app.settle { command != .zen || app.end != height }
+            try await app.settle(after: command)
             guard app.workspace.space == .work else { continue }
             try await app.settle { app.end > 3_000 }
             if edge == .bottom {
@@ -291,13 +288,12 @@ struct ReadingPlaceTests {
         let (offset, viewport, reply) = try (app.offset, app.scroll.frame, app.reply)
         let returning = [MailCommand.space(.personal), .space(.work)]
         for command in [.fold, .reply] + returning + returning + [.zen, .zen] {
-            let height = app.end
             workspace.run(command)
             for frame in 0..<5 where command == .space(.work) {
                 try await app.nextFrame()
                 #expect(try app.reply == reply, "Frame \(frame)")
             }
-            try await app.settle { command != .zen || app.end != height }
+            try await app.settle(after: command)
             guard workspace.space == .work, workspace.editor != nil, !workspace.zen else { continue }
             try await app.settle { app.end > 3_000 }
             #expect(try app.scroll.frame == viewport, "\(command)")
@@ -876,7 +872,9 @@ private final class ReadingWindow {
         layOut()
     }
 
-    func settle(until ready: () async throws -> Bool = { true }) async throws {
+    func settle(
+        until ready: () async throws -> Bool = { true }, sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         var steady = 0
         var last = CGRect.null
@@ -888,7 +886,36 @@ private final class ReadingWindow {
             steady = bounds == last && laidOut ? steady + 1 : 0
             last = bounds
         }
-        try #require(steady == 6, "Offset \(offset) of \(end)")
+        let width = (try? scroll.frame.width) ?? 0
+        try #require(
+            steady == 6, "Offset \(offset) of \(end), reader \(width) wide", sourceLocation: sourceLocation)
+    }
+
+    func settle(after command: MailCommand, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        guard command == .zen else { return try await settle(sourceLocation: sourceLocation) }
+        try await waitForPageToAnswerAtNewWidth()
+        try await settle(
+            until: {
+                let pageFits = try await pageFitsReader()
+                return try pageFits && readerFitsZen
+            }, sourceLocation: sourceLocation)
+    }
+
+    private func waitForPageToAnswerAtNewWidth() async throws {
+        for _ in 0..<100 where try !readerFitsZen { try await nextFrame() }
+        _ = try await pageFitsReader()
+    }
+
+    private var readerFitsZen: Bool {
+        get throws { try (scroll.frame.width >= size.width - 1) == workspace.zen }
+    }
+
+    private func pageFitsReader() async throws -> Bool {
+        guard let page = try webView(in: scroll) else { return true }
+        let script = "[innerWidth, Math.ceil(document.body.firstElementChild.getBoundingClientRect().height)]"
+        let value = try await page.evaluateJavaScript(script, contentWorld: .defaultClient)
+        let laidOut = try #require(value as? [Double])
+        return abs(laidOut[0] - page.bounds.width) < 1 && abs(laidOut[1] - page.bounds.height) < 1
     }
 
     func layOut() {
@@ -946,13 +973,12 @@ private final class ReadingWindow {
         return Strip(image: try SurfaceImage(app.host, in: area), height: height)
     }
 
+    private func webView(in view: NSView) -> WKWebView? {
+        (view as? WKWebView) ?? view.subviews.lazy.compactMap { self.webView(in: $0) }.first
+    }
+
     var webPage: WKWebView {
-        get throws {
-            func webView(in view: NSView) -> WKWebView? {
-                (view as? WKWebView) ?? view.subviews.lazy.compactMap { webView(in: $0) }.first
-            }
-            return try #require(webView(in: scroll))
-        }
+        get throws { try #require(webView(in: scroll)) }
     }
 
     func markTopFromPage() async throws -> CGFloat {
