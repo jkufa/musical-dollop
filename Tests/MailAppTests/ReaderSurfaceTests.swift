@@ -56,12 +56,28 @@ struct ReaderSurfaceTests {
         let app = try MailSurface(place == .empty ? nil : "<p>Proofs</p>", dark: dark)
         defer { app.close() }
         let surface = app.listSurface(in: try app.image())
+        let replying = place == .reply || place == .zenReply
         if place == .zen || place == .zenReply { app.workspace.run(.zen) }
-        if place == .reply || place == .zenReply { app.workspace.run(.reply) }
+        if replying { app.workspace.run(.reply) }
         try await app.until { image in
-            let ready = (app.workspace.editor != nil) == (place == .reply || place == .zenReply)
-            return ready && app.edge.allSatisfy { image.color(at: $0) == surface }
+            let reply = app.reply
+            guard (reply != nil) == replying, reply?.isDrawn(in: image, on: surface) != false else { return false }
+            return (app.edge + (reply?.emptyPoints ?? [])).allSatisfy { image.color(at: $0) == surface }
         }
+    }
+}
+
+private struct MountedReply {
+    let editor: CGRect
+
+    var emptyPoints: [CGPoint] {
+        [editor.minX - 6, editor.midX, editor.maxX - 6].map { CGPoint(x: $0, y: editor.midY) }
+    }
+
+    @MainActor
+    func isDrawn(in image: SurfaceImage, on surface: SampledColor) -> Bool {
+        let recipient = CGRect(x: editor.minX, y: editor.minY - 60, width: 240, height: 40)
+        return image.strongestColor(in: recipient, on: surface).contrast(with: surface) > 7
     }
 }
 
@@ -105,6 +121,13 @@ private final class MailSurface {
         find(MessageWebView.self, in: host).flatMap { body in
             body.alphaValue > 0 && !body.isLoading ? host.convert(body.bounds, from: body) : nil
         }
+    }
+
+    var reply: MountedReply? {
+        guard let body = workspace.editor?.bodyView, body.window === window, let scroll = body.enclosingScrollView,
+            !scroll.bounds.isEmpty
+        else { return nil }
+        return MountedReply(editor: host.convert(scroll.bounds, from: scroll))
     }
 
     var edge: [CGPoint] {
