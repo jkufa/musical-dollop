@@ -8,7 +8,7 @@ import WebKit
 @MainActor
 @Suite(.serialized)
 struct ReaderTests {
-    private let logo =
+    let logo =
         "iVBORw0KGgoAAAANSUhEUgAAAA4AAABQCAIAAACmrtMBAAAAJklEQVR4nO3KMQ0AAAwDoM6/6NVCBZBw"
         + "kvytVFVVVVVVVVVV1b0WwgpgPevjHWoAAAAASUVORK5CYII="
 
@@ -242,6 +242,95 @@ struct ReaderTests {
         #expect(!above.intersects(below))
     }
 
+    @Test func aPictureCanPushWordsToTheEdgeOfTheirPage() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        let services = ReaderServices(load: { _, _, remote in
+            remote ? [0: ReaderImage(data: picture, mimeType: "image/png")] : [:]
+        })
+        let markup = """
+            <div style="box-sizing: border-box; height: 120px; padding: 20px; color: #111111">
+              <img style="display: block" src="https://images.example.org/map.png" alt="">Proofs
+            </div>
+            """
+        let message = MailMessage(
+            id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .html(markup))
+        let thread = MailThread(id: 1, subject: "Paper", preview: "", unread: false, latest: message)
+        let view = try app.show(thread, services: services, scheme: .dark)
+        let document = try #require(view.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.remote == .blocked }
+        try await app.wait(for: view, condition: "document.images[0].getBoundingClientRect().height < 40")
+        try await Task.sleep(for: .milliseconds(200))
+        try #require(document.crowdedEdges == nil)
+        document.loadRemoteImages()
+        try await app.wait(for: view, condition: "document.images[0].naturalHeight === 80")
+        try await waitUntil { document.crowdedEdges?.bottom == true }
+        #expect(document.crowdedEdges?.sides == false && document.crowdedEdges?.top == false)
+        #expect(view.bounds.height == 120)
+    }
+
+    @Test(arguments: ["", "color: #111111"])
+    func changingAppearanceKeepsAnEarlierMessageAsItWas(style: String) async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        var approvedLoads = 0
+        let services = ReaderServices(load: { _, _, remote in
+            guard remote else { return [:] }
+            approvedLoads += 1
+            return [0: ReaderImage(data: picture, mimeType: "image/png")]
+        })
+        func message(_ id: Int, style: String, _ content: String = "") -> MailMessage {
+            let lines = String(repeating: "<p>Paper samples for the gallery</p>", count: content.isEmpty ? 1 : 40)
+            return MailMessage(
+                id: id, sender: "Ari", address: "ari@example.com", timestamp: "",
+                body: .html("<div style='\(style)'>Notes\(lines)\(content)\(lines)Until Saturday</div>"))
+        }
+        let content = """
+            <img src="https://images.example.org/map.png" alt="Map"><p><a href="https://example.org">Map</a></p>
+            """
+        let thread = MailThread(
+            id: 1, subject: "Paper", preview: "", unread: false,
+            earlier: [message(1, style: "color: #111111"), message(2, style: style, content)],
+            latest: message(3, style: ""))
+        _ = try app.show(thread, services: services)
+        try app.host.historyButton("all earlier messages").control.press()
+        var bodies: [WKWebView] {
+            app.host.layoutSubtreeIfNeeded()
+            return app.bodies.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+        }
+        try await waitUntil { bodies.count == 3 && bodies.allSatisfy { $0.alphaValue > 0 } }
+        let earlier = bodies[1]
+        let document = try #require(earlier.navigationDelegate as? ReaderDocument)
+        try await waitUntil { document.remote == .blocked }
+        document.loadRemoteImages()
+        try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+        let clip = try #require(earlier.enclosingScrollView?.contentView)
+        clip.scroll(to: CGPoint(x: 0, y: earlier.convert(earlier.bounds, to: clip.documentView).minY + 1_200))
+        try #require(app.window.makeFirstResponder(earlier))
+        _ = try await earlier.evaluateJavaScript("document.links[0].focus()", contentWorld: .defaultClient)
+        func top() -> CGFloat { earlier.convert(earlier.bounds, to: clip).minY - clip.bounds.minY }
+        let place = top()
+        var heights: [CGFloat] = []
+        for scheme in [ColorScheme.light, .dark, .light, .dark] {
+            _ = try app.show(thread, services: services, scheme: scheme)
+            for _ in 0..<25 {
+                try await Task.sleep(for: .milliseconds(10))
+                app.host.layoutSubtreeIfNeeded()
+            }
+            heights.append(clip.documentRect.height)
+            #expect(bodies.contains(earlier) && app.window.firstResponder === earlier)
+            #expect(document.remote == .unavailable && approvedLoads == 1)
+            #expect(abs(top() - place) <= 0.5, "\(scheme), \(top()) instead of \(place)")
+            try await app.wait(
+                for: earlier,
+                condition: "document.activeElement === document.links[0] && document.images[0].naturalHeight === 80")
+        }
+        let margins = style.isEmpty ? 0 : 2 * app.theme.pageMargin
+        #expect(heights == [0, margins, 0, margins].map { heights[0] + $0 })
+    }
+
     @Test(arguments: [false, true])
     func imageOnlyMessagesRetainTheirHeightAndImageAction(remote: Bool) async throws {
         let app = ReaderWindow()
@@ -412,7 +501,8 @@ private final class ReaderWindow {
         host.rootView = AnyView(
             ThreadReader(thread: thread, reading: false, replying: false)
                 .environment(\.readerServices, services)
-                .environment(\.colorScheme, scheme))
+                .environment(\.colorScheme, scheme)
+                .environment(\.accessibilityEnabled, true))
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
         return try #require(bodies.first)

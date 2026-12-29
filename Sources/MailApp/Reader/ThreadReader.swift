@@ -39,8 +39,8 @@ struct ThreadReader: View {
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
             .onAppear { reopen(with: proxy) }
-            .onChange(of: reading) { position.measureForTransition() }
-            .onChange(of: colorScheme) { position.measureForTransition() }
+            .onChange(of: reading) { position.measureForZenTransition() }
+            .onChange(of: colorScheme) { position.holdThroughAppearanceChange() }
             .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {
                 guard let workspace else { return }
@@ -112,17 +112,25 @@ struct ReaderScrollView<Content: View>: View {
     let reading: Bool
     let workspace: Workspace?
     @ViewBuilder let content: Content
+    @State private var scrollBarWidth: CGFloat = 0
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
         GeometryReader { pane in
             let columnWidth = min(theme.readerWidth, max(0, pane.size.width - 2 * theme.readerInset))
+            let gutter = (pane.size.width - columnWidth) / 2
             ScrollView {
                 content
+                    .environment(\.pageSideMargin, min(theme.pageMargin, max(0, gutter - scrollBarWidth - 1)))
                     .frame(width: columnWidth, alignment: .leading)
-                    .padding(.leading, (pane.size.width - columnWidth) / 2)
+                    .padding(.leading, gutter)
                     .padding(.vertical, theme.readerInset - FocusRing.clearance)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { [paneWidth = pane.size.width] page in
+                        paneWidth - page.size.width
+                    } action: { width in
+                        scrollBarWidth = width
+                    }
                     .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
         }
