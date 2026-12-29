@@ -245,9 +245,7 @@ struct ReaderControlTests {
         defer { app.close() }
         await app.activate()
         let count = "\(thread.messages.count - 1) earlier messages"
-        try app.focusContent()
-        for _ in 0..<6 where app.element(count)?.focused != true { try await app.type("\t", 48) }
-        try #require(app.element(count)?.focused == true)
+        try await app.tab(to: count)
         try await app.type(" ", 49)
         #expect(app.element(count)?.focused == true && app.element(count)?.value == "Expanded")
         try await app.type("\t", 48)
@@ -259,12 +257,73 @@ struct ReaderControlTests {
             let button = try #require(app.element(name), "\(name) is missing")
             #expect(button.focused && app.element(count)?.focused == false, "\(name) lost focus")
             let ring = ringBeforeAccessibilityRefresh
-            let margins = [button.frame.minX - ring.lowerBound, ring.upperBound - button.frame.maxX]
-            #expect(margins.allSatisfy { (0.5...2).contains($0) }, "\(name): ring \(ring) on \(button.frame)")
+            #expect(app.hugs(button.frame, ring), "\(name): ring \(ring) on \(button.frame)")
             frames.append(button.frame)
             try await app.type(" ", 49)
         }
         #expect(frames.allSatisfy { $0 == frames[0] }, "\(frames)")
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [["\t"], ["\t", "\t"], ["\t", "\t", "\u{19}"]], [false, true])
+    func tabbingWhileEarlierMessagesArriveVisitsEveryControl(tabs: [String], reduceMotion: Bool) async throws {
+        let thread = try #require(SampleMail.work().first)
+        let app = ReaderSurface(
+            thread, in: try workspace(thread, category: "Travel"), width: 380, reduceMotion: reduceMotion)
+        defer { app.close() }
+        await app.activate()
+        let count = "\(thread.messages.count - 1) earlier messages"
+        try await app.tab(to: count)
+        try await app.type(" ", 49, turns: 1)
+        #expect(app.element(count)?.focused == true && app.element(count)?.value == "Expanded")
+        for tab in tabs { try await app.type(tab, 48, turns: 1) }
+        let focused = try #require(app.focused?.label, "Nothing has focus")
+        if tabs == ["\t", "\t"] {
+            #expect(focused.hasPrefix(try #require(thread.messages.first).sender))
+        } else {
+            #expect(focused == Self.expandAll)
+        }
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func theCountKeepsItsPlaceWhileItsSuggestionHides() async throws {
+        try await Trial.run { trial in
+            try await trial.enable()
+            for _ in 0..<3 { await trial.provider.addReply() }
+            await trial.refresh()
+            let workspace = trial.workspace
+            let thread = try #require(workspace.inbox.threads.first { $0.messages.count == 4 })
+            let count = "3 earlier messages"
+            let suggested = count + ", Delight suggestion available"
+
+            let plain = ReaderSurface(thread, in: Workspace(threads: [thread]), width: 380)
+            let bare = try #require(plain.element(count)).frame
+            #expect(bare.maxX - (try #require(try plain.inkRuns(in: bare).last)).upperBound <= 7)
+            plain.close()
+
+            workspace.select(thread.id)
+            let earlier = MailTarget(thread: thread.id, message: try #require(thread.messages.first).id)
+            workspace.askJev(earlier)
+            _ = try await trial.proposal(earlier)
+            let app = ReaderSurface(thread, in: workspace, width: 380, reduceMotion: true)
+            defer { app.close() }
+            await app.activate()
+            try await app.tab(to: suggested)
+            let first = try #require(app.element(suggested)).frame
+            let sparkle = CGRect(
+                x: bare.maxX - 5, y: first.minY + 6, width: first.maxX - bare.maxX, height: first.height - 12)
+            #expect(sparkle.width > 10)
+            for (name, value) in [(suggested, "Collapsed"), (count, "Expanded"), (suggested, "Collapsed")] {
+                let ring = try await app.settledFocusRing(in: first.insetBy(dx: -16, dy: 0))
+                let button = try #require(app.element(name), "\(name) is missing")
+                #expect(button.focused && button.value == value)
+                #expect(button.frame == first)
+                #expect(app.hugs(button.frame, ring), "\(name): ring \(ring) on \(button.frame)")
+                #expect(try app.inkRuns(in: sparkle).isEmpty == (name == count))
+                try await app.type(" ", 49)
+            }
+        }
     }
 
     private nonisolated static let expandAll = "Expand all earlier messages"
@@ -417,17 +476,17 @@ private final class HostedView {
         host.layoutSubtreeIfNeeded()
     }
 
-    func type(_ key: String, _ code: UInt16) async throws {
+    func type(_ key: String, _ code: UInt16, turns: Int) async throws {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             window.sendEvent(
                 try #require(
                     NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: [],
+                        with: type, location: .zero, modifierFlags: key == "\u{19}" ? .shift : [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
                         keyCode: code)))
         }
-        for _ in 0..<2 {
+        for _ in 0..<turns {
             await Task.yield()
             layout()
         }
@@ -464,8 +523,14 @@ private struct ReaderSurface {
     func checkFocusRing(around name: String) throws -> CGRect {
         try surface.host.checkShapeOfFocusRing(around: try #require(element(name), "\(name) is missing").frame)
     }
-    func focusContent() throws { try #require(surface.window.makeFirstResponder(surface.host)) }
-    func type(_ key: String, _ code: UInt16) async throws { try await surface.type(key, code) }
+    func tab(to name: String) async throws {
+        try #require(surface.window.makeFirstResponder(surface.host))
+        for _ in 0..<6 where element(name)?.focused != true { try await type("\t", 48) }
+        try #require(element(name)?.focused == true, "Tab didn’t reach \(name)")
+    }
+    func type(_ key: String, _ code: UInt16, turns: Int = 2) async throws {
+        try await surface.type(key, code, turns: turns)
+    }
     func image() throws -> SurfaceImage { try SurfaceImage(surface.host) }
 
     func settledFocusRing(in area: CGRect) async throws -> ClosedRange<CGFloat> {
@@ -482,6 +547,10 @@ private struct ReaderSurface {
             rings.append(try #require(ink.first).lowerBound...(try #require(ink.last)).upperBound)
         }
         return try #require(rings.last)
+    }
+
+    func hugs(_ control: CGRect, _ ring: ClosedRange<CGFloat>) -> Bool {
+        [control.minX - ring.lowerBound, ring.upperBound - control.maxX].allSatisfy { (0.5...2).contains($0) }
     }
 
     func texts(in frame: CGRect) -> Set<String> {
@@ -504,12 +573,15 @@ private struct ReaderSurface {
 
     func opensCategory(at point: CGPoint) -> Bool { surface.element(at: point)?.label == "Category" }
 
-    func element(_ text: String) -> ReaderElement? {
+    var focused: ReaderElement? { element(where: \.focused) }
+    func element(_ text: String) -> ReaderElement? { element { $0.texts.contains(text) } }
+
+    private func element(where matches: (ReaderElement) -> Bool) -> ReaderElement? {
         let bounds = surface.host.bounds
         return stride(from: 30, to: min(bounds.height, 300), by: 6).lazy
             .flatMap { top in stride(from: 32, to: bounds.width - 28, by: 8).lazy.map { CGPoint(x: $0, y: top) } }
             .compactMap { surface.element(at: $0) }
-            .first { $0.texts.contains(text) }
+            .first(where: matches)
     }
 
     func lowestInk(in area: CGRect) throws -> CGFloat {
