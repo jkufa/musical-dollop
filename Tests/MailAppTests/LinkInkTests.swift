@@ -103,6 +103,20 @@ struct LinkInkTests {
             "<style>.card{background-image:linear-gradient(#004d45,#20354a)}</style>"
                 + "<div class='card' style='background-color:#fff;padding:16px'>\(link)</div>"),
         Letter(
+            "dark gradient that doesn’t repeat",
+            "<div style='background:linear-gradient(#004d45,#20354a) no-repeat;padding:16px'>\(link)</div>"),
+        Letter(
+            "dark row under a cell that spans two",
+            "<table style='background:#fff'><tr style='background:#004d45'><td rowspan='2'>\(link)</td><td>1</td></tr>"
+                + "<tr><td style='height:80px'>2</td></tr></table>"),
+        Letter(
+            "dark cell in a white column",
+            "<table><colgroup><col style='background:white'></colgroup>"
+                + "<tr><td style='background:#20354a'>\(link)</td></tr></table>"),
+        Letter(
+            "gray label before clear words",
+            "<p>Hello</p>\(anchor)<span style='background:#707070'>Read</span> <b>now</b></a>", words: "a span"),
+        Letter(
             "dark fill under a stripe",
             "<div style='background:linear-gradient(#06c,#06c) no-repeat 0 100%/100% 2px,#20354a;padding:16px'>"
                 + "\(link)</div>"),
@@ -157,6 +171,38 @@ struct LinkInkTests {
         Letter(
             "words past the end of a short dark box",
             "<div style='background:#333;height:4px'><p style='margin:0;padding:12px 0'>\(link)</p></div>"),
+        Letter(
+            "clear words after a gray label",
+            "<p>Hello</p>\(anchor)<span style='background:#707070'>Read</span> <b>now</b></a>", words: "a b"),
+        Letter(
+            "dark stripe below the words",
+            "<div style='background:linear-gradient(#000,#000) no-repeat 0 100%/100% 2px,#eee;padding:16px;color:#111'>"
+                + "\(link)</div>"),
+        Letter(
+            "white patch over a dark fill",
+            "<div style='background:linear-gradient(#fff,#fff) no-repeat 0 0/100% 60px,#333;padding:16px'>\(link)"
+                + "</div>"),
+        Letter(
+            "dark gradient that starts below the words",
+            "<div style='background:linear-gradient(#000,#000) no-repeat 0 60px,#eee;padding:16px 16px 60px'>\(link)"
+                + "</div>"),
+        Letter(
+            "white column in a gray table",
+            "<table style='background:#707070'><colgroup><col style='background:white'></colgroup>"
+                + "<tr><td>\(link)</td></tr></table>"),
+        Letter(
+            "white column group in a dark table",
+            "<table style='background:#333'><colgroup span='2' style='background:white'></colgroup>"
+                + "<tr><td>Hello</td><td>\(link)</td></tr></table>"),
+        Letter(
+            "clear words after a gray label in a white column",
+            "<table style='background:#707070'><colgroup><col style='background:white'></colgroup><tr><td>"
+                + "\(anchor)<span style='background:#333'>Read</span> <b>now</b></a></td></tr></table>",
+            words: "a b"),
+        Letter(
+            "white row under a cell that spans two",
+            "<table style='background:#333'><tr style='background:#fff'><td rowspan='2'>\(link)</td><td>1</td></tr>"
+                + "<tr><td style='height:80px'>2</td></tr></table>"),
         Letter(
             "dark box that is hidden",
             "<style>.off{visibility:hidden}.off p{visibility:visible}</style>"
