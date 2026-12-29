@@ -254,6 +254,54 @@ struct BodyColorTests {
         #expect(try await app.style("td", "color") == card)
     }
 
+    private nonisolated static func layered(_ gradient: String, times: Int, _ words: String) -> String {
+        String(repeating: "<div style='background:linear-gradient(\(gradient))'>", count: times) + words
+            + String(repeating: "</div>", count: times)
+    }
+
+    private nonisolated static let veil = (1...8).map { "rgba(0,\($0 * 8),\($0 * 6),.3)" }.joined(separator: ",")
+
+    @Test(
+        arguments: [
+            Page(
+                "gradient page",
+                "<body text='white' style='background:linear-gradient(#004d45,#20354a)'>\(route)</body>"),
+            Page("light gradient", "<body bgcolor='#000'>\(layered("#fff,#eee", times: 1, "Directions"))</body>"),
+            Page(
+                "dark gradients in one box",
+                "<body bgcolor='#fff'>"
+                    + "<div style='background:linear-gradient(rgba(255,255,255,.1),rgba(255,255,255,.2)),"
+                    + "linear-gradient(#000,#111)'>Directions</div></body>"),
+            Page("many layers", "<body bgcolor='#fff' text='#000'>\(layered(veil, times: 24, "Directions"))</body>"),
+        ], [false, true])
+    func gradientsAreJudgedByEverythingTheyShow(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    @Test(arguments: [
+        ("<p style='color:#222'>Directions</p><table bgcolor='#20354a'><tr><td>Map</td></tr></table>", "0 canvases"),
+        ("<body bgcolor='#20354a'>Directions</body>", "1 canvases"),
+    ])
+    func onlyMailWithPageColorsNeedsACanvas(markup: String, canvases: String) async throws {
+        let app = try await BodyWindow(cached: markup, dark: false)
+        defer { app.close() }
+        let made = try await app.evaluate(
+            """
+            (() => {
+              const create = document.createElement;
+              let count = 0;
+              document.createElement = name => {
+                if (name === 'canvas') count += 1;
+                return create.call(document, name);
+              };
+              \(PageColors.script)
+              delete document.createElement;
+              return `${count} canvases`;
+            })()
+            """)
+        #expect(made == canvases)
+    }
+
     @Test func aNarrowerWindowIsJudgedAgain() async throws {
         let app = try await BodyWindow(
             cached: "<style>@media (max-width:400px){.card{background:#111}}</style>"
