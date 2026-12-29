@@ -178,6 +178,10 @@ extension HotkeyTests {
                 "transparent border", EdgeLink.between(EdgeLink.link("border:solid transparent; border-width:20px 0"))),
             EdgeLink("filled text", EdgeLink.between(EdgeLink.link("background:#ddd content-box; padding:20px 0"))),
             EdgeLink(
+                "stripe behind the text",
+                EdgeLink.between(
+                    EdgeLink.link("background:linear-gradient(#ddd,#ddd) center/100% 6px no-repeat;padding:12px 0"))),
+            EdgeLink(
                 "gradient behind the text",
                 EdgeLink.between(
                     EdgeLink.link(
@@ -245,6 +249,15 @@ extension HotkeyTests {
         EdgeLink("padded words", below(EdgeLink.link(text: "<span style='padding:40px 0'>Contact sheet</span>"))),
         EdgeLink("image", below(EdgeLink.link("padding:60px 0", text: "<img src='\(pixel)' width='20' height='20'>"))),
         EdgeLink("hidden words", below(EdgeLink.link("padding:40px 0", text: "Map<i style='opacity:0'>Proofs</i>"))),
+        EdgeLink(
+            "only hidden words",
+            boxed("", EdgeLink.link("display:block; padding-top:40px", text: "<span style='opacity:0'>Hidden</span>"))),
+        EdgeLink(
+            "image padding",
+            boxed(
+                "",
+                EdgeLink.link(
+                    text: "<img src='\(pixel)' style='display:block; padding-top:40px' width='20' height='20'>"))),
         EdgeLink("table", boxed("", table(EdgeLink.link("display:block; padding:40px 0")))),
         EdgeLink(
             "cuts itself off",
@@ -254,6 +267,9 @@ extension HotkeyTests {
     private nonisolated static let image = "<img src='\(pixel)' width='20' height='16' style='background:#999'>"
 
     private nonisolated static let shownLinks = [
+        EdgeLink(
+            "words without a wrapper box",
+            boxed("", EdgeLink.link(text: "<span style='display:contents'>Visible</span><br><br>Hidden"))),
         EdgeLink("text", boxed("", EdgeLink.link("padding:40px 0"))),
         EdgeLink(
             "second line",
@@ -307,6 +323,32 @@ extension HotkeyTests {
         try await app.until { body.canBecomeKeyView }
         try await app.tabInto(body)
         try await app.waitForLink("Contact sheet", in: body)
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [24, 80], [false, true])
+    func tabRespectsHowMuchOfAScrollViewIsReachable(viewport: Int, backward: Bool) async throws {
+        let app = try TestWindow.showing(
+            """
+            <p>\(EdgeLink.link(text: "First"))</p>
+            <div style="height:24px;overflow:clip">
+              <div style="height:\(viewport)px;overflow:auto">
+                <div style="height:120px"></div>\(EdgeLink.link("display:block;height:20px;line-height:20px"))
+              </div>
+            </div>
+            <p>\(EdgeLink.link(text: "Last"))</p>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink(backward ? "Last" : "First", in: body)
+        let start = try await body.page().focused
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForNextLink(after: start, in: body)
+        #expect(try await body.focusedLink() == (viewport == 24 ? 1 : backward ? 0 : 2))
+        try await app.until { body.ring != nil }
     }
 
     @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })

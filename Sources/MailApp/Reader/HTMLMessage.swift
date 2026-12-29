@@ -141,17 +141,24 @@ final class MessageWebView: WKWebView {
             function reachFor(parent) {
               if (reaches.has(parent)) return reaches.get(parent);
               let reach = reachFor(parent.parentElement);
-              const {display, overflowX, overflowY} = getComputedStyle(parent);
+              const {display, overflowX, overflowY, direction, flexDirection} = getComputedStyle(parent);
               if (display !== 'inline' && display !== 'contents' && overflowX + overflowY !== 'visiblevisible') {
                 const box = parent.getBoundingClientRect();
-                const along = (overflow, start, size, length, [from, to]) => {
+                const along = (overflow, start, size, length, offset, reversed, [from, to]) => {
                   if (overflow === 'visible') return [from, to];
                   const shown = [Math.max(from, start), Math.min(to, start + size)];
-                  return !clipsAxis(overflow) && length > size && shown[0] < shown[1] ? [-Infinity, Infinity] : shown;
+                  if (clipsAxis(overflow) || length <= size || shown[0] >= shown[1]) return shown;
+                  // An outer clip can hide part of the viewport even at the two ends of its scroll range.
+                  const distance = length - size;
+                  const position = reversed ? distance + offset : offset;
+                  return [shown[0] - position, shown[1] + distance - position];
                 };
+                const reverse = value => display.endsWith('flex') && flexDirection === value;
                 reach = {
-                  x: along(overflowX, box.left + parent.clientLeft, parent.clientWidth, parent.scrollWidth, reach.x),
-                  y: along(overflowY, box.top + parent.clientTop, parent.clientHeight, parent.scrollHeight, reach.y)
+                  x: along(overflowX, box.left + parent.clientLeft, parent.clientWidth, parent.scrollWidth,
+                    parent.scrollLeft, (direction === 'rtl') !== reverse('row-reverse'), reach.x),
+                  y: along(overflowY, box.top + parent.clientTop, parent.clientHeight, parent.scrollHeight,
+                    parent.scrollTop, reverse('column-reverse'), reach.y)
                 };
               }
               reaches.set(parent, reach);
@@ -167,13 +174,27 @@ final class MessageWebView: WKWebView {
               do {
                 part = parts.nextNode() ?? link;
                 const isText = part.nodeType === Node.TEXT_NODE;
-                if (isText && part.parentElement !== textParent) {
-                  textParent = part.parentElement;
-                  hasVisibleText = isVisible(textParent);
+                if (isText) {
+                  if (!part.data.trim()) continue;
+                  shows = false;
+                  if (part.parentElement !== textParent) {
+                    textParent = part.parentElement;
+                    hasVisibleText = isVisible(textParent);
+                    // A display:contents wrapper has no box, but its text can still be painted.
+                    if (!hasVisibleText && getComputedStyle(textParent).visibility === 'visible') {
+                      let owner = textParent;
+                      while (owner !== link && getComputedStyle(owner).display === 'contents') {
+                        owner = owner.parentElement;
+                      }
+                      hasVisibleText = owner !== textParent && isVisible(owner);
+                    }
+                  }
+                  if (!hasVisibleText) continue;
+                  range.selectNodeContents(part);
+                } else {
+                  if (part.localName === 'img') shows = false;
+                  if (part.localName === 'br' || !isVisible(part)) continue;
                 }
-                const counts = isText ? hasVisibleText && part.data.trim() : part.localName !== 'br' && isVisible(part);
-                if (!counts) continue;
-                if (isText) range.selectNodeContents(part);
                 const {x, y} = reachFor(part.parentElement);
                 for (const box of isText ? range.getClientRects() : window.paintedBoxes(part)) {
                   if (box.right <= box.left || box.bottom <= box.top) continue;

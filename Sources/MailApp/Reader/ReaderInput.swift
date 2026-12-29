@@ -103,29 +103,53 @@ nonisolated struct ReaderInput: Equatable {
             const isClear = color => /^rgba.*, 0\\)$/.test(color);
             const border = side => parseFloat(style[`border${side}Width`]);
             const hasBorder = side => border(side) > 0 && !isClear(style[`border${side}Color`]);
-            const clips = style.backgroundClip.split(', ');
+            // WebKit rounds lengths down to 1/64 of a pixel.
+            const content = side => Math.floor(64 * (border(side) + parseFloat(style[`padding${side}`]))) / 64;
+            const edge = (clip, side) => clip === 'border-box' ? 0 :
+              clip === 'padding-box' ? border(side) : content(side);
+            const layer = (value, i) => {
+              const values = value.split(', ');
+              return values[i % values.length];
+            };
+            // A nonrepeating gradient can be a thin stripe behind the words, well inside the clip.
+            const stripe = i => {
+              const repeat = layer(style.backgroundRepeat, i);
+              if (repeat !== 'repeat-x' && !repeat.endsWith('no-repeat')) return;
+              const height = layer(style.backgroundSize, i).split(' ')[1];
+              const position = layer(style.backgroundPositionY, i);
+              if (!height || ![height, position].every(value => value.endsWith('%') || value.endsWith('px'))) return;
+              const origin = layer(style.backgroundOrigin, i);
+              const top = edge(origin, 'Top'), bottom = edge(origin, 'Bottom');
+              const length = (value, span) => parseFloat(value) * (value.endsWith('%') ? span / 100 : 1);
+              return (side, box) => {
+                const available = box.height - top - bottom;
+                const space = available - length(height, available);
+                const offset = length(position, space);
+                return side === 'Top' ? top + offset : bottom + space - offset;
+              };
+            };
             const images = style.backgroundImage.split(/, (?=none|[a-z-]+-gradient)/);
             const fills = images.flatMap((image, i) => {
-              const hasColor = i === images.length - 1 && !isClear(style.backgroundColor);
-              return image !== 'none' || hasColor ? [clips[i % clips.length]] : [];
+              const clip = layer(style.backgroundClip, i);
+              if (i === images.length - 1 && !isClear(style.backgroundColor)) return [{clip}];
+              return image === 'none' ? [] : [{clip, stripe: stripe(i)}];
             });
-            const fillsBorder = fills.some(fill => !['padding-box', 'content-box', 'text'].includes(fill));
-            const fillsPadding = fillsBorder || fills.includes('padding-box');
-            // WebKit rounds lengths down to 1/64 of a pixel.
-            const inset = side => Math.floor(64 * (
-              (fillsBorder ? 0 : border(side)) + (fillsPadding ? 0 : parseFloat(style[`padding${side}`])))) / 64;
-            return {border, hasBorder, inset, isFilled: fills.length > 0, fillsPadding};
+            if (element.localName === 'img') fills.push({clip: 'content-box'});
+            const inset = (side, box) => Math.min(...fills.map(({clip, stripe}) => {
+              const limit = edge(clip, side);
+              return stripe && (side === 'Top' || side === 'Bottom') ? Math.max(limit, stripe(side, box)) : limit;
+            }));
+            return {border, hasBorder, inset, content, isFilled: fills.length > 0};
           };
           // Return the parts of an element that the sender painted, apart from its text.
           window.paintedBoxes = element => {
             const boxes = [...element.getClientRects()];
-            if (element.localName === 'img') return boxes;
             const {border, hasBorder, inset, isFilled} = paintOf(element);
             const all = {left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity};
             return boxes.flatMap(box => [
               [isFilled, {
-                left: box.left + inset('Left'), top: box.top + inset('Top'),
-                right: box.right - inset('Right'), bottom: box.bottom - inset('Bottom')
+                left: box.left + inset('Left', box), top: box.top + inset('Top', box),
+                right: box.right - inset('Right', box), bottom: box.bottom - inset('Bottom', box)
               }],
               [hasBorder('Left'), {...all, right: box.left + border('Left')}],
               [hasBorder('Top'), {...all, bottom: box.top + border('Top')}],
@@ -139,9 +163,13 @@ nonisolated struct ReaderInput: Equatable {
             const {display, paddingTop, paddingBottom, borderTopWidth, borderBottomWidth} = getComputedStyle(element);
             if (display !== 'inline' || element.localName === 'img') return;
             if (![paddingTop, paddingBottom, borderTopWidth, borderBottomWidth].some(parseFloat)) return;
-            const {hasBorder, inset, fillsPadding} = paintOf(element);
+            const {hasBorder, inset, content} = paintOf(element);
             if (hasBorder('Left') || hasBorder('Right')) return;
-            const [top, bottom] = ['Top', 'Bottom'].map(side => hasBorder(side) ? 0 : inset(side));
+            const box = element.getClientRects()[0];
+            if (!box) return;
+            const clear = side => hasBorder(side) ? 0 : Math.min(content(side), inset(side, box));
+            const top = clear('Top'), bottom = clear('Bottom');
+            const fillsPadding = top < content('Top') || bottom < content('Bottom');
             return top || bottom ? {top, bottom, fillsPadding} : undefined;
           };
           const cornerRadius = link => {
