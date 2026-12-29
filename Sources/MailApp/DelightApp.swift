@@ -259,10 +259,11 @@ struct CurrentAccount<Content: View, Empty: View>: View {
     let accounts: AccountCenter
     @ViewBuilder let content: (Workspace) -> Content
     @ViewBuilder let empty: () -> Empty
+    @State private var listWidth = MailWindow.openingListWidth
 
     var body: some View {
         if let workspace = accounts.current {
-            content(workspace)
+            content(workspace).environment(\.listWidth, listWidth)
         } else {
             empty()
         }
@@ -272,14 +273,17 @@ struct CurrentAccount<Content: View, Empty: View>: View {
 struct MailWindow: View {
     private static let narrowestList: CGFloat = 285
     private static let widestList: CGFloat = 390
+    private static let narrowestReader: CGFloat = 380
     private static let divider: CGFloat = 1
-    @Bindable var workspace: Workspace
-    @State private var listWidth = PaneWidth(Self.widestList)
-    @State private var listHasOpened = false
+    static var openingListWidth: PaneWidth { PaneWidth(widestList, besideAtLeast: narrowestReader) }
 
+    @Bindable var workspace: Workspace
+    @Environment(\.listWidth) private var sharedListWidth
+    @State private var ownListWidth = Self.openingListWidth
+
+    private var listWidth: PaneWidth { sharedListWidth ?? ownListWidth }
     private var listWidths: ClosedRange<CGFloat> {
-        if workspace.zen { return listWidth.points...listWidth.points }
-        return (listHasOpened ? Self.narrowestList : Self.widestList)...Self.widestList
+        workspace.zen ? listWidth.shown...listWidth.shown : Self.narrowestList...Self.widestList
     }
 
     var body: some View {
@@ -302,19 +306,18 @@ struct MailWindow: View {
                         minWidth: listWidths.lowerBound,
                         idealWidth: listWidths.upperBound, maxWidth: listWidths.upperBound
                     )
-                    .recordsWidth(in: listWidth)
-                    .onAppear { listHasOpened = true }
+                    .holdsWidth(listWidth)
                     .clipped()
                     .accessibilityHidden(workspace.zen)
                     .disabled(workspace.zen)
                     .ignoresSafeArea()
                 ReaderPane(workspace: workspace)
                     .passesTabToNeighbors()
-                    .frame(minWidth: 380, maxWidth: .infinity)
+                    .frame(minWidth: Self.narrowestReader, maxWidth: .infinity)
                     .layoutPriority(1)
                     .ignoresSafeArea()
             }
-            .padding(.leading, workspace.zen ? -(listWidth.points + Self.divider) : 0)
+            .padding(.leading, workspace.zen ? -(listWidth.shown + Self.divider) : 0)
             .accessibilityHidden(workspace.palette)
         }
         .frame(minWidth: 910, minHeight: 550)
