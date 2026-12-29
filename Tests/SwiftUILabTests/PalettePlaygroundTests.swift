@@ -6,7 +6,7 @@ import Testing
 @testable import SwiftUILab
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct PalettePlaygroundTests {
     @Test(arguments: [PlaygroundPage.inbox, .navigation, .feedback, .color])
     func clearingTheSeedRestoresTheOriginalPixels(page: PlaygroundPage) async throws {

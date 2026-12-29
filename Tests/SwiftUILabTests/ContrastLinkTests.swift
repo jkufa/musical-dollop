@@ -6,7 +6,7 @@ import Testing
 @testable import SwiftUILab
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct ContrastLinkTests {
     private static func customized(page: PlaygroundPage = .contrast) -> PlaygroundState {
         PlaygroundState(

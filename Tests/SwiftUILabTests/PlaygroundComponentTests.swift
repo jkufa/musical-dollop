@@ -40,7 +40,7 @@ enum PlaygroundChange: CaseIterable {
 }
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct PlaygroundComponentTests {
     @Test func selectionStopsAtBothEnds() {
         var state = PlaygroundState()
@@ -224,20 +224,7 @@ final class PlaygroundWindow {
     func settle() async throws {
         for _ in 0..<6 {
             layout()
-            for _ in 0..<4 {
-                try Task.checkCancellation()
-                processPendingWindowEvents()
-                await Task.yield()
-            }
-        }
-    }
-
-    private func processPendingWindowEvents() {
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.01
-        var remaining: TimeInterval = 0.01
-        while remaining > 0 {
-            if CFRunLoopRunInMode(.defaultMode, remaining, false) == .finished { return }
-            remaining = deadline - ProcessInfo.processInfo.systemUptime
+            try await Task.sleep(for: .milliseconds(40))
         }
     }
 
