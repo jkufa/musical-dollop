@@ -5,7 +5,7 @@ import Testing
 @testable import MailApp
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct SettingsControlTests {
     private let footer = ["Use Sample Mail", "Done"]
 

@@ -151,6 +151,78 @@ extension RunLoop {
 }
 
 @MainActor
+final class RestartingRunLoop {
+    enum Failure: Error { case startedInsideAnotherLoop }
+    private enum State { case starting, serving, ended }
+
+    private let startLimit: CFTimeInterval
+    private let limit: CFTimeInterval
+    private var state = State.starting
+
+    init(startLimit: CFTimeInterval = 10, limit: CFTimeInterval = 300) {
+        self.startLimit = startLimit
+        self.limit = limit
+    }
+
+    func start() async throws {
+        await withCheckedContinuation { started in
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
+                started.resume()
+                self.run(while: .starting, for: self.startLimit)
+                self.run(while: .serving, for: self.limit)
+                self.state = .ended
+                CFRunLoopWakeUp(CFRunLoopGetMain())
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+        guard state == .starting else { throw Failure.startedInsideAnotherLoop }
+        move(to: .serving)
+    }
+
+    func finish() -> Bool {
+        guard state == .serving else { return false }
+        move(to: .ended)
+        return true
+    }
+
+    private func move(to next: State) {
+        state = next
+        CFRunLoopStop(CFRunLoopGetMain())
+    }
+
+    private func run(while expected: State, for limit: CFTimeInterval) {
+        let deadline = CFAbsoluteTimeGetCurrent() + limit
+        var result = CFRunLoopRunResult.stopped
+        while state == expected && result == .stopped {
+            result = CFRunLoopRunInMode(.defaultMode, max(0, deadline - CFAbsoluteTimeGetCurrent()), false)
+        }
+    }
+}
+
+struct RestartsStoppedRunLoop: SuiteTrait, TestScoping {
+    private let timeForLateEvents = Duration.seconds(1)
+
+    func provideScope(
+        for _: Test, testCase _: Test.Case?, performing tests: @Sendable () async throws -> Void
+    ) async throws {
+        let loop = await RestartingRunLoop()
+        try await loop.start()
+        let result: Result<Void, any Error>
+        do {
+            try await tests()
+            result = .success(try await Task.sleep(for: timeForLateEvents))
+        } catch { result = .failure(error) }
+        let servedToTheEnd = await loop.finish()
+        #expect(servedToTheEnd, "The tests outlasted their run loop")
+        try result.get()
+    }
+}
+
+extension Trait where Self == RestartsStoppedRunLoop {
+    static var restartsStoppedRunLoop: Self { Self() }
+}
+
+@MainActor
 extension Workspace {
     func thread(_ subject: String) throws -> MailThread {
         try #require(session.mail.cachedThreads.first { $0.subject == subject }, "Missing \(subject)")

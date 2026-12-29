@@ -221,7 +221,7 @@ struct RuleSheetWindow {
 }
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct RuleViewTests {
     private func render(_ view: some View, name: String) async throws -> NSSize {
         let sheet = RuleSheetWindow(view)
@@ -230,6 +230,13 @@ struct RuleViewTests {
         await sheet.layout()
         try sheet.saveImage(name)
         return host.fittingSize
+    }
+
+    @Test func stoppingTheRunLoopLeavesTheTestsRunning() async throws {
+        for _ in 1...3 {
+            CFRunLoopStop(CFRunLoopGetMain())
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     @Test(arguments: [false, true])
