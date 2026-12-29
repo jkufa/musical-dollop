@@ -93,12 +93,12 @@ final class MessageWebView: WKWebView {
         findVisibleLink()
     }
 
-    func showRing(_ boxes: [CGRect], radius: CGFloat = 0) {
-        if !boxes.isEmpty, subviews.last !== linkRing {
+    func showRing(_ shapes: [LinkRing.Shape], radius: CGFloat = 0) {
+        if !shapes.isEmpty, subviews.last !== linkRing {
             clipsToBounds = false
             addSubview(linkRing)
         }
-        linkRing.surround(boxes, radius: radius)
+        linkRing.surround(shapes, radius: radius)
     }
 
     func clearLinks() {
@@ -273,44 +273,65 @@ final class MessageWebView: WKWebView {
 }
 
 final class LinkRing: NSView {
-    private nonisolated static let gap: CGFloat = 1.5
+    struct Shape {
+        let box: CGRect
+        let topInset, bottomInset: CGFloat
+
+        var isInset: Bool { topInset > 0 || bottomInset > 0 }
+        var ringed: CGRect {
+            CGRect(
+                x: box.minX, y: box.minY + topInset, width: box.width,
+                height: max(0, box.height - topInset - bottomInset))
+        }
+    }
+
+    nonisolated static let gap: CGFloat = 1.5
     private nonisolated static let width: CGFloat = 3.5
+    private nonisolated static let smoothedEdge: CGFloat = 0.5
     nonisolated static let reach = gap + width
     nonisolated static let margin: CGFloat = 8
     nonisolated static let mostShapes = 64
     private var ring: CGPath?
+    private var ringOverButtons: CGPath?
 
     override var isFlipped: Bool { true }
 
     override func hitTest(_: NSPoint) -> NSView? { nil }
 
-    func surround(_ boxes: [CGRect], radius: CGFloat) {
-        isHidden = boxes.isEmpty
-        guard !boxes.isEmpty else { return }
+    func surround(_ shapes: [Shape], radius: CGFloat) {
+        isHidden = shapes.isEmpty
+        guard !shapes.isEmpty else { return }
         setAccessibilityElement(false)
-        frame = boxes.reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
-        let link = boxes.reduce(into: CGMutablePath()) { path, box in
-            let edge = backingAlignedRect(
-                box.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
-            ).insetBy(dx: -Self.gap, dy: -Self.gap)
-            let corner = radius > 0 ? min(radius + Self.gap, edge.width / 2, edge.height / 2) : 0
-            path.addRoundedRect(in: edge, cornerWidth: corner, cornerHeight: corner)
+        frame = shapes.reduce(CGRect.null) { $0.union($1.box) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
+        func path(outside gap: CGFloat, of boxes: [CGRect]) -> CGPath {
+            boxes.reduce(into: CGMutablePath()) { path, box in
+                let edge = backingAlignedRect(
+                    box.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
+                ).insetBy(dx: -gap, dy: -gap)
+                let corner = radius > 0 ? min(radius + gap, edge.width / 2, edge.height / 2) : 0
+                path.addRoundedRect(in: edge, cornerWidth: corner, cornerHeight: corner)
+            }
         }
-        ring = link.copy(strokingWithWidth: 2 * Self.width, lineCap: .round, lineJoin: .round, miterLimit: 0)
+        let link = path(outside: Self.gap, of: shapes.map(\.ringed))
+        let ring = link.copy(strokingWithWidth: 2 * Self.width, lineCap: .round, lineJoin: .round, miterLimit: 0)
             .subtracting(link)
+        let buttons = shapes.filter(\.isInset).map(\.box)
+        ringOverButtons = buttons.isEmpty ? nil : ring.intersection(path(outside: Self.smoothedEdge, of: buttons))
+        self.ring = ring
         needsDisplay = true
     }
 
     override func draw(_: NSRect) {
         guard let ring, let message = superview, let reader = message.superview else { return }
         let page = CGPath(rect: convert(message.bounds, from: message), transform: nil)
+        if let ringOverButtons { fill(ringOverButtons, with: .textBackgroundColor, over: message) }
         fill(ring.intersection(page), over: message)
         fill(ring.subtracting(page), over: reader)
     }
 
-    private func fill(_ path: CGPath, over surface: NSView) {
+    private func fill(_ path: CGPath, with color: NSColor = .keyboardFocusIndicatorColor, over surface: NSView) {
         surface.effectiveAppearance.performAsCurrentDrawingAppearance {
-            NSColor.keyboardFocusIndicatorColor.setFill()
+            color.setFill()
             NSBezierPath(cgPath: path).fill()
         }
     }

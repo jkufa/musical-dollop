@@ -314,6 +314,7 @@ its text and the count beside it. In HTML mail, Tab skips hidden preview text an
 part of each link into view. The reader leaves room for a link that extends below the last line
 of a message. The focus ring stays visible at the edge of a message or inside a scrolling table.
 It stays beside a link’s text when invisible padding reaches over the lines around it.
+When lines sit close above or below a button, the ring moves in over the button’s padding to keep them clear.
 It follows the link as you resize the window or switch appearances. For very long
 links, one outline surrounds the whole link. In Zen Mode, tabbing to the reader shows a focus ring
 outside the scrolling text.

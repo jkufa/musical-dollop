@@ -706,6 +706,99 @@ extension HotkeyTests {
         try await app.until { body.ring != nil }
         #expect(app.window.firstResponder === body)
     }
+
+    private nonisolated static let gray = "display:inline-block; padding:8px 20px; background:#eee"
+    private nonisolated static let blue = "display:inline-block; padding:8px 20px; background:#0a66ff; color:#fff"
+
+    private nonisolated static let photo = "<img src='\(pixel)' width='120' height='40' style='display:block'>"
+
+    private nonisolated static func crowded(_ style: String, around: String = "") -> String {
+        "<div style='\(around)'>Before the opening<br>\(EdgeLink.link(style))<br>We need an extra copy.</div>"
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("at the edge", crowded(gray)),
+            EdgeLink("inset", crowded(gray, around: "padding-left:40px")),
+            EdgeLink("centered", crowded("\(gray); border-radius:8px", around: "text-align:center")),
+            EdgeLink("between tight lines", crowded(blue, around: "line-height:1.2")),
+            EdgeLink("pill", crowded("\(blue); border-radius:20px", around: "line-height:1.2; padding-left:40px")),
+            EdgeLink(
+                "fixed height",
+                crowded(
+                    "display:inline-block; width:200px; line-height:40px; background:#111; color:#fff",
+                    around: "line-height:1.2")),
+            EdgeLink("fractional", crowded("\(gray); margin-top:0.3px", around: "font-size:15.4px")),
+            EdgeLink("inline", crowded("padding:3px 8px; background:#ddd")),
+            EdgeLink(
+                "table",
+                """
+                <table cellpadding='0' cellspacing='0'><tr><td>Before the opening</td></tr>
+                <tr><td>\(EdgeLink.link(gray))</td></tr><tr><td>We need an extra copy.</td></tr></table>
+                """),
+        ])
+    func aButtonsRingLeavesTheLinesAroundItClear(link: EdgeLink) async throws {
+        let app = try TestWindow.showing(EdgeLink.between(link.markup))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let before = try await body.page()
+        try await app.tabInto(body)
+        try await app.waitForLink("Contact sheet", in: body)
+
+        let ring = try #require(body.ring)
+        let button = try #require(try await body.page().focused.first)
+        let lines = [
+            try await body.box(ofText: "Before the opening"), try await body.box(ofText: "We need an extra copy."),
+        ]
+        #expect(lines[0].maxY > button.minY - LinkRing.reach)
+        let emptyAboveCapitals = 0.1
+        let letters = lines.map { line in
+            line.divided(atDistance: line.height * emptyAboveCapitals, from: .minYEdge).remainder
+        }
+        #expect(try letters.allSatisfy { try !ring.paints(over: $0) })
+        #expect(try await !ring.paints(over: body.box(ofText: "Contact sheet")))
+        #expect(try ring.isUnbroken(around: button))
+        #expect(ring.frame == button.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
+
+        let rendering = try #require(Rendering(app.host))
+        func color(_ column: CGFloat, _ row: CGFloat) -> NSColor? {
+            rendering.color(at: app.host.convert(CGPoint(x: column, y: row), from: body))
+        }
+        let side = try #require(color(button.maxX + 3.5, button.midY))
+        let across = stride(from: button.minY - LinkRing.reach, to: button.maxY + LinkRing.reach, by: 0.5).map { row in
+            color(button.maxX - 24, row).map { !$0.differs(from: side) } == true
+        }
+        #expect(across.prefix(across.count / 2).count { $0 } >= 6)
+        #expect(across.suffix(across.count / 2).count { $0 } >= 6)
+        #expect(try await body.page().layout == before.layout)
+        #expect(try await body.label("Contact sheet").isUnderPointer)
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("button with room", crowded("\(gray); margin:8px 0", around: "padding-left:40px")),
+            EdgeLink("words", crowded("", around: "line-height:1.2; padding-left:40px")),
+            EdgeLink(
+                "image",
+                """
+                <div style='line-height:1.2; padding-left:40px'>Before the opening<br>
+                \(EdgeLink.link("display:inline-block", text: photo))
+                <br>We need an extra copy.</div>
+                """),
+        ])
+    func theSystemDrawsTheRingWhenNoButtonIsCrowded(link: EdgeLink) async throws {
+        let app = try TestWindow.showing(EdgeLink.between(link.markup))
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        await app.settle()
+        #expect(body.ring == nil)
+    }
 }
 
 private struct RenderedPage: Equatable {
@@ -876,7 +969,44 @@ private struct Snapshot {
     }
 }
 
+extension MessageWebView {
+    fileprivate func box(ofText name: String) async throws -> CGRect {
+        let result = try await callAsyncJavaScript(
+            """
+            const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode().data.trim() !== name) {}
+            const range = new Range();
+            range.selectNodeContents(texts.currentNode);
+            const {left, top, width, height} = range.getBoundingClientRect();
+            return [left, top, width, height];
+            """, arguments: ["name": name], contentWorld: .defaultClient)
+        let sides = try #require(result as? [Double])
+        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
+    }
+}
+
 extension LinkRing {
+    fileprivate func isUnbroken(around button: CGRect) throws -> Bool {
+        let image = try #require(bitmapImageRepForCachingDisplay(in: bounds))
+        cacheDisplay(in: bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / bounds.width
+        let area = button.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        func pixels(_ start: CGFloat, _ end: CGFloat) -> Range<Int> { Int(start * scale)..<Int(end * scale) }
+        func isFull(_ columns: Range<Int>, _ rows: Range<Int>) -> Bool {
+            let painted = columns.lazy.flatMap { column in rows.map { image.colorAt(x: column, y: $0) } }
+                .count { ($0?.alphaComponent ?? 0) > 0.3 }
+            return CGFloat(painted) >= 3 * scale
+        }
+        let sides = [pixels(0, area.midX), pixels(area.midX, bounds.maxX)]
+        let ends = [pixels(0, area.midY), pixels(area.midY, bounds.maxY)]
+        return pixels(area.minX, area.maxX).allSatisfy { column in
+            ends.allSatisfy { isFull(column..<column + 1, $0) }
+        }
+            && pixels(area.minY, area.maxY).allSatisfy { row in
+                sides.allSatisfy { isFull($0, row..<row + 1) }
+            }
+    }
+
     fileprivate func paints(over text: CGRect) throws -> Bool {
         let image = try #require(bitmapImageRepForCachingDisplay(in: bounds))
         cacheDisplay(in: bounds, to: image)
