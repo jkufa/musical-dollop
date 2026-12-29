@@ -6,6 +6,20 @@ struct ToolbarIconStyle: ButtonStyle {
     }
 }
 
+struct TextButtonStyle: ButtonStyle {
+    @Environment(\.mailTheme) private var theme
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(configuration.isPressed ? .primary : .secondary)
+            .frame(minHeight: theme.toolTarget)
+            .padding(.horizontal, 6)
+            .contentShape(.rect)
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6).inset(by: 2))
+            .padding(.horizontal, -6)
+    }
+}
+
 struct ToolFeedback: ViewModifier {
     let pressed: Bool
     let outset: CGFloat

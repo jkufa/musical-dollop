@@ -1292,7 +1292,10 @@ final class TestWindow {
     let window: KeyTestWindow
     let host: NSView
 
-    init(workspace: Workspace = Workspace(), reduceMotion: Bool = false, contrast: ColorSchemeContrast? = nil) {
+    init(
+        workspace: Workspace = Workspace(), reduceMotion: Bool = false, contrast: ColorSchemeContrast? = nil,
+        accessibility: Bool = false
+    ) {
         self.workspace = workspace
         _ = NSApplication.shared
         window = KeyTestWindow(
@@ -1300,6 +1303,7 @@ final class TestWindow {
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let content = MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion)
+            .environment(\.accessibilityEnabled, accessibility)
         if let contrast {
             host = NSHostingView(rootView: content.environment(\._colorSchemeContrast, contrast))
         } else {

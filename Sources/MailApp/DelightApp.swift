@@ -347,11 +347,9 @@ private struct Sidebar: View {
                 Button {
                     workspace.accounts?.presented = true
                 } label: {
-                    Text("Connect an account…").foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: theme.toolTarget, alignment: .leading)
-                        .contentShape(.rect)
+                    Text("Connect an account…").frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TextButtonStyle())
                 .padding(.horizontal, 18).padding(.bottom, 4)
             }
             ScrollViewReader { scroll in
@@ -531,15 +529,9 @@ private struct ReaderPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if workspace.zen {
-                    Button {
-                        workspace.run(.zen)
-                    } label: {
-                        Label("Exit Zen Mode", systemImage: MailCommand.zen.symbol)
-                            .frame(height: theme.toolTarget)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Exit Zen Mode (\(MailCommand.zen.shortcut))")
+                    Button("Exit Zen Mode", systemImage: MailCommand.zen.symbol) { workspace.run(.zen) }
+                        .buttonStyle(TextButtonStyle())
+                        .help("Exit Zen Mode (\(MailCommand.zen.shortcut))")
                 } else {
                     ToolButton(.zen, workspace: workspace)
                 }

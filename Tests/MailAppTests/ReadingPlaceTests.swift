@@ -741,7 +741,8 @@ private final class ReadingWindow {
             id: 2, subject: "Next", preview: "", unread: false,
             latest: MailMessage(id: 1, sender: "Sam", address: "sam@example.com", timestamp: "", body: .plain("Hello")))
         app = TestWindow(
-            workspace: threads.map { Workspace(threads: $0 + [next]) } ?? Workspace(), reduceMotion: reduceMotion)
+            workspace: threads.map { Workspace(threads: $0 + [next]) } ?? Workspace(), reduceMotion: reduceMotion,
+            accessibility: true)
         app.window.setContentSize(size)
         try await settle()
     }
@@ -787,12 +788,7 @@ private final class ReadingWindow {
     func press(_ key: String) throws { try app.press(key, key == "r" ? 15 : 53, key == "r" ? .command : []) }
 
     func expandAll() throws {
-        func buttons(in view: NSView) -> [NSButton] {
-            ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap { buttons(in: $0) }
-        }
-        let controls = buttons(in: try scroll).filter { !($0 is NSPopUpButton) }
-        let last = controls.max { $0.convert($0.bounds, to: nil).maxX < $1.convert($1.bounds, to: nil).maxX }
-        try #require(last).performClick(nil)
+        try scroll.historyButton("all earlier messages").control.press()
         layOut()
     }
 

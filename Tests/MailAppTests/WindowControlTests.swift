@@ -147,6 +147,17 @@ struct WindowControlTests {
         if sidebar { #expect(app.sidebarScroll?.contentView.bounds.minY == 0) }
     }
 
+    @Test(arguments: [("Connect an account…", false), ("Exit Zen Mode", true)])
+    func textControlsLeaveRoomInsideTheirFocusRings(name: String, zen: Bool) async throws {
+        let app = ControlWindow(size: Self.small)
+        defer { app.close() }
+        if zen { app.workspace.run(.zen) }
+        app.activate()
+        await app.settle()
+        let ring = try app.checkFocusRing(around: name)
+        #expect(ring.minX >= (zen ? 72 : 0) && ring.maxX <= (zen ? Self.small.width : 188))
+    }
+
     @Test func aHiddenSidebarLeavesTheAccessibilityTree() {
         let app = ControlWindow(size: Self.small)
         defer { app.close() }
@@ -422,6 +433,10 @@ private struct ControlWindow {
         }
         Issue.record("Tab never returned to the list: \(stops)")
         return stops
+    }
+
+    func checkFocusRing(around name: String) throws -> CGRect {
+        try host.checkShapeOfFocusRing(around: host.convert(try frame(name), from: nil))
     }
 
     func setList(_ width: CGFloat) {

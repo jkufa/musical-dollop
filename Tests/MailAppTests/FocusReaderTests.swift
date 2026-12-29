@@ -139,7 +139,7 @@ struct FocusReaderTests {
         let offset = app.offset
         workspace.run(.reply)
         workspace.editor?.draft.body = "Still reading"
-        app.host.rootView = ThreadReader(thread: long, reading: false, replying: true, workspace: workspace)
+        app.show(ThreadReader(thread: long, reading: false, replying: true, workspace: workspace))
         app.window.setContentSize(NSSize(width: 640, height: height - 100))
         app.host.layoutSubtreeIfNeeded()
         #expect(abs(app.offset - offset) < 2)
@@ -158,7 +158,7 @@ struct FocusReaderTests {
         app.scroll.contentView.scroll(to: NSPoint(x: 0, y: app.height - app.scroll.documentVisibleRect.height))
         app.scroll.reflectScrolledClipView(app.scroll.contentView)
         try await app.settle { app.distanceFromEnd < 1 }
-        app.host.rootView = reader(replying: true)
+        app.show(reader(replying: true))
         let margins = 2 * FocusRing.clearance
         app.window.setContentSize(NSSize(width: 640, height: 250 + margins))
         try await app.settle { app.scroll.documentVisibleRect.height == 250 && app.distanceFromEnd < 1 }
@@ -184,7 +184,7 @@ struct FocusReaderTests {
         let app = try ReaderWindow(reader(asks: 0))
         defer { app.close() }
         try await app.scrollDown()
-        app.host.rootView = reader(asks: 1)
+        app.show(reader(asks: 1))
         try await app.settle { (100..<300).contains(app.offset) }
         #expect(!app.window.isVisible)
     }
@@ -201,13 +201,14 @@ struct FocusReaderTests {
         }
         let app = try ReaderWindow(reader(asks: 0))
         defer { app.close() }
+        let toggleAll = try app.host.historyButton("all earlier messages").control
         try await app.settle { app.webView != nil }
-        try app.toggleAll()
+        try toggleAll.press()
         try await app.settle { app.webView != nil }
-        try app.toggleAll()
+        try toggleAll.press()
         try await app.settle { app.webView == nil }
         try await app.scrollDown()
-        app.host.rootView = reader(asks: 1)
+        app.show(reader(asks: 1))
         try await app.settle { app.showsTargetAtTop }
         #expect(!app.window.isVisible)
     }
@@ -225,10 +226,16 @@ struct FocusReaderTests {
     }
 }
 
+private struct AccessibleReader: View {
+    let reader: ThreadReader
+
+    var body: some View { reader.environment(\.accessibilityEnabled, true) }
+}
+
 @MainActor
 private final class ReaderWindow {
     let window: NSWindow
-    let host: NSHostingView<ThreadReader>
+    let host: NSHostingView<AccessibleReader>
     let scroll: NSScrollView
 
     init(_ reader: ThreadReader, height: CGFloat = 350) throws {
@@ -237,7 +244,7 @@ private final class ReaderWindow {
             contentRect: NSRect(x: 0, y: 0, width: 640, height: height),
             styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: reader)
+        host = NSHostingView(rootView: AccessibleReader(reader: reader))
         host.sizingOptions = []
         window.contentView = host
         host.layoutSubtreeIfNeeded()
@@ -260,17 +267,13 @@ private final class ReaderWindow {
         window.close()
     }
 
+    func show(_ reader: ThreadReader) { host.rootView = AccessibleReader(reader: reader) }
+
     func scrollDown() async throws {
         try await settle { height - scroll.documentVisibleRect.height > 3_000 }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 3_500))
         scroll.reflectScrolledClipView(scroll.contentView)
         try #require(offset > 3_000)
-    }
-
-    func toggleAll() throws {
-        let buttons = Self.views(in: host).compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) }
-        try #require(buttons.max { $0.convert($0.bounds, to: nil).maxX < $1.convert($1.bounds, to: nil).maxX })
-            .performClick(nil)
     }
 
     func settle(sourceLocation: SourceLocation = #_sourceLocation, until done: () -> Bool) async throws {

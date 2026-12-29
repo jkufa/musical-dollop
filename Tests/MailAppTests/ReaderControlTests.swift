@@ -195,6 +195,21 @@ struct ReaderControlTests {
         #expect(disclosure.frame.maxX < expand.frame.minX)
     }
 
+    @Test(arguments: [380, 680] as [CGFloat])
+    func historyControlsLeaveRoomInsideTheirFocusRings(width: CGFloat) async throws {
+        let thread = try #require(SampleMail.work().first)
+        let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: width)
+        defer { app.close() }
+        await app.activate()
+        let count = thread.messages.count - 1
+        let disclosure = try app.checkFocusRing(around: "\(count) earlier messages")
+        let expand = try app.checkFocusRing(around: "Expand all earlier messages")
+        #expect(disclosure.minX >= 0 && disclosure.maxX < expand.minX && expand.maxX <= width)
+        try #require(app.element("Expand all earlier messages")).press()
+        app.layout()
+        _ = try app.checkFocusRing(around: "Collapse all earlier messages")
+    }
+
     @Test(arguments: [1, 2] as [CGFloat])
     func longSendersKeepTheAvatarAtTheTop(scale: CGFloat) throws {
         func avatarTop(_ sender: String) throws -> (top: CGFloat, height: CGFloat) {
@@ -297,7 +312,7 @@ private struct ReaderElement {
 
 @MainActor
 private final class HostedView {
-    let window: NSWindow
+    let window: KeyTestWindow
     let host: NSView
 
     init(_ view: some View, size: CGSize, scale: CGFloat? = nil) {
@@ -334,7 +349,7 @@ private final class HostedView {
     }
 
     func close() {
-        #expect(!window.isVisible)
+        #expect(!window.isOnScreen)
         window.contentView = nil
         window.close()
     }
@@ -352,6 +367,14 @@ private struct ReaderSurface {
 
     func layout() { surface.layout() }
     func close() { surface.close() }
+    func activate() async {
+        surface.window.activate()
+        await Task.yield()
+        layout()
+    }
+    func checkFocusRing(around name: String) throws -> CGRect {
+        try surface.host.checkShapeOfFocusRing(around: try #require(element(name), "\(name) is missing").frame)
+    }
     func image() throws -> SurfaceImage { try SurfaceImage(surface.host) }
 
     var category: ReaderElement {
