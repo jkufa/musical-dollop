@@ -105,7 +105,7 @@ final class MessageWebView: WKWebView {
             // A preheader may have a full-size link inside a zero-height container.
             // Keep links in scrollable tables reachable, even outside the current viewport.
             const clips = new Map([[document.body, {
-              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, open: [], hiding: []
+              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, boxes: []
             }]]);
             const clipsAxis = overflow => overflow === 'hidden' || overflow === 'clip';
             function clipFor(parent) {
@@ -121,33 +121,61 @@ final class MessageWebView: WKWebView {
                   right: x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
                   top: y ? Math.max(clip.top, top) : clip.top,
                   bottom: y ? Math.min(clip.bottom, top + parent.clientHeight) : clip.bottom,
-                  open: window.clipsOneAxis(style) && box.width && box.height
-                    ? [...clip.open, {parent, box, x}] : clip.open,
-                  hiding: window.hidesText(parent, style, box) ? [...clip.hiding, parent] : clip.hiding
+                  boxes: (style.overflowX === 'clip') !== (style.overflowY === 'clip')
+                    ? [...clip.boxes, {parent, box, x, isEmpty: !box.width || !box.height}] : clip.boxes
                 };
               }
               clips.set(parent, clip);
               return clip;
             }
-            // When only a link repaints, WebKit skips a box that clips one axis unless the repaint touches the box.
-            // Text outside the box disappears and can’t be clicked. A transparent outline extends what WebKit checks.
+            const isVisible = element => element.checkVisibility({visibilityProperty: true, opacityProperty: true});
+            // WebKit skips a box that clips one axis when a repaint or click misses the box itself. Focusing a link
+            // outside the box would erase its text. A transparent outline extends the area WebKit checks.
             const spills = new Map();
-            const links = [...document.links];
-            const visible = links.map(link => {
-              if (!link.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
-              const clip = clipFor(link.parentElement);
-              if (clip.hiding.some(box => !window.isTranslucentWithin(box, link))) return false;
-              const shown = [...link.getClientRects()].map(box => ({
-                left: Math.max(box.left, clip.left), right: Math.min(box.right, clip.right),
-                top: Math.max(box.top, clip.top), bottom: Math.min(box.bottom, clip.bottom)
-              })).filter(piece => piece.left < piece.right && piece.top < piece.bottom);
-              for (const {parent, box, x} of clip.open) {
-                const reach = shown.reduce((reach, piece) => x
-                  ? Math.max(reach, box.top - piece.top, piece.bottom - box.bottom)
-                  : Math.max(reach, box.left - piece.left, piece.right - box.right), 0);
-                if (reach > 0) spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
+            function extendBoxes(link, clip) {
+              const range = new Range();
+              range.selectNodeContents(link);
+              const areas = [link, range].map(part => part.getBoundingClientRect()).filter(area => area.height);
+              for (const {parent, box, x, isEmpty} of clip.boxes) {
+                const reach = Math.max(...areas.map(area => x
+                  ? Math.max(box.top - Math.max(area.top, clip.top), Math.min(area.bottom, clip.bottom) - box.bottom)
+                  : Math.max(box.left - Math.max(area.left, clip.left), Math.min(area.right, clip.right) - box.right)));
+                if (reach > 0 && !isEmpty) spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
               }
-              return shown.length > 0;
+            }
+            // An empty box can hide a preheader this way, so leave it alone and find out whether WebKit skips the link.
+            // The scrolling is undone before anything is drawn. Past a limit, the remaining links stay reachable.
+            let checksLeft = 500;
+            function isSkipped(link) {
+              if (checksLeft <= 0) return false;
+              const scrolled = [];
+              for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+                scrolled.push([parent, parent.scrollLeft, parent.scrollTop]);
+              }
+              link.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+              const points = [link, ...link.querySelectorAll('*')].filter(isVisible)
+                .flatMap(part => [...part.getClientRects()]).filter(box => box.width && box.height)
+                .flatMap(({left, right, top, bottom}) =>
+                  [left + 1, (left + right) / 2, right - 1].map(x => [x, (top + bottom) / 2]))
+                .filter(([x, y]) => x >= 0 && x < innerWidth && y >= 0 && y < innerHeight);
+              const isHit = ([x, y]) => checksLeft-- <= 0 ||
+                document.elementsFromPoint(x, y).some(element => link.contains(element) && isVisible(element));
+              const result = points.length > 0 && !points.some(isHit);
+              for (const [parent, left, top] of scrolled) {
+                if (parent.scrollLeft !== left) parent.scrollLeft = left;
+                if (parent.scrollTop !== top) parent.scrollTop = top;
+              }
+              return result;
+            }
+            const links = [...document.links];
+            const unclipped = links.map(link => {
+              if (!isVisible(link)) return false;
+              const clip = clipFor(link.parentElement);
+              const shown = [...link.getClientRects()].some(box =>
+                Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
+                Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
+              if (shown && clip.boxes.length) extendBoxes(link, clip);
+              return shown;
             });
             for (const box of document.querySelectorAll('[data-spill]')) {
               if (spills.has(box)) continue;
@@ -158,10 +186,14 @@ final class MessageWebView: WKWebView {
               box.setAttribute('data-spill', '');
               box.style.outlineOffset = Math.ceil(reach) + 'px';
             });
+            window.hasOneAxisClip = [...clips.values()].some(clip => clip.boxes.length);
+            const visible = links.map((link, i) => unclipped[i] &&
+              !(clipFor(link.parentElement).boxes.some(box => box.isEmpty) && isSkipped(link)));
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;
             });
+            window.updateRing();
             return visible.includes(true);
             """
         callAsyncJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in

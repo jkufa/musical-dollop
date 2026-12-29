@@ -212,6 +212,13 @@ extension HotkeyTests {
                 <span style='display:inline-block; \(vertical)'>Before the opening, \(sentence)</span></div>
                 """),
             EdgeLink("table", "<table><tr><td><div style='\(horizontal)'><br><br>\(sentence)</div></td></tr></table>"),
+            EdgeLink(
+                "padded words",
+                """
+                <div style='\(horizontal)'><a href='https://example.org'>
+                <span style='display:inline-block; vertical-align:middle; padding-top:48px'><b>Contact sheet</b></span>
+                </a></div>
+                """),
         ], [false, true])
     func aLinkOutsideABoxThatClipsOneAxisKeepsItsLabel(link: EdgeLink, backward: Bool) async throws {
         let app = try TestWindow.showing(
@@ -270,6 +277,64 @@ extension HotkeyTests {
         #expect(try await body.isBlank(at: "Preheader"))
     }
 
+    private nonisolated static let preheader = EdgeLink.link(text: "Preheader")
+    private nonisolated static let scroller = "display:inline-block; width:120px; overflow:auto; white-space:nowrap"
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            "\(preheader)<span><div>Details</div></span>", "\(preheader)<b><span><p></p></span></b>",
+            "<span><div>\(preheader)</div></span>",
+            "\(preheader)<span><table><tr><td>Details</td></tr></table></span>",
+            "\(preheader)<span style='display:contents'><div>Details</div></span>",
+            "\(preheader)<span><div>Details</div></span><div>More</div>",
+            "<span><div style='opacity:0.9'>\(preheader)</div></span>",
+            "<span style='\(scroller)'>\(preheader) by the window, before noon</span>",
+            "<span style='display:contents; opacity:0.5'>\(preheader)</span>",
+            "\(preheader)<ruby>字<rt>ji</rt></ruby>",
+        ], ["height:0; overflow:clip visible", "width:0; overflow:visible clip; white-space:nowrap"])
+    func tabStopsAtAPreheaderOnlyIfWebKitPaintsIt(contents: String, box: String) async throws {
+        let app = try TestWindow.showing(
+            """
+            <p>Proofs</p><div style='\(box)'>\(contents)</div><p><br><br><br></p><p>\(EdgeLink.link())</p>
+            """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let isPainted = try await !body.isBlank(at: "Preheader")
+        try await app.tabInto(body)
+        try await app.waitForLink(isPainted ? "Preheader" : "Contact sheet", in: body)
+        #expect(try await body.showsWholeLabel(of: isPainted ? "Preheader" : "Contact sheet"))
+    }
+
+    @Test
+    func checkingAHiddenPreheaderLeavesEverythingWhereItWas() async throws {
+        let app = try TestWindow.showing(
+            """
+            \(String(repeating: "<p>Check the blue paper.</p>", count: 60))
+            <table width="1600" cellpadding="0" cellspacing="0"><tr><td width="800">Proofs</td>
+            <td><div style='height:0; overflow:clip visible'>\(Self.preheader)</div></td></tr></table><p>End</p>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        func offset(setting value: Int? = nil) async throws -> Double? {
+            try await body.callAsyncJavaScript(
+                """
+                const table = document.querySelector('delight-table');
+                if (value !== null) table.scrollLeft = value;
+                return table.scrollLeft;
+                """, arguments: ["value": value ?? NSNull()], contentWorld: .defaultClient) as? Double
+        }
+        #expect(try await offset(setting: 30) == 30)
+        let before = try await body.page()
+        body.findVisibleLink()
+        #expect(try await offset() == 30)
+        await app.settle()
+        #expect(try await body.page() == before)
+        #expect(!body.canBecomeKeyView)
+    }
+
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [
@@ -291,23 +356,29 @@ extension HotkeyTests {
         #expect(try await body.showsWholeLabel(of: "Contact sheet"))
     }
 
-    @Test
-    func aLinkThatAnImagePushesOutOfItsBoxKeepsItsLabel() async throws {
+    @Test(arguments: [
+        EdgeLink("inside the box", "<div style='\(horizontal)'><img src='IMAGE'><br>\(sentence)</div>"),
+        EdgeLink(
+            "beside the box",
+            """
+            <img src='IMAGE' style='float:left; width:90%'>
+            <div style='height:24px; overflow:clip visible'>\(EdgeLink.link("white-space:nowrap"))</div>
+            """),
+    ])
+    func aLinkThatAnImagePushesOutOfItsBoxKeepsItsLabel(link: EdgeLink) async throws {
         let image = try #require(
             NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 300, bitsPerSample: 8, samplesPerPixel: 4,
+                bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 400, bitsPerSample: 8, samplesPerPixel: 4,
                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
                 .representation(using: .png, properties: [:]))
+        let source = "data:image/png;base64,\(image.base64EncodedString())"
         let app = try TestWindow.showing(
-            """
-            <div style='height:60px; overflow:clip visible; margin-bottom:400px'>
-            <img src='data:image/png;base64,\(image.base64EncodedString())'><br>\(Self.sentence)</div>
-            """)
+            "<div style='height:300px'>\(link.markup.replacingOccurrences(of: "IMAGE", with: source))</div>")
         defer { app.close() }
         app.window.appearance = NSAppearance(named: .aqua)
         let body = try await app.loadedBody()
         let deadline = ContinuousClock.now + .seconds(5)
-        while try await body.label("Contact sheet").box.minY < 300 {
+        while try await body.label("Contact sheet").box.minY < 80 {
             try #require(ContinuousClock.now < deadline)
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -535,8 +606,12 @@ extension MessageWebView {
     fileprivate func label(_ name: String) async throws -> (box: CGRect, isUnderPointer: Bool) {
         let result = try await callAsyncJavaScript(
             """
-            const link = [...document.links].find(link => link.textContent === name);
-            const {left, top, width, height} = link.getBoundingClientRect();
+            const link = [...document.links].find(link => link.textContent.trim() === name);
+            const texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode().data.trim() !== name) {}
+            const range = new Range();
+            range.selectNodeContents(texts.currentNode);
+            const {left, top, width, height} = range.getBoundingClientRect();
             const hit = [.1, .5, .9].every(at =>
               document.elementsFromPoint(left + width * at, top + height / 2).some(hit => link.contains(hit)));
             return [left, top, width, height, Number(hit)];
