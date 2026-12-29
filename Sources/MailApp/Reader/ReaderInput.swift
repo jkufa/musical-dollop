@@ -290,8 +290,8 @@ nonisolated struct ReaderInput: Equatable {
           // over a button’s padding or the gap around words, until it stands clear of them or meets the label.
           const fittedRing = (link, box, corner) => {
             const reach = \(LinkRing.reach), clear = reach + \(LinkRing.clearance), gap = \(LinkRing.gap);
-            // Empty padding can lie over the lines beside the words. Look for text under it.
-            link.toggleAttribute('data-uncovered', Boolean(box.padded));
+            // Padding on the link or anything inside it can lie over the lines beside it. Look for text under it.
+            link.setAttribute('data-uncovered', '');
             // Leave out lines that run over the button itself.
             const above = textBeside(link, box, box.top - clear)
               .filter(({line}) => line.bottom < box.top + line.height / 4)
@@ -342,7 +342,7 @@ nonisolated struct ReaderInput: Equatable {
             const area = link && paintedArea(link);
             const {boxes, isTrimmed} = link ? ringOf(link, area) : {boxes: []};
             const reach = \(LinkRing.reach);
-            const visible = boxes.map(box => ({...intersection(box, area), padded: box.padded}));
+            const visible = boxes.map(box => intersection(box, area));
             const radius = link ? cornerRadius(link) : 0;
             const corner = radius && radius + \(LinkRing.gap);
             // A link in more pieces is text that wraps.
