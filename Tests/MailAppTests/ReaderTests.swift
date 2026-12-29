@@ -372,10 +372,12 @@ struct ReaderTests {
         try app.host.historyButton("all earlier messages").control.press()
         try await waitUntil {
             app.host.layoutSubtreeIfNeeded()
-            return (app.bodies.first?.navigationDelegate as? ReaderDocument)?.remote == .blocked
+            return !app.bodies.isEmpty
         }
         let web = try #require(app.bodies.first)
         let document = try #require(web.navigationDelegate as? ReaderDocument)
+        try await app.wait(for: web, condition: "document.images.length === 1")
+        try #require(document.remote == .blocked && approvals == 0)
         document.loadRemoteImages()
         try await app.wait(for: web, condition: "document.images[0].naturalHeight === 80")
         let scroll = try #require(web.enclosingScrollView)

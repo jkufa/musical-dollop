@@ -146,6 +146,8 @@ final class ReadingPosition: NSObject {
         place.gap += step
         self.place = place
         onMove?(place)
+        lookup?.cancel()
+        lookUp(place.message, afterStep: true)
     }
 
     @objc private func holdAfterKeyScroll() {
@@ -237,7 +239,7 @@ final class ReadingPosition: NSObject {
         if !applyPlace(), !scrolling, lookup == nil { lookUp(place.message) }
     }
 
-    private func lookUp(_ message: MailMessage.ID) {
+    private func lookUp(_ message: MailMessage.ID, afterStep: Bool = false) {
         let (turnLimit, turnsToBuildRow, turnsUntilSwiftUIStopsScrolling) = (60, 3, 3)
         lookup = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -251,6 +253,7 @@ final class ReadingPosition: NSObject {
                 do { try await Task.sleep(for: .milliseconds(8)) } catch { return }
             }
             lookup = nil
+            if afterStep, wantedOffset != nil { return recordPlace() }
             guard wantedOffset == nil else { return }
             forget()
             move(to: 0)

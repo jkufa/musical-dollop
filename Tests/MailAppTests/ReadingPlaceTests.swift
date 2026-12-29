@@ -574,6 +574,34 @@ struct ReadingPlaceTests {
         try await checkScroll(thread, command: .zen, framesShown: framesShown)
     }
 
+    @Test func pagingAsZenOpensKeepsTheSameLineAfterClosing() async throws {
+        let thread = MailThread.long(markedLine: 30, earlier: 40, marking: [21], htmlNote: 1)
+        func afterPaging(immediately: Bool) async throws -> [SampledColor] {
+            let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
+            defer { app.close() }
+            try app.expandAll()
+            try await app.settle()
+            _ = try app.bringMarkIntoView()
+            let height = try app.scroll.bounds.height
+            app.scroll(to: app.offset - 3 * height)
+            try await app.settle()
+            app.workspace.run(.zen)
+            app.layOut()
+            if immediately { try await app.nextFrame() } else { try await app.settle() }
+            try app.scrollWithKey(121)
+            try await app.settle()
+            let place = try #require(app.workspace.session.readingPlaces.saved.last?.place)
+            #expect(place.message == 21 && place.gap == 0)
+            app.workspace.run(.zen)
+            try await app.settle()
+            return try app.text()
+        }
+        let early = try await afterPaging(immediately: true)
+        let late = try await afterPaging(immediately: false)
+        let sameLine = early.elementsEqual(late)
+        #expect(sameLine)
+    }
+
     private func checkScroll(_ thread: MailThread, command: MailCommand, framesShown: Int) async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
         defer { app.close() }
@@ -588,11 +616,7 @@ struct ReadingPlaceTests {
         app.layOut()
         for _ in 0..<framesShown { try await app.nextFrame() }
         let before = app.offset
-        let down = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 125))
-        #expect(try app.scroll.scrollsReader(with: down))
+        try app.scrollWithKey(125)
         #expect(app.offset == before + 40)
         try await app.settle()
         let settled = try #require(try app.markTop())
@@ -823,6 +847,14 @@ private final class ReadingWindow {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
         scroll.reflectScrolledClipView(scroll.contentView)
         layOut()
+    }
+
+    func scrollWithKey(_ code: UInt16) throws {
+        let key = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        #expect(try scroll.scrollsReader(with: key))
     }
 
     func wheel(_ distance: Int32) throws {

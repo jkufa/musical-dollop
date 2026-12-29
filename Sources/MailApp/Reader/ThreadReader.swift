@@ -69,7 +69,7 @@ struct ThreadReader: View {
     }
 
     private func reopen(with proxy: ScrollViewProxy) {
-        position.bringIntoView = { proxy.scrollTo($0, anchor: .top) }
+        position.bringIntoView = { proxy.scrollTo($0, anchor: .center) }
         position.measureRows = { [history = $history, thread] message in
             guard !history.wrappedValue.hasExpandedHTML(in: thread) else { return }
             history.wrappedValue.measure(upTo: message, in: thread)
