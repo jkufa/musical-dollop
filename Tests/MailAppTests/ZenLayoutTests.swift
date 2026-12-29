@@ -6,7 +6,7 @@ import Testing
 @testable import MailCore
 
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .restartsStoppedRunLoop)
 struct ZenLayoutTests {
     nonisolated static let windows: [(width: CGFloat, list: CGFloat)] = [(910, 340), (1220, 390)]
 
