@@ -14,10 +14,7 @@ extension NSView {
     private var descendants: [NSView] { [self] + subviews.flatMap(\.descendants) }
 
     private var ringShapes: [NSView] {
-        descendants.filter { view in
-            let mask = view.focusRingMaskBounds
-            return !mask.isEmpty && mask != view.bounds
-        }
+        descendants.filter { $0.subviews.isEmpty && !$0.focusRingMaskBounds.isEmpty }
     }
 
     func historyButton(_ suffix: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> TextButton {
