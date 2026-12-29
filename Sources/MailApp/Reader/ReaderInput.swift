@@ -198,6 +198,50 @@ nonisolated struct ReaderInput: Equatable {
               padded && hasArea(padded) && !boxes.some(box => contains(box, padded)));
             return {boxes, isTrimmed};
           };
+          const boxesOfText = (text, start = 0, end = text.length) => {
+            const range = new Range();
+            range.setStart(text, start);
+            range.setEnd(text, end);
+            return range.toString().trim() ? [...range.getClientRects()].filter(hasArea) : [];
+          };
+          const labelOf = link => {
+            const nodes = document.createTreeWalker(link, NodeFilter.SHOW_TEXT), texts = [];
+            while (nodes.nextNode()) texts.push(nodes.currentNode);
+            return texts.flatMap(text => boxesOfText(text))
+              .concat([...link.querySelectorAll('img')].flatMap(image => [...image.getClientRects()]));
+          };
+          // Find text along one side of a box without going through the rest of the message.
+          const textBeside = (link, box, y) => {
+            const reach = \(LinkRing.reach), width = box.right - box.left;
+            const count = Math.min(64, Math.ceil(width / 8));
+            return Array.from({length: count + 1}, (_, i) => box.left + width * i / count).flatMap(x => {
+              const {startContainer: text, startOffset: at} = document.caretRangeFromPoint(x, y) ?? {};
+              return text?.nodeType !== Node.TEXT_NODE || link.contains(text) ? [] :
+                boxesOfText(text, Math.max(0, at - 1), Math.min(text.length, at + 1));
+            }).filter(line => line.left < box.right + reach && line.right > box.left - reach);
+          };
+          // Lines can sit closer to a button than its ring reaches. Move the top or bottom of the ring in,
+          // over the button’s padding, until it clears them or meets the button’s label.
+          const insetsOf = (link, box) => {
+            const reach = \(LinkRing.reach);
+            // Leave out lines that run over the button itself. Letters start below the top of their line.
+            const above = textBeside(link, box, box.top - reach)
+              .filter(line => line.bottom < box.top + line.height / 4).map(line => line.bottom);
+            const below = textBeside(link, box, box.bottom + reach)
+              .filter(line => line.top > box.bottom - line.height / 4).map(line => line.top + line.height / 10);
+            const needs = [Math.max(...above) + reach - box.top, box.bottom + reach - Math.min(...below)];
+            if (needs.every(need => need <= 0)) return [0, 0];
+            const label = labelOf(link).filter(part => part.top < box.bottom && part.bottom > box.top);
+            const middle = (box.bottom - box.top) / 2;
+            const padding = [Math.min(middle, ...label.map(part => part.top - box.top)),
+              Math.min(middle, ...label.map(part => box.bottom - part.bottom))];
+            // Words and images fill their boxes.
+            const [top, bottom] = needs.map((need, i) => need <= 0 || padding[i] < 1 ? 0 :
+              Math.min(need, reach, padding[i] + \(LinkRing.gap)));
+            const scale = devicePixelRatio;
+            return [top && Math.ceil((box.top + top) * scale) / scale - box.top,
+              bottom && box.bottom - Math.floor((box.bottom - bottom) * scale) / scale];
+          };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
             // WebKit scrolls a table sideways to the link after this event.
@@ -220,7 +264,10 @@ nonisolated struct ReaderInput: Equatable {
             const area = link && paintedArea(link);
             const {boxes, isTrimmed} = link ? ringOf(link, area) : {boxes: []};
             const reach = \(LinkRing.reach);
-            const isReplaced = isTrimmed || boxes.some(box =>
+            const visible = boxes.map(box => intersection(box, area));
+            // A link in more pieces is text that wraps.
+            const insets = visible.map(box => boxes.length > 4 || !hasArea(box) ? [0, 0] : insetsOf(link, box));
+            const isReplaced = isTrimmed || insets.flat().some(inset => inset > 0) || boxes.some(box =>
               box.left - reach < area.left || box.right + reach > area.right ||
               box.top - reach < area.top || box.bottom + reach > area.bottom);
             const next = isReplaced ? link : undefined;
@@ -229,10 +276,9 @@ nonisolated struct ReaderInput: Equatable {
               next?.setAttribute('data-ring', '');
               ringed = next;
             }
-            const ring = !isReplaced ? [] : boxes.map(box => {
-              const {left, top, right, bottom} = intersection(box, area);
-              return [left, top, right - left, bottom - top];
-            }).filter(([, , width, height]) => width > 0 && height > 0);
+            const ring = !isReplaced ? [] : visible.map(({left, top, right, bottom}, i) =>
+              [left, top, right - left, bottom - top, ...insets[i]]
+            ).filter(([, , width, height]) => width > 0 && height > 0);
             const radius = isReplaced ? cornerRadius(link) : 0;
             const layout = JSON.stringify([ring, radius]);
             if (layout !== sentRing) send({ring, radius});

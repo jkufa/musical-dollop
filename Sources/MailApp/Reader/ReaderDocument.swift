@@ -183,7 +183,7 @@ extension ReaderDocument: WKScriptMessageHandler {
             view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
         }
         if let ring = report["ring"] as? [[Double]], let radius = report["radius"] as? Double {
-            view.showRing(ring.compactMap(Self.box), radius: radius)
+            view.showRing(ring.compactMap(Self.shape), radius: radius)
         }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }
@@ -196,9 +196,11 @@ extension ReaderDocument: WKScriptMessageHandler {
         view.findVisibleLink()
     }
 
-    private static func box(_ sides: [Double]) -> CGRect? {
-        guard sides.count == 4, sides.allSatisfy(\.isFinite) else { return nil }
-        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
+    private static func shape(_ sides: [Double]) -> LinkRing.Shape? {
+        guard sides.count == 6, sides.allSatisfy(\.isFinite) else { return nil }
+        return LinkRing.Shape(
+            box: CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]), topInset: sides[4],
+            bottomInset: sides[5])
     }
 }
 
