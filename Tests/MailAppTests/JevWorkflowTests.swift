@@ -4,7 +4,7 @@ import Testing
 
 @testable import MailApp
 
-private actor TrialVault: AccountSecrets, JevSecrets {
+actor TrialVault: AccountSecrets, JevSecrets {
     private(set) var accounts: Set<String> = []
     private var refuse = false
 
@@ -19,7 +19,7 @@ private actor TrialVault: AccountSecrets, JevSecrets {
     func forget(_ account: String) { accounts.remove(account) }
 }
 
-private actor TrialInbox: MailProviderClient {
+actor TrialInbox: MailProviderClient {
     var page = [message(1, date: .distantPast)]
 
     private static func message(_ number: Int, date: Date, thread: Int? = nil) -> RemoteMessage {
@@ -40,7 +40,7 @@ private actor TrialInbox: MailProviderClient {
     func submit(_: OutgoingMail) throws { throw ProviderError.refused }
 }
 
-private actor TrialClassifier: FocusClassifier {
+actor TrialClassifier: FocusClassifier {
     private(set) var requests: [FocusRequest] = []
     private var suspended = false
     private var calls: [CheckedContinuation<Void, Never>] = []
@@ -66,7 +66,7 @@ private actor TrialClassifier: FocusClassifier {
 }
 
 @MainActor
-private struct Trial {
+struct Trial {
     let center: AccountCenter
     let workspace: Workspace
     let settings: JevSettings

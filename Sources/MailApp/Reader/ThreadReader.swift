@@ -204,8 +204,10 @@ private struct EarlierMessages: View {
                     Label {
                         HStack(spacing: 6) {
                             Text("\(messages.count) earlier messages")
-                            if !visible, workspace?.hasJevSuggestion(in: thread, includingLatest: false) == true {
+                            if workspace?.hasJevSuggestion(in: thread, includingLatest: false) == true {
                                 JevIndicator()
+                                    .opacity(visible ? 0 : 1)
+                                    .accessibilityHidden(visible)
                             }
                         }
                     } icon: {
@@ -279,15 +281,13 @@ private struct EarlierMessageList: View {
         ForEach(messages) { message in
             let expanded = history.isExpanded(message.id)
             VStack(alignment: .leading, spacing: 0) {
-                ReaderHeader(workspace: workspace, thread: thread, message: message, expanded: expanded) {
+                ReaderHeader(
+                    workspace: workspace, thread: thread, message: message, expanded: expanded,
+                    arrival: HeaderArrival(animation: motion.disclosure, atRest: atRest)
+                ) {
                     withAnimation(motion.disclosure) {
                         history.toggle(message.id)
                     }
-                }
-                .animation(motion.disclosure) { header in
-                    header
-                        .opacity(atRest ? 1 : 0.2)
-                        .visualOffset(y: atRest ? 0 : -4)
                 }
 
                 if expanded {
@@ -303,11 +303,25 @@ private struct EarlierMessageList: View {
     }
 }
 
+private struct HeaderArrival: ViewModifier {
+    var animation: Animation?
+    var atRest = true
+
+    func body(content: Content) -> some View {
+        content.animation(animation) { header in
+            header
+                .opacity(atRest ? 1 : 0.2)
+                .visualOffset(y: atRest ? 0 : -4)
+        }
+    }
+}
+
 private struct ReaderHeader: View {
     let workspace: Workspace?
     let thread: MailThread
     let message: MailMessage
     let expanded: Bool
+    var arrival = HeaderArrival()
     var toggle: (() -> Void)?
 
     var body: some View {
@@ -316,6 +330,7 @@ private struct ReaderHeader: View {
         let header = MessageHeader(
             message: message, expanded: expanded, collapsible: toggle != nil, jevState: jev?.state
         )
+        .modifier(arrival)
         .contentShape(.rect)
         Group {
             if let toggle {
