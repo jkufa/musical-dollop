@@ -61,7 +61,7 @@ extension HotkeyTests {
                     link(
                         text: """
                             <span class='crop' style='display:inline-block; width:96px; height:56px; overflow:hidden'>
-                            <span style='display:block; width:320px; height:260px'></span></span>
+                            <span style='display:block; width:320px; height:260px; background:#999'></span></span>
                             """)),
                 lines: 2),
             EdgeLink("inset", between("<p style='padding-left:40px'>\(link())</p>"), fits: true),
@@ -333,6 +333,8 @@ extension HotkeyTests {
     }
 
     private nonisolated static let blankLinks = [
+        EdgeLink("no contents", boxed("", EdgeLink.link("display:block; height:24px", text: ""))),
+        EdgeLink("spaces", boxed("", EdgeLink.link("text-decoration:none", text: "&nbsp;&nbsp;&nbsp;"))),
         EdgeLink("below", below(EdgeLink.link("padding:40px 0"))),
         EdgeLink("below a hidden edge", below(EdgeLink.link("padding:40px 0")).replacing("clip", with: "hidden")),
         EdgeLink(
@@ -368,6 +370,10 @@ extension HotkeyTests {
             "words without a wrapper box",
             boxed("", EdgeLink.link(text: "<span style='display:contents'>Visible</span><br><br>Hidden"))),
         EdgeLink("text", boxed("", EdgeLink.link("padding:40px 0"))),
+        EdgeLink("underlined spaces", boxed("", EdgeLink.link(text: "&nbsp;&nbsp;&nbsp;"))),
+        EdgeLink(
+            "fill without text",
+            boxed("", EdgeLink.link("display:block; width:99px; height:24px; background:#bbb", text: ""))),
         EdgeLink(
             "second line",
             boxed(
@@ -887,8 +893,12 @@ extension HotkeyTests {
             try await app.until {
                 (body.bounds.width > 500) == (width == 1220) && body.canBecomeKeyView == (width == 1220)
             }
-            try await app.until { (body.ring != nil) == (width == 1220) }
+            try await app.until { body.ring == nil }
         }
+        #expect(app.window.firstResponder === body)
+        try app.pressTab(backward: false, in: body)
+        try await app.waitForLink("Contact sheet", in: body)
+        try await app.until { body.ring != nil }
     }
 
     @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })

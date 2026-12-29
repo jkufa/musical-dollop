@@ -145,29 +145,130 @@ extension HotkeyTests {
         }
     }
 
-    @Test func aFocusedLinkThatDisappearsIsHiddenAgainOnceFocusMovesOn() async throws {
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
+    func aLinkThatDisappearsGivesUpTheFocusAndTabGoesOnFromThere(backward: Bool) async throws {
         let app = try TestWindow.showing(
             """
             <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
-            <a href="https://example.org/always">Always</a>
-            <a class="wide" href="https://example.org/wide">Wide</a>
+            <p><a href="https://example.org/before">Before</a></p><p><a href="https://example.org/first">First</a></p>
+            <p><a class="wide" href="https://example.org/wide">Wide</a></p>
+            <p><a href="https://example.org/last">Last</a></p><p><a href="https://example.org/after">After</a></p>
             """)
         defer { app.close() }
         let body = try await app.loadedBody()
+        try await app.waitForExposedLinks(["before", "first", "wide", "last", "after"], in: body)
         try app.focus(MessageWebView.self)
-        try await app.waitForExposedLinks(["always", "wide"], in: body)
-        _ = try await body.callAsyncJavaScript("document.links[1].focus()", contentWorld: .defaultClient)
+        _ = try await body.callAsyncJavaScript("document.links[2].focus()", contentWorld: .defaultClient)
+        #expect(try await body.focusedPath() == "wide")
         app.window.setContentSize(NSSize(width: 910, height: 720))
-        try await app.waitForExposedLinks(["always"], in: body)
-        let changes = try await body.callAsyncJavaScript(
+        try await app.waitForExposedLinks(["before", "first", "last", "after"], in: body)
+        #expect(try await body.focusedPath() == nil)
+        #expect(app.window.firstResponder === body)
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForLink(backward ? "First" : "Last", in: body)
+    }
+
+    @Test(arguments: [
+        ("<a class='wide' href='https://example.org/gone'>Map</a>", ["always"]),
+        ("<a href='https://example.org/gone' aria-label='Map'><b class='wide'>Map</b></a>", ["always", "gone"]),
+    ])
+    func aLinkThatDisappearsBehindTheListKeepsNoFocus(link: String, exposed: [String]) async throws {
+        let app = try TestWindow.showing(
             """
-            const observer = new MutationObserver(() => {});
-            observer.observe(document.links[1], {attributeFilter: ['aria-hidden'], attributeOldValue: true});
-            document.links[0].focus();
-            return observer.takeRecords().map(({oldValue}) => oldValue ?? 'none');
-            """, contentWorld: .defaultClient)
-        #expect(changes as? [String] == ["true", "none"])
-        try await app.waitForExposedLinks(["always"], in: body)
+            <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
+            <p><a href="https://example.org/always">Always</a></p>\(link)
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.waitForExposedLinks(["always", "gone"], in: body)
+        try app.focus(MessageWebView.self)
+        _ = try await body.callAsyncJavaScript("document.links[1].focus()", contentWorld: .defaultClient)
+        try app.focus(ConversationTable.self)
+        #expect(try await body.focusedPath() == "gone")
+        app.window.setContentSize(NSSize(width: 910, height: 720))
+        try await app.until { body.bounds.width < 500 }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try await body.focusedPath() != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await body.focusedPath() == nil)
+        #expect(try await body.tabStops() == ["always"])
+        try await app.waitForExposedLinks(exposed, in: body)
+    }
+
+    @Test func returnOpensALinkOnlyWhileItShows() async throws {
+        let reader = try LinkReader(
+            """
+            <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
+            <p><a href="https://example.org/first">First</a></p>
+            <p><a class="wide" href="https://example.org/wide">Wide</a></p>
+            """)
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide"] }
+        try await reader.focus("wide")
+        try reader.pressReturn()
+        try await reader.wait { reader.opened == ["/wide"] }
+        reader.window.setContentSize(NSSize(width: 400, height: 300))
+        try await reader.wait { try await reader.body.tabStops() == ["first"] }
+        try reader.pressReturn()
+        try await reader.focus("first")
+        try reader.pressReturn()
+        try await reader.wait { reader.opened.count > 1 }
+        #expect(reader.opened == ["/wide", "/first"])
+        reader.window.setContentSize(NSSize(width: 600, height: 300))
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide"] }
+        try await reader.focus("wide")
+        try reader.pressReturn()
+        try await reader.wait { reader.opened == ["/wide", "/first", "/wide"] }
+    }
+
+    @Test func clickingAnInvisibleLinkOpensItWithoutGivingItTheFocus() async throws {
+        let reader = try LinkReader(
+            "<a href='https://example.org/hidden' style='display:block; opacity:0'>Hidden</a><p>Report</p>")
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops().isEmpty }
+        try reader.click(at: NSPoint(x: 20, y: 8))
+        try await reader.wait { reader.opened == ["/hidden"] }
+        #expect(try await reader.body.focusedPath() == nil)
+    }
+
+    @Test func aBlankLinkIsSkippedUnlessItIsNamedOrPainted() async throws {
+        let blank = "display:block; height:24px"
+        let app = try TestWindow.showing(
+            """
+            <p>Report</p><a href="https://example.org/a" style="\(blank)"></a>
+            <a href="https://example.org/b" style="\(blank); background:transparent"><span> </span><br></a>
+            <a href="https://example.org/c" style="\(blank); text-decoration:none">&nbsp;</a>
+            <a href="https://example.org/named" style="\(blank)" aria-label="Map"></a>
+            <a href="https://example.org/fill" style="\(blank); background:#999"></a>
+            <a href="https://example.org/gradient"><b style="\(blank); background:linear-gradient(#bbb,#999)"></b></a>
+            <a href="https://example.org/border" style="\(blank); border-top:1px solid #999"></a>
+            <a href="https://example.org/rule"><hr></a>
+            <a href="https://example.org/underline">&nbsp;&nbsp;&nbsp;</a>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        let shown = ["named", "fill", "gradient", "border", "rule", "underline"]
+        try await app.waitForExposedLinks(shown, in: body)
+        #expect(try await body.tabStops() == shown)
+    }
+
+    @Test(arguments: [
+        ("height:20px", "<a style='display:block' href='https://example.org/map' aria-label='Map'>Map</a>", false),
+        ("height:19px", "<a style='display:block' href='https://example.org/map' aria-label='Map'>Map</a>", false),
+        ("height:21px", "<a style='display:block' href='https://example.org/map' aria-label='Map'>Map</a>", true),
+        ("height:20px", "<a href='https://example.org/map'><img alt='Map'></a>", false),
+        ("", "<a style='display:block' href='https://example.org/map' aria-label='Map'></a>", true),
+    ])
+    func aNamedLinkIsHiddenOnceItsBoxCutsItOff(size: String, link: String, isExposed: Bool) async throws {
+        let app = try TestWindow.showing(
+            """
+            <p><a href="https://example.org/first">First</a></p>
+            <div style="overflow:hidden; \(size)"><div style="height:20px">Heading</div>\(link)</div>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.waitForExposedLinks(isExposed ? ["first", "map"] : ["first"], in: body)
     }
 
     @Test func voiceOverFollowsLinksAsTheAppearanceChanges() async throws {
@@ -300,6 +401,87 @@ extension TestWindow {
             let ringFits = body.ring.map { clip.bounds.contains(clip.convert($0.bounds, from: $0)) } ?? true
             return ringFits && clip.bounds.minY + 4 <= origin + edges[0]
                 && origin + edges[1] <= clip.bounds.maxY - 4
+        }
+    }
+}
+
+extension MessageWebView {
+    fileprivate func focusedPath() async throws -> String? {
+        try await callAsyncJavaScript(
+            "return document.activeElement.pathname?.slice(1)", contentWorld: .defaultClient) as? String
+    }
+
+    fileprivate func tabStops() async throws -> [String] {
+        let paths = try await callAsyncJavaScript(
+            "return [...document.links].filter(link => link.tabIndex >= 0).map(link => link.pathname.slice(1))",
+            contentWorld: .defaultClient)
+        return try #require(paths as? [String])
+    }
+}
+
+@MainActor
+private final class LinkReader {
+    let window = KeyTestWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 600, height: 300), styleMask: .borderless, backing: .buffered,
+        defer: false)
+    let body: MessageWebView
+    private let document = ReaderDocument()
+    private(set) var opened: [String] = []
+
+    init(_ markup: String) throws {
+        body = try #require(document.makeView() as? MessageWebView)
+        window.isReleasedWhenClosed = false
+        window.contentView = body
+        window.activate()
+        try #require(window.makeFirstResponder(body))
+        let message = MailMessage(
+            id: 1, sender: "Reports", address: "reports@example.org", timestamp: "", body: .html(markup))
+        document.show(
+            ReaderInput(message: message, markup: markup, fontSize: 14),
+            services: ReaderServices(open: { [weak self] in self?.opened.append($0.path()) }), dark: false)
+    }
+
+    func close() {
+        window.contentView = nil
+        window.close()
+    }
+
+    func wait(until ready: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            if body.alphaValue == 1, try await ready() { return }
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func focus(_ path: String) async throws {
+        _ = try await body.callAsyncJavaScript(
+            "[...document.links].find(link => link.pathname.endsWith(path)).focus()", arguments: ["path": path],
+            contentWorld: .defaultClient)
+        #expect(try await body.focusedPath() == path)
+    }
+
+    func pressReturn() throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: "\r",
+                    charactersIgnoringModifiers: "\r",
+                    isARepeat: false, keyCode: 36))
+            if type == .keyDown { body.keyDown(with: event) } else { body.keyUp(with: event) }
+        }
+    }
+
+    func click(at point: NSPoint) throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: body.convert(point, to: nil), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            if type == .leftMouseDown { body.mouseDown(with: event) } else { body.mouseUp(with: event) }
         }
     }
 }
