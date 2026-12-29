@@ -919,7 +919,6 @@ private final class ReadingWindow {
 
     private func deliverResizeToHiddenPage() {
         guard let reader = try? scroll, let page = webView(in: reader) else { return }
-        // WebKit can defer resize events for an offscreen window until the page does work.
         page.evaluateJavaScript("0", in: nil, in: .defaultClient)
     }
 
