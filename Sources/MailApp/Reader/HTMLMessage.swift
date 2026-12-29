@@ -93,12 +93,12 @@ final class MessageWebView: WKWebView {
         findVisibleLink()
     }
 
-    func showRing(_ shapes: [LinkRing.Shape], radius: CGFloat = 0) {
+    func showRing(_ shapes: [LinkRing.Shape], radius _: CGFloat = 0) {
         if !shapes.isEmpty, subviews.last !== linkRing {
             clipsToBounds = false
             addSubview(linkRing)
         }
-        linkRing.surround(shapes, radius: radius)
+        linkRing.surround(shapes)
     }
 
     func clearLinks() {
@@ -346,7 +346,6 @@ final class LinkRing: NSView {
         let box: CGRect
         let topInset, bottomInset, corner: CGFloat
 
-        var isInset: Bool { topInset > 0 || bottomInset > 0 }
         var ringed: CGRect {
             CGRect(
                 x: box.minX, y: box.minY + topInset, width: box.width,
@@ -354,54 +353,88 @@ final class LinkRing: NSView {
         }
     }
 
+    nonisolated struct Tones {
+        private static let contrastWithAnyBackground = 3.0
+        private static let contrastBetweenEdges = contrastWithAnyBackground * contrastWithAnyBackground
+
+        let inner, accent, outer: SRGB
+
+        init(accent: SRGB, dark: Bool, increased: Bool) {
+            let (near, far) = dark ? (SRGB(gray: 0), SRGB(gray: 255)) : (SRGB(gray: 255), SRGB(gray: 0))
+            let shades = stride(from: 0, to: 1, by: 0.02).lazy.map { amount in
+                PaletteColor(far, opacity: amount).composited(over: accent)
+            }
+            self.accent = accent
+            inner = near
+            outer = increased ? far : shades.first { $0.contrast(with: near) >= Self.contrastBetweenEdges } ?? far
+        }
+    }
+
     nonisolated static let gap: CGFloat = 1.5
     private nonisolated static let width: CGFloat = 3.5
-    private nonisolated static let smoothedEdge: CGFloat = 0.5
+    private nonisolated static let edge: CGFloat = 1
     nonisolated static let reach = gap + width
     nonisolated static let margin: CGFloat = 8
     nonisolated static let mostShapes = 64
-    private var ring: CGPath?
-    private var ringOverButtons: CGPath?
+    private var link: CGPath?
 
     override var isFlipped: Bool { true }
 
     override func hitTest(_: NSPoint) -> NSView? { nil }
 
-    func surround(_ shapes: [Shape], radius: CGFloat) {
+    func surround(_ shapes: [Shape]) {
         isHidden = shapes.isEmpty
         guard !shapes.isEmpty else { return }
         setAccessibilityElement(false)
         frame = shapes.reduce(CGRect.null) { $0.union($1.box) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
-        func path(outside gap: CGFloat, of boxes: [(edge: CGRect, corner: CGFloat)]) -> CGPath {
-            boxes.reduce(into: CGMutablePath()) { path, box in
-                let edge = backingAlignedRect(
-                    box.edge.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
-                ).insetBy(dx: -gap, dy: -gap)
-                let corner = min(box.corner, edge.width / 2, edge.height / 2)
-                path.addRoundedRect(in: edge, cornerWidth: corner, cornerHeight: corner)
-            }
+        link = shapes.reduce(into: CGMutablePath()) { path, shape in
+            let side = backingAlignedRect(
+                shape.ringed.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
+            ).insetBy(dx: -Self.gap, dy: -Self.gap)
+            let corner = min(shape.corner, side.width / 2, side.height / 2)
+            path.addRoundedRect(in: side, cornerWidth: corner, cornerHeight: corner)
         }
-        let link = path(outside: Self.gap, of: shapes.map { ($0.ringed, $0.corner) })
-        let ring = link.copy(strokingWithWidth: 2 * Self.width, lineCap: .round, lineJoin: .round, miterLimit: 0)
-            .subtracting(link)
-        let buttons = shapes.filter(\.isInset).map { (edge: $0.box, corner: radius) }
-        ringOverButtons = buttons.isEmpty ? nil : ring.intersection(path(outside: Self.smoothedEdge, of: buttons))
-        self.ring = ring
         needsDisplay = true
     }
 
     override func draw(_: NSRect) {
-        guard let ring, let message = superview, let reader = message.superview else { return }
-        let page = CGPath(rect: convert(message.bounds, from: message), transform: nil)
-        if let ringOverButtons { fill(ringOverButtons, with: .textBackgroundColor, over: message) }
-        fill(ring.intersection(page), over: message)
-        fill(ring.subtracting(page), over: reader)
+        guard let link, let context = NSGraphicsContext.current?.cgContext else { return }
+        let reader = superview?.superview ?? self
+        let tones = tones(for: reader.effectiveAppearance)
+        let strokesFromOutside = [
+            (tones.outer, Self.width), (tones.accent, Self.width - Self.edge), (tones.inner, innerEdgeInWholePixels),
+        ]
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setLineJoin(.round)
+        for (tone, reach) in strokesFromOutside {
+            context.setStrokeColor(CGColor(srgbRed: tone.red, green: tone.green, blue: tone.blue, alpha: 1))
+            context.setLineWidth(2 * reach)
+            context.addPath(link)
+            context.strokePath()
+        }
+        cutOut(link, from: context)
+        context.endTransparencyLayer()
     }
 
-    private func fill(_ path: CGPath, with color: NSColor = .keyboardFocusIndicatorColor, over surface: NSView) {
-        surface.effectiveAppearance.performAsCurrentDrawingAppearance {
-            color.setFill()
-            NSBezierPath(cgPath: path).fill()
+    private var innerEdgeInWholePixels: CGFloat {
+        let scale = window?.backingScaleFactor ?? 2
+        return ((Self.gap + Self.edge) * scale).rounded(.up) / scale - Self.gap
+    }
+
+    private func cutOut(_ link: CGPath, from context: CGContext) {
+        context.setBlendMode(.clear)
+        context.addPath(link)
+        context.fillPath()
+    }
+
+    private func tones(for appearance: NSAppearance) -> Tones {
+        var accent = SRGB(gray: 128)
+        appearance.performAsCurrentDrawingAppearance {
+            guard let color = NSColor.keyboardFocusIndicatorColor.usingColorSpace(.sRGB) else { return }
+            accent = SRGB(red: color.redComponent, green: color.greenComponent, blue: color.blueComponent)
         }
+        return Tones(
+            accent: accent, dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+            increased: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 }
