@@ -53,7 +53,8 @@ nonisolated struct ReaderInput: Equatable {
                 [data-spill] { outline: 1px solid transparent !important; }
               </style>
             </head>
-            <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
+            <body data-generation="\(generation)" data-canvas="\(html.followsAppearance ? "system" : "light")">
+            <delight-body>\(html.markup)</delight-body></body>
             </html>
             """
         return ReaderPage(html: html, trackers: ImagePolicy.trackers(in: html), text: page)
@@ -420,6 +421,79 @@ nonisolated struct ReaderInput: Equatable {
               expanded.add(region);
             });
           };
+          // A light message has a visible edge in a dark window. Find the sides where the sender left no room between
+          // that edge and the words. Shapes can reach the sides, like a banner. They need room at the top or bottom
+          // when they stop short of the sides, or when the sides get room too.
+          const channels = color => color.match(/[0-9.]+/g).map(Number);
+          const blend = (color, backing) => {
+            const [red, green, blue, alpha = 1] = channels(color);
+            if (alpha < 1 && !backing) return;
+            return [red, green, blue].map((level, i) =>
+              alpha < 1 ? Math.round(backing[i] + (level - backing[i]) * alpha) : level);
+          };
+          const isLight = ([red, green, blue]) => 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 128;
+          const crowdedEdges = page => {
+            const near = \(PageEdges.nearest);
+            const crowds = {
+              sides: box => box.left < page.left + near || box.right > page.right - near,
+              top: box => box.top < page.top + near,
+              bottom: box => box.bottom > page.bottom - near
+            };
+            const words = {sides: false, top: false, bottom: false};
+            const shapes = {top: undefined, bottom: undefined};
+            let backdrop = [255, 255, 255], remaining = \(PageEdges.mostElements);
+            const visit = (element, backing, area) => {
+              const box = element.getBoundingClientRect();
+              if (!crowds.top(box) && !crowds.bottom(box) && (words.sides || !crowds.sides(box))) return;
+              if (remaining-- <= 0) return;
+              const style = getComputedStyle(element);
+              if (style.display === 'none' || style.opacity === '0') return;
+              const isVisible = style.visibility === 'visible';
+              const fill = !isVisible ? backing :
+                style.backgroundImage === 'none' ? blend(style.backgroundColor, backing) : undefined;
+              const coversPage = contains(box,
+                {left: page.left + 1, top: page.top + 1, right: page.right - 1, bottom: page.bottom - 1});
+              if (coversPage) backdrop = fill;
+              if (isVisible && (crowds.top(box) || crowds.bottom(box))) {
+                const {border, hasBorder} = paintOf(element);
+                const isShape = (!coversPage && String(fill) !== String(backing)) || element.localName === 'img' ||
+                  hasBorder('Left') || hasBorder('Right');
+                const {left, top, right, bottom} = box;
+                const painted = isShape ? [box] : [
+                  ...(hasBorder('Top') ? [{left, top, right, bottom: top + border('Top')}] : []),
+                  ...(hasBorder('Bottom') ? [{left, top: bottom - border('Bottom'), right, bottom}] : [])
+                ];
+                for (const part of painted.map(part => intersection(part, area)).filter(hasArea)) {
+                  for (const edge of ['top', 'bottom']) {
+                    if (crowds[edge](part)) shapes[edge] = shapes[edge] ? union(shapes[edge], part) : part;
+                  }
+                }
+              }
+              const clip = crop(element);
+              const shown = clip ? intersection(area, clip) : area;
+              if (!hasArea(shown)) return;
+              // Words on a dark band or a picture stand apart from the window already.
+              const showsWords = isVisible && fill && isLight(fill) &&
+                String(blend(style.color, fill)) !== String(fill);
+              for (const child of element.childNodes) {
+                if (child.nodeType === Node.ELEMENT_NODE) visit(child, fill, shown);
+                if (child.nodeType !== Node.TEXT_NODE || !showsWords) continue;
+                for (const line of boxesOfText(child)) {
+                  const visible = intersection(line, shown);
+                  if (!hasArea(visible)) continue;
+                  // A line that goes on past the side belongs to a table that scrolls there.
+                  words.sides ||= Math.abs(line.left - page.left) < near || Math.abs(line.right - page.right) < near;
+                  words.top ||= crowds.top(visible);
+                  words.bottom ||= crowds.bottom(visible);
+                }
+              }
+            };
+            visit(content, backdrop, page);
+            if (!backdrop || !isLight(backdrop)) return;
+            const needsRoom = edge => words[edge] || (shapes[edge] && (words.sides || !crowds.sides(shapes[edge])));
+            const edges = {sides: words.sides, top: !!needsRoom('top'), bottom: !!needsRoom('bottom')};
+            return edges.sides || edges.top || edges.bottom ? {color: backdrop, ...edges} : undefined;
+          };
           let previous;
           const measure = () => {
             for (const region of expanded) region.style.minHeight = '';
@@ -431,8 +505,9 @@ nonisolated struct ReaderInput: Equatable {
             const box = content.getBoundingClientRect();
             const height = Math.ceil(box.height);
             const tops = landmarks.map(element => element.getBoundingClientRect().top - box.top);
-            const layout = [box.width, height, ...tops].join();
-            if (layout !== previous) send({height, tops});
+            const page = document.body.dataset.canvas === 'light' ? crowdedEdges(box) : undefined;
+            const layout = [box.width, height, ...tops, JSON.stringify(page)].join();
+            if (layout !== previous) send({height, tops, page: page ?? null});
             previous = layout;
             updateRing();
           };

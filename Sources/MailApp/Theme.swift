@@ -201,6 +201,12 @@ extension Color {
     }
 }
 
+extension Color {
+    init(page color: SRGB) {
+        self.init(.sRGB, red: color.red, green: color.green, blue: color.blue)
+    }
+}
+
 extension NSAppearance {
     nonisolated fileprivate var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
 }
@@ -260,6 +266,7 @@ struct MailTheme: Equatable {
     var toolTarget: CGFloat { 28 }
     var rowVerticalPadding: CGFloat { density == .compact ? 7 : 12 }
     var readerInset: CGFloat { 28 }
+    var pageMargin: CGFloat { 12 }
     var composerWidth: CGFloat { 550 }
     var editorFont: NSFont { .preferredFont(forTextStyle: .title3) }
     var readerWidth: CGFloat { 680 }

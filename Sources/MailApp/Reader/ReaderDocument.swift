@@ -1,6 +1,22 @@
 import MailCore
 import Observation
+import SwiftUI
 import WebKit
+
+nonisolated struct PageEdges: Equatable {
+    static let nearest: CGFloat = 8
+    static let mostElements = 4_000
+    var color: SRGB?
+    let sides: Bool
+    let top: Bool
+    let bottom: Bool
+
+    func insets(_ margin: CGFloat) -> EdgeInsets {
+        EdgeInsets(
+            top: top ? margin : 0, leading: sides ? margin : 0, bottom: bottom ? margin : 0,
+            trailing: sides ? margin : 0)
+    }
+}
 
 @Observable
 final class ReaderDocument: NSObject {
@@ -8,6 +24,7 @@ final class ReaderDocument: NSObject {
 
     private(set) var landmarks: Landmarks?
     private(set) var height: CGFloat = 24
+    private(set) var crowdedEdges: PageEdges?
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
 
@@ -64,6 +81,7 @@ final class ReaderDocument: NSObject {
         prepared = nil
         displayed = false
         landmarks = nil
+        crowdedEdges?.color = nil
         (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
@@ -190,8 +208,19 @@ extension ReaderDocument: WKScriptMessageHandler {
         }
         let proposed = max(1, ceil(measured))
         if height != proposed { height = proposed }
+        let edges = (report["page"] as? [String: Any]).flatMap(Self.edges)
+        if crowdedEdges != edges { crowdedEdges = edges }
         view.alphaValue = 1
         view.findVisibleLink()
+    }
+
+    private static func edges(_ page: [String: Any]) -> PageEdges? {
+        guard let color = page["color"] as? [Double], color.count == 3, color.allSatisfy((0...255).contains),
+            let sides = page["sides"] as? Bool, let top = page["top"] as? Bool, let bottom = page["bottom"] as? Bool
+        else { return nil }
+        return PageEdges(
+            color: SRGB(red: color[0] / 255, green: color[1] / 255, blue: color[2] / 255), sides: sides, top: top,
+            bottom: bottom)
     }
 
     private static func shape(_ sides: [Double]) -> LinkRing.Shape? {
