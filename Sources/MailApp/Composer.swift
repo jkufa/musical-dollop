@@ -117,21 +117,23 @@ struct Composer: View {
         HStack(spacing: 8) {
             Label(blockedStatus, systemImage: isPreview ? "eye" : "pause.circle").foregroundStyle(.secondary)
             if !isPreview {
-                Button("Enable Sending…", action: enableSending)
-                    .controlSize(.small)
-                    .frame(height: theme.toolTarget)
-                    .contentShape(.rect)
-                    .onTapGesture(perform: enableSending)
-                    .accessibilityAddTraits(.isButton)
-                    .help("Open account settings to enable sending")
+                Button {
+                    workspace.accounts?.showSending(for: workspace)
+                } label: {
+                    Text("Enable Sending…")
+                        .padding(.horizontal, Self.letteringInset)
+                        .frame(minHeight: theme.toolTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .tint(Color(nsColor: .linkColor))
+                .help("Open account settings to enable sending")
             }
         }
         .font(theme.metadataFont)
         .fixedSize()
         .frame(height: theme.toolTarget)
     }
-
-    private func enableSending() { workspace.accounts?.showSending(for: workspace) }
 
     private var actions: some View {
         let requirement = sendingRequirement

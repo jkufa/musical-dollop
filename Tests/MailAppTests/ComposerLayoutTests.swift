@@ -57,7 +57,8 @@ struct ComposerLayoutTests {
 
         let inset: CGFloat = 4
         for (frame, title, style) in [
-            (account, "iCloud", NSFont.TextStyle.subheadline), (copies, "Cc, Bcc", .body),
+            (account, "iCloud", NSFont.TextStyle.subheadline), (enable, "Enable Sending…", .subheadline),
+            (copies, "Cc, Bcc", .body),
         ] {
             let lettering = title.size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: style)]).width
             #expect(abs(frame.width - lettering - 2 * inset) <= 1, "\(title)")
@@ -95,6 +96,44 @@ struct ComposerLayoutTests {
                 #expect(!editor.extraFields)
             }
         }
+    }
+
+    @Test(
+        arguments: ["iCloud", "Enable Sending…", "Show Cc and Bcc"], [NSAppearance.Name.aqua, .darkAqua])
+    func quietActionsShowAPressHeldAtTheEdgesOfTheirRows(title: String, appearance: NSAppearance.Name) throws {
+        for edge in [CGRectEdge.minYEdge, .maxYEdge] {
+            let workspace = connected(sending: false)
+            workspace.run(.compose)
+            let surface = ComposerSurface(workspace, width: 380, appearance: appearance)
+            defer { surface.close() }
+            let frame = try #require(surface.actions[title])
+            let resting = try #require(surface.image(of: frame).tiffRepresentation)
+            #expect(try surface.image(of: frame).tiffRepresentation == resting)
+            var held: Data?
+            try surface.click(title, near: edge) {
+                held = try? surface.image(of: frame).tiffRepresentation
+            }
+            let pressed: Data = try #require(held)
+            #expect(pressed != resting)
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func enableSendingStandsOutFromTheQuietActions(appearance: NSAppearance.Name) throws {
+        let workspace = connected(sending: false)
+        workspace.run(.compose)
+        let surface = ComposerSurface(workspace, width: 380, appearance: appearance)
+        defer { surface.close() }
+        func saturation(_ title: String) throws -> CGFloat {
+            let image = try surface.image(of: #require(surface.actions[title]))
+            return (0..<image.pixelsHigh).flatMap { row in
+                (0..<image.pixelsWide).map { column in
+                    image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB)?.saturationComponent ?? 0
+                }
+            }.max() ?? 0
+        }
+        #expect(try saturation("Enable Sending…") > 0.4)
+        #expect(try saturation("iCloud") < 0.1)
     }
 
     @Test(arguments: [String?.none, longAlias])
@@ -331,6 +370,22 @@ struct ComposerLayoutTests {
     }
 }
 
+private final class ComposerWindow: NSWindow {
+    var held: (() -> NSEvent)?
+
+    override func trackEvents(
+        matching mask: NSEvent.EventTypeMask, timeout: TimeInterval, mode: RunLoop.Mode,
+        handler: (NSEvent?, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {
+        var stopped = ObjCBool(false)
+        if mask.contains(.leftMouseUp), let held {
+            self.held = nil
+            handler(held(), &stopped)
+        }
+        if !stopped.boolValue { super.trackEvents(matching: mask, timeout: timeout, mode: mode, handler: handler) }
+    }
+}
+
 @MainActor
 private struct ComposerSurface {
     struct Element {
@@ -342,10 +397,10 @@ private struct ComposerSurface {
         let frame: CGRect
     }
 
-    private let window: KeyTestWindow
+    private let window: ComposerWindow
     private let host: NSView
 
-    init(_ workspace: Workspace, width: CGFloat, height: CGFloat = 502) {
+    init(_ workspace: Workspace, width: CGFloat, height: CGFloat = 502, appearance: NSAppearance.Name = .aqua) {
         _ = NSApplication.shared
         host = NSHostingView(
             rootView: DraftSurface(workspace: workspace)
@@ -353,10 +408,11 @@ private struct ComposerSurface {
                 .environment(\.accessibilityEnabled, true)
                 .frame(width: width, height: height, alignment: .bottom)
                 .background(.background))
-        window = KeyTestWindow(
+        window = ComposerWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance)
         window.contentView = host
         layout()
     }
@@ -385,16 +441,27 @@ private struct ComposerSurface {
         layout()
     }
 
-    func click(_ title: String, near edge: CGRectEdge) throws {
+    func click(_ title: String, near edge: CGRectEdge, whileHeld: (() -> Void)? = nil) throws {
         let frame = try #require(actions[title])
         let point = CGPoint(x: frame.midX, y: edge == .minYEdge ? frame.minY + 2 : frame.maxY - 2)
         let release = try mouse(.leftMouseUp, at: point)
-        window.releaseForTracking = release
+        window.held = {
+            whileHeld?()
+            return release
+        }
         let target = try #require(host.hitTest(host.convert(point, to: host.superview)))
         target.mouseDown(with: try mouse(.leftMouseDown, at: point))
-        if window.releaseForTracking != nil { target.mouseUp(with: release) }
-        window.releaseForTracking = nil
+        if let held = window.held { target.mouseUp(with: held()) }
+        window.held = nil
         layout()
+    }
+
+    func image(of frame: CGRect) throws -> NSBitmapImageRep {
+        RunLoop.letSwiftUIApplyPendingState()
+        layout()
+        let image = try #require(host.bitmapImageRepForCachingDisplay(in: frame))
+        host.cacheDisplay(in: frame, to: image)
+        return image
     }
 
     private func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
