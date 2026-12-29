@@ -904,10 +904,13 @@ private final class ReadingWindow {
     }
 
     private func waitForReflow(from before: Extent, sourceLocation: SourceLocation) async throws {
-        let deadline = ContinuousClock.now + Self.longestWebKitReflow
+        var nextWake = ContinuousClock.now
+        let deadline = nextWake + Self.longestWebKitReflow
         while !hasReflowed(from: before), ContinuousClock.now < deadline {
             try await nextFrame()
+            guard ContinuousClock.now >= nextWake else { continue }
             deliverResizeToHiddenPage()
+            nextWake = ContinuousClock.now + .milliseconds(80)
         }
         try #require(
             hasReflowed(from: before), "Zen \(workspace.zen), \(extent), before \(before)",
@@ -916,6 +919,7 @@ private final class ReadingWindow {
 
     private func deliverResizeToHiddenPage() {
         guard let reader = try? scroll, let page = webView(in: reader) else { return }
+        // WebKit can defer resize events for an offscreen window until the page does work.
         page.evaluateJavaScript("0", in: nil, in: .defaultClient)
     }
 
@@ -924,7 +928,7 @@ private final class ReadingWindow {
         let fillsWindow = now.width >= size.width - 1
         guard fillsWindow == workspace.zen, now.end != before.end else { return false }
         guard case .html = workspace.inbox.selected?.latest.body else { return true }
-        guard let page = now.page, let pageBefore = before.page else { return false }
+        guard now.end > 3_000, let page = now.page, let pageBefore = before.page else { return false }
         let theme = MailTheme(density: .comfortable)
         let column = min(theme.readerWidth, now.width - 2 * theme.readerInset)
         return abs(page.width - column) < 1 && page.height != pageBefore.height
