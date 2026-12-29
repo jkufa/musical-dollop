@@ -35,6 +35,7 @@ struct Composer: View {
 
     private static let spacing: CGFloat = 10
     private static let iconInset: CGFloat = 6
+    private static let letteringInset: CGFloat = 4
     fileprivate static let replyInset: CGFloat = 12
 
     private var isReply: Bool { editor.draft.threadID != nil }
@@ -86,11 +87,13 @@ struct Composer: View {
                 Text("Cc, Bcc").opacity(editor.extraFields ? 0 : 1)
                 Text("Hide").opacity(editor.extraFields ? 1 : 0)
             }
+            .padding(.horizontal, Self.letteringInset)
             .frame(minHeight: theme.toolTarget)
             .contentShape(.rect)
         }
         .buttonStyle(.borderless)
         .fixedSize()
+        .padding(.horizontal, -Self.letteringInset)
         .accessibilityLabel(title)
         .help(title)
     }
@@ -114,8 +117,12 @@ struct Composer: View {
         HStack(spacing: 8) {
             Label(blockedStatus, systemImage: isPreview ? "eye" : "pause.circle").foregroundStyle(.secondary)
             if !isPreview {
-                Button("Enable Sending…") { workspace.accounts?.showSending(for: workspace) }
+                Button("Enable Sending…", action: enableSending)
                     .controlSize(.small)
+                    .frame(height: theme.toolTarget)
+                    .contentShape(.rect)
+                    .onTapGesture(perform: enableSending)
+                    .accessibilityAddTraits(.isButton)
                     .help("Open account settings to enable sending")
             }
         }
@@ -123,6 +130,8 @@ struct Composer: View {
         .fixedSize()
         .frame(height: theme.toolTarget)
     }
+
+    private func enableSending() { workspace.accounts?.showSending(for: workspace) }
 
     private var actions: some View {
         let requirement = sendingRequirement
@@ -142,16 +151,24 @@ struct Composer: View {
             Spacer(minLength: 4)
             Group {
                 if let connection = workspace.connection {
-                    Button(connection.identity.provider.rawValue) { workspace.accounts?.presented = true }
-                        .buttonStyle(.borderless)
-                        .help("Open account settings")
+                    Button {
+                        workspace.accounts?.presented = true
+                    } label: {
+                        Text(connection.identity.provider.rawValue)
+                            .padding(.horizontal, Self.letteringInset)
+                            .frame(minHeight: theme.toolTarget)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.borderless)
+                    .fixedSize()
+                    .help("Open account settings")
                 } else {
                     Text("Simulation").foregroundStyle(.secondary).help("No mail leaves this Mac.")
+                        .padding(.trailing, Self.letteringInset)
                 }
             }
             .font(theme.metadataFont)
             .lineLimit(1)
-            .padding(.trailing, 4)
             Button("Discard draft", systemImage: "trash") { confirming = true }
                 .buttonStyle(ToolbarIconStyle())
                 .padding(.trailing, -Self.iconInset)

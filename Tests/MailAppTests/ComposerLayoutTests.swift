@@ -37,6 +37,66 @@ struct ComposerLayoutTests {
         for (leading, trailing) in zip(row, row.dropFirst()) { #expect(leading.maxX <= trailing.minX) }
     }
 
+    @Test(arguments: [380.0, 900], [false, true])
+    func quietActionsFillTheirRowsWithoutMovingTheirNeighbors(width: Double, reply: Bool) throws {
+        let workspace = connected(sending: false)
+        workspace.run(reply ? .reply : .compose)
+        let surface = ComposerSurface(workspace, width: width)
+        defer { surface.close() }
+        let target = MailTheme(density: .comfortable).toolTarget
+        let actions = surface.actions
+        let account = try #require(actions["iCloud"])
+        let copies = try #require(actions["Show Cc and Bcc"])
+        let enable = try #require(actions["Enable Sending…"])
+        let discard = try #require(actions["Discard draft"])
+        let fold = try #require(actions["Fold draft"])
+        for action in [account, copies, enable] { #expect(action.height == target) }
+        #expect(surface.elements.count { $0.label == "Enable Sending…" } == 1)
+        #expect(account.midY == discard.midY)
+        #expect(abs(copies.midY - fold.midY) <= 1)
+
+        let inset: CGFloat = 4
+        for (frame, title, style) in [
+            (account, "iCloud", NSFont.TextStyle.subheadline), (copies, "Cc, Bcc", .body),
+        ] {
+            let lettering = title.size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: style)]).width
+            #expect(abs(frame.width - lettering - 2 * inset) <= 1, "\(title)")
+        }
+        #expect(discard.minX - (account.maxX - inset) == 6)
+        #expect(fold.minX - (copies.maxX - inset) == 8)
+
+        let status = try #require(surface.elements.first { $0.value == "Sending is paused" }).frame
+        let editor = surface.frame(of: workspace.editor?.bodyView.enclosingScrollView)
+        #expect(abs(status.midY - enable.midY) <= 1)
+        #expect(enable.minY == editor.maxY + 10)
+        #expect(discard.minY == enable.maxY + 10)
+    }
+
+    @Test(arguments: [380.0, 900])
+    func quietActionsRespondAtTheEdgesOfTheirRows(width: Double) async throws {
+        try await RuleTrial.run { trial in
+            let workspace = try #require(trial.center.connected[.personal])
+            workspace.run(.compose)
+            let editor = try #require(workspace.editor)
+            let surface = ComposerSurface(workspace, width: width)
+            defer { surface.close() }
+            for edge in [CGRectEdge.minYEdge, .maxYEdge] {
+                trial.center.presented = false
+                try surface.click("iCloud", near: edge)
+                #expect(trial.center.presented && trial.center.requestedSending == nil)
+
+                trial.center.presented = false
+                try surface.click("Enable Sending…", near: edge)
+                #expect(trial.center.presented && trial.center.requestedSending == .iCloud)
+
+                try surface.click("Show Cc and Bcc", near: edge)
+                #expect(editor.extraFields)
+                try surface.click("Hide Cc and Bcc", near: edge)
+                #expect(!editor.extraFields)
+            }
+        }
+    }
+
     @Test(arguments: [String?.none, longAlias])
     func aLongSenderStaysOnOneLineWithItsFullAddress(alias: String?) throws {
         let workspace = connected(alias: alias)
@@ -282,7 +342,7 @@ private struct ComposerSurface {
         let frame: CGRect
     }
 
-    private let window: NSWindow
+    private let window: KeyTestWindow
     private let host: NSView
 
     init(_ workspace: Workspace, width: CGFloat, height: CGFloat = 502) {
@@ -293,7 +353,7 @@ private struct ComposerSurface {
                 .environment(\.accessibilityEnabled, true)
                 .frame(width: width, height: height, alignment: .bottom)
                 .background(.background))
-        window = NSWindow(
+        window = KeyTestWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless,
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -323,6 +383,26 @@ private struct ComposerSurface {
         let button = try #require(elements.first { $0.label == title })
         _ = button.object.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
         layout()
+    }
+
+    func click(_ title: String, near edge: CGRectEdge) throws {
+        let frame = try #require(actions[title])
+        let point = CGPoint(x: frame.midX, y: edge == .minYEdge ? frame.minY + 2 : frame.maxY - 2)
+        let release = try mouse(.leftMouseUp, at: point)
+        window.releaseForTracking = release
+        let target = try #require(host.hitTest(host.convert(point, to: host.superview)))
+        target.mouseDown(with: try mouse(.leftMouseDown, at: point))
+        if window.releaseForTracking != nil { target.mouseUp(with: release) }
+        window.releaseForTracking = nil
+        layout()
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type, location: host.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
     }
 
     var elements: [Element] {
