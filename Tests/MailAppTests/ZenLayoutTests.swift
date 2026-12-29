@@ -289,7 +289,12 @@ private final class PaneWindow {
         return seen
     }
 
-    func settle() async throws { _ = try await layouts() }
+    func settle() async throws {
+        for _ in 0..<4 {
+            try await Task.sleep(for: .milliseconds(50))
+            layOut()
+        }
+    }
 
     private func layOut() {
         host.needsLayout = true
