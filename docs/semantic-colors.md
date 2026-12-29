@@ -112,8 +112,9 @@ Increase Contrast from changing the text color when macOS darkens an accent.
   A highlighted palette row drops the tint and keeps the emoji and name.
 - [Draft text](../Sources/MailApp/DraftText.swift) uses native text colors. The
   [HTML reader](../Sources/MailApp/Reader/ReaderInput.swift) is independent. It uses CSS
-  `Canvas` and `CanvasText` for unstyled mail and a light color scheme when it detects
-  author colors. Keep app colors out of message markup.
+  `Canvas` and `CanvasText` for unstyled mail. The reader pane uses `listBackground` from
+  the toolbar through the reply editor to match the system canvas, including in a tinted
+  window. Preserve sender colors and image pixels. Keep app colors out of message markup.
 
 ## A palette from one color
 
