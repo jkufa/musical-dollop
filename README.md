@@ -348,9 +348,11 @@ Use Tab and Shift-Tab to move between visible links. On a button with generous p
 the focus outline can move inward to leave room for nearby text. Delight keeps the
 sender’s link colors and adjusts the default blue for links on solid backgrounds.
 
-VoiceOver leaves out links that the sender hid. They return when a new width, appearance or picture
-shows them. If a picture can’t load, its link stays available under its label or alternative text.
-If the link you tabbed to disappears, Return no longer opens it and Tab goes on from the same place.
+Delight leaves hidden previews out of the links it offers to VoiceOver. When resizing the
+window, switching appearances or loading a picture reveals a link, it becomes available again.
+If a picture can’t load, its link stays available under its label or alternative text.
+If a link disappears while it has focus, Return no longer opens it. Tab continues from
+the same place.
 
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the

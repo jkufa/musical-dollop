@@ -73,6 +73,13 @@ past it and return with Shift-Tab. Check the actual outline at 1× and 2× for a
 between the stroke and the tail of the letter. A check for overwritten pixels alone
 can miss two edges that touch.
 
+Focus a link that disappears in a narrow window. Select a few words in the link, narrow
+the window and widen it again. Check that the selection survives. While the link is
+invisible, check that clicking its old position or pressing Return opens nothing and
+that Tab continues to the next visible link. Repeat with a link that leaves only a
+space with a transparent underline. Verify the list of links in the accessibility tree,
+including a labeled image that hasn’t loaded and an ordinary link below the fold.
+
 ## Use the sender’s dark design or none
 
 Many senders ship dark colors in a `prefers-color-scheme` media query. Delight applies them and never invents its own. Recoloring helps with mail that has no dark design, but clients that do it get reports of [lost button backgrounds](https://bugzilla.mozilla.org/show_bug.cgi?id=2092929) and [white text on white](https://bugzilla.mozilla.org/show_bug.cgi?id=1992554).
