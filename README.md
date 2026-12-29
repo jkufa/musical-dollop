@@ -309,6 +309,7 @@ With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between
 list toolbar and the reader. In HTML mail, Tab skips hidden preview text and scrolls the visible
 part of each link into view. The reader leaves room for a link that extends below the last line
 of a message. The focus ring stays visible at the edge of a message or inside a scrolling table.
+It stays beside a link’s text when invisible padding reaches over the lines around it.
 It follows the link as you resize the window or switch appearances. For very long
 links, one outline surrounds the whole link. In Zen Mode, tabbing to the reader shows a focus ring
 outside the scrolling text.
