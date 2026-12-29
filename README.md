@@ -98,9 +98,10 @@ step requires a Jev key or changes your settings for Delight suggestions.
 2. Click **Turn On** next to **LinkedIn job digests**. Future matches go to Jobs and skip Focus.
    **LinkedIn application updates** and **LinkedIn direct messages** have separate controls.
    Blocking the sender would also hide messages from that address that you might want to see.
-3. To clean up earlier digests, click **Edit…**. Review **Mail already here** and turn on
-   **Also apply to this mail** before saving. To undo that save, choose **Undo Rule Change**
-   in Rules or press **⌘Z** while viewing the same account.
+3. To clean up earlier digests, click **Edit…**. **Mail already here** previews up to five emails
+   at first. You can expand the list to review the rest without changing any mail.
+4. Turn on **Also apply to this mail** before saving to include earlier digests. To undo that save,
+   choose **Undo Rule Change** in Rules or press **⌘Z** while viewing the same account.
 
 You can also start from an email’s **••• → Create Rule…** menu, search for “rule” in **⌘K**,
 or use the notice after **⇧⌘F**. If a rule already matches, choose **Edit Rule…**.
@@ -217,7 +218,7 @@ Ari’s Work thread has six earlier messages. Click their count to scan previews
 sender to read one message, or choose **Expand All**. With Keyboard navigation on, use Tab to
 move the focus ring between the count and **Expand All**, then press Space to use the focused
 button. After you expand the conversation, the same button reads **Collapse All**. Press Space
-again to hide the earlier messages. The latest message stays open.
+again to return to previews. Click the count to hide them. The latest message stays open.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⇧⌘R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
