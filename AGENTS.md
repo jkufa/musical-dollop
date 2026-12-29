@@ -9,7 +9,8 @@
 - Open pull requests as drafts. Mark one ready for review once the full `scripts/check.sh` passes locally and
   you don’t expect more pushes, because every push to a ready pull request starts the costly macOS jobs.
 - Use the worktree’s own `.build`. A new `--scratch-path` or different compiler flags rebuild everything.
-- After removing or renaming Swift code, also run `scripts/check.sh analyze`. CI runs this on a clean build.
+- Leave `scripts/check.sh analyze` to CI, which runs it on every ready pull request. It takes several minutes and
+  three cores. Run it locally only to reproduce a failure or when CI isn’t available.
 - Run `scripts/swift-style.sh format` to apply formatting. Keep enforceable rules in `.swiftlint.yml` and `.swift-format`.
 - Update the README alongside changes to user-visible behavior or developer commands.
 - Write commit subjects as one imperative sentence without a prefix.

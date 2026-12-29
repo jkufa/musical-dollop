@@ -75,28 +75,57 @@ analyze)
     mkdir -p .local/logs
     log=.local/logs/analyze-build.log
     scratch="$(mktemp -d .local/analyze.XXXXXX)"
-    trap 'rm -rf "$scratch"' EXIT
+    # Stop SwiftLint too when this script is interrupted.
+    trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$scratch"' EXIT
     if ! swift build --build-tests --scratch-path "$scratch" -j 4 -v -Xswiftc -warnings-as-errors -Xcc -Werror >"$log" 2>&1; then
         tail -60 "$log" >&2
         echo "Full log: $log" >&2
         exit 1
     fi
-    # SwiftLint analyzes for several minutes on one core. Let other builds go ahead.
+    # SwiftLint analyzes for several minutes. Let other builds go ahead.
     release_turn
     # Keep compiler invocations but suppress version banners during SourceKit replay.
     sed 's/ -v / /g' "$log" >"$scratch/compiler.log"
-    report="$scratch/analysis.log"
-    if ! swiftlint analyze --strict --config .swiftlint.yml --compiler-log-path "$scratch/compiler.log" \
-        "${files[@]}" >"$report" 2>&1; then
-        cat "$report" >&2
-        exit 1
-    fi
-    # SwiftLint can succeed with zero matching compiler invocations.
-    if ! grep -Eq "0 violations, 0 serious in ${#files[@]} files?\\." "$report" || grep -qiE 'warning:|error:' "$report"; then
-        cat "$report" >&2
-        echo "Expected clean analysis of ${#files[@]} Swift file(s)." >&2
-        exit 1
-    fi
+
+    # Each SwiftLint process uses one core. unused_import checks one file at a time, so two processes
+    # share the files. Every other analyzer rule may need to see all files together, as
+    # unused_declaration does, so those stay in one process. GitHub’s standard Mac has three cores.
+    whole_app=()
+    while IFS= read -r rule; do
+        if [[ "$rule" != unused_import ]]; then whole_app+=(--only-rule "$rule"); fi
+    done < <(sed -n '/^analyzer_rules:/,/^[^ ]*:$/s/^  - //p' .swiftlint.yml)
+    first=()
+    second=()
+    while IFS= read -r file; do
+        if ((${#first[@]} > ${#second[@]})); then second+=("$file"); else first+=("$file"); fi
+    done < <(stat -f '%z %N' "${files[@]}" | sort -rn | cut -d ' ' -f 2-)
+
+    start_analysis() {
+        local report="$scratch/$1.log"
+        shift
+        exec swiftlint analyze --strict --config .swiftlint.yml --compiler-log-path "$scratch/compiler.log" \
+            "$@" >"$report" 2>&1
+    }
+    start_analysis whole-app "${whole_app[@]}" "${files[@]}" & whole_app_pid=$!
+    start_analysis imports-1 --only-rule unused_import "${first[@]}" & first_pid=$!
+    start_analysis imports-2 --only-rule unused_import "${second[@]}" & second_pid=$!
+
+    # SwiftLint can succeed with zero matching compiler invocations, so check its report as well.
+    finish_analysis() {
+        local pid="$1" report="$scratch/$2.log" count="$3" status=0
+        wait "$pid" || status=$?
+        if ((status)) || ! grep -Eq "0 violations, 0 serious in $count files?\\." "$report" ||
+            grep -qiE 'warning:|error:' "$report"; then
+            cat "$report" >&2
+            echo "Expected clean analysis of $count Swift file(s)." >&2
+            return 1
+        fi
+    }
+    status=0
+    finish_analysis "$whole_app_pid" whole-app "${#files[@]}" || status=1
+    finish_analysis "$first_pid" imports-1 "${#first[@]}" || status=1
+    finish_analysis "$second_pid" imports-2 "${#second[@]}" || status=1
+    exit "$status"
     ;;
 *)
     echo "usage: $0 format | format-check | lint | analyze" >&2
