@@ -93,7 +93,7 @@ final class MessageWebView: WKWebView {
         findVisibleLink()
     }
 
-    func showRing(_ shapes: [LinkRing.Shape], radius _: CGFloat = 0) {
+    func showRing(_ shapes: [LinkRing.Shape]) {
         if !shapes.isEmpty, subviews.last !== linkRing {
             clipsToBounds = false
             addSubview(linkRing)
@@ -356,17 +356,29 @@ final class LinkRing: NSView {
     nonisolated struct Tones {
         private static let contrastWithAnyBackground = 3.0
         private static let contrastBetweenEdges = contrastWithAnyBackground * contrastWithAnyBackground
+        private static let white = SRGB(gray: 255)
+        private static let black = SRGB(gray: 0)
+        private static let lightMail = SRGB(gray: 245)
+        private static let darkMail = SRGB(gray: 37)
 
-        let inner, accent, outer: SRGB
+        let inner, middle, outer: SRGB
 
         init(accent: SRGB, dark: Bool, increased: Bool) {
-            let (near, far) = dark ? (SRGB(gray: 0), SRGB(gray: 255)) : (SRGB(gray: 255), SRGB(gray: 0))
-            let shades = stride(from: 0, to: 1, by: 0.02).lazy.map { amount in
-                PaletteColor(far, opacity: amount).composited(over: accent)
-            }
-            self.accent = accent
+            let (near, far) = dark ? (Self.black, Self.white) : (Self.white, Self.black)
+            let onLightMail = Self.shade(
+                accent, toward: Self.black, until: Self.contrastWithAnyBackground, with: Self.lightMail)
             inner = near
-            outer = increased ? far : shades.first { $0.contrast(with: near) >= Self.contrastBetweenEdges } ?? far
+            middle = Self.shade(
+                onLightMail, toward: Self.white, until: Self.contrastWithAnyBackground, with: Self.darkMail)
+            outer = increased ? far : Self.shade(accent, toward: far, until: Self.contrastBetweenEdges, with: near)
+        }
+
+        private static func shade(
+            _ color: SRGB, toward end: SRGB, until contrast: Double, with background: SRGB
+        ) -> SRGB {
+            stride(from: 0, to: 1, by: 0.02).lazy
+                .map { PaletteColor(end, opacity: $0).composited(over: color) }
+                .first { $0.contrast(with: background) >= contrast } ?? end
         }
     }
 
@@ -402,7 +414,7 @@ final class LinkRing: NSView {
         let reader = superview?.superview ?? self
         let tones = tones(for: reader.effectiveAppearance)
         let strokesFromOutside = [
-            (tones.outer, Self.width), (tones.accent, Self.width - Self.edge), (tones.inner, innerEdgeInWholePixels),
+            (tones.outer, Self.width), (tones.middle, Self.width - Self.edge), (tones.inner, innerEdgeInWholePixels),
         ]
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         context.setLineJoin(.round)

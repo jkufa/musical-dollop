@@ -182,9 +182,7 @@ extension ReaderDocument: WKScriptMessageHandler {
             view.enclosingScrollView?.beginReaderNavigation()
             view.scrollToVisible(NSRect(x: 0, y: top, width: 1, height: span))
         }
-        if let ring = report["ring"] as? [[Double]], let radius = report["radius"] as? Double {
-            view.showRing(ring.compactMap(Self.shape), radius: radius)
-        }
+        if let ring = report["ring"] as? [[Double]] { view.showRing(ring.compactMap(Self.shape)) }
         guard let measured = report["height"] as? Double else { return }
         guard measured.isFinite, (0...100_000).contains(measured) else { return fail() }
         if let tops = report["tops"] as? [Double], tops.count <= Landmarks.limit, tops.allSatisfy(\.isFinite) {

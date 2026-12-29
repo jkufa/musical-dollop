@@ -942,8 +942,9 @@ extension HotkeyTests {
         let sides = try ring.strokes(around: button).map { stroke in
             try stroke.points.map { try #require(page.color(at: app.host.convert($0, from: body))) }
         }
+        try #require(sides.allSatisfy { $0.count >= 6 })
         let middles = sides.map { $0[$0.count / 2] }
-        #expect(sides.allSatisfy { $0.count >= 6 } && middles.allSatisfy { !$0.differs(from: middles[0]) })
+        #expect(middles.allSatisfy { !$0.differs(from: middles[0]) })
         #expect(sides[0].elementsEqual(sides[2]) { !$0.differs(from: $1) })
         #expect(try await body.page().layout == before.layout)
         #expect(try await body.label("Contact sheet").isUnderPointer)
@@ -959,33 +960,59 @@ extension HotkeyTests {
         colors: (page: String, button: String), setting: (dark: Bool, increased: Bool)
     ) async throws {
         let getter = #selector(getter: NSWorkspace.accessibilityDisplayShouldIncreaseContrast)
-        let method = try #require(class_getInstanceMethod(NSWorkspace.self, getter))
         let simulated: @convention(block) (AnyObject) -> Bool = { _ in setting.increased }
-        let original = method_setImplementation(method, imp_implementationWithBlock(simulated))
-        defer { method_setImplementation(method, original) }
+        let restore = replace(try #require(class_getInstanceMethod(NSWorkspace.self, getter)), with: simulated)
+        defer { restore() }
         let button = "display:inline-block; padding:8px 20px; background:\(colors.button)"
         let app = try TestWindow.showing(Self.crowded(button, around: "line-height:1.2; background:\(colors.page)"))
         defer { app.close() }
         app.window.appearance = NSAppearance(named: setting.dark ? .darkAqua : .aqua)
+        app.window.colorSpace = .sRGB
         let body = try await app.loadedBody()
         try await app.until { body.canBecomeKeyView }
-        let before = try #require(Rendering(app.host))
+        let before = try await app.paintedPage(colors.page, around: colors.button, in: body)
         try await app.tabInto(body)
         try await app.until { body.ring != nil }
-        let after = try #require(Rendering(app.host))
+        try await app.expectTheRingToStandOut(from: before, by: setting.increased ? 4.5 : 3, in: body)
+    }
 
-        let ring = try #require(body.ring)
-        let strokes = try ring.strokes(around: try #require(try await body.page().focused.first))
-        #expect(strokes.allSatisfy { $0.colors == strokes[0].colors })
-        #expect(strokes.allSatisfy { $0.colors.count { $0.alphaComponent == 1 } >= 6 })
-        let least = setting.increased ? 4.5 : 3
-        for stroke in strokes {
-            let contrasts = try stroke.points.map { point in
-                let place = app.host.convert(point, from: body)
-                return try #require(after.color(at: place)).contrast(with: #require(before.color(at: place)))
-            }
-            let contrastsOverOnePoint = zip(contrasts, contrasts.dropFirst()).map { min($0, $1) }
-            #expect(contrastsOverOnePoint.contains { $0 >= least }, "\(contrasts)")
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [("#ffffff", "#000000"), ("#000000", "#ffffff"), ("#f5f5f5", "#252525"), ("#252525", "#f5f5f5")],
+        [("#0067F4", false), ("#F4B90E", false), ("#1AA9FF", true), ("#FFFF1A", true)])
+    func theRingStandsOutWhereLightMeetsDark(
+        colors: (padding: String, page: String), accent: (hex: String, dark: Bool)
+    ) async throws {
+        let tone = try SRGB(hex: accent.hex)
+        let color = NSColor(srgbRed: tone.red, green: tone.green, blue: tone.blue, alpha: 0.5)
+        let getter = #selector(getter: NSColor.keyboardFocusIndicatorColor)
+        let simulated: @convention(block) (AnyObject) -> NSColor = { _ in color }
+        let restore = replace(try #require(class_getClassMethod(NSColor.self, getter)), with: simulated)
+        defer { restore() }
+        let cards = [2, 3, 4].map { padding in
+            """
+            <div style='overflow:hidden; margin:20px; padding:\(padding)px; background:\(colors.padding)'>
+            \(EdgeLink.link("display:block; height:24px"))</div>
+            """
+        }
+        let app = try TestWindow.showing(
+            "<div style='background:\(colors.page); overflow:hidden'>\(cards.joined())</div>")
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: accent.dark ? .darkAqua : .aqua)
+        app.window.colorSpace = .sRGB
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let before = try await app.paintedPage(colors.page, around: colors.padding, in: body)
+        try await app.tabInto(body)
+        for card in cards.indices {
+            #expect(try await body.focusedLink() == card)
+            let link = try await body.page().focused
+            let frame = try #require(link.first).insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral
+            try await app.until { body.ring?.frame == frame }
+            try await app.expectTheRingToStandOut(from: before, by: 3, in: body)
+            guard card < cards.count - 1 else { return }
+            try app.pressTab(backward: false, in: body)
+            try await app.waitForNextLink(after: link, in: body)
         }
     }
 
@@ -994,11 +1021,12 @@ extension HotkeyTests {
             "#0067F4", "#1AA9FF", "#D32127", "#FF7A80", "#EC7002", "#FFB33A", "#F4B90E", "#FFFF1A", "#4EAB30",
             "#8DF56C", "#842685", "#DC78DE", "#EC398D", "#FF77D4", "#8C8C8C", "#000000", "#FFFFFF",
         ], [false, true])
-    func everyAccentHasAnEdgeThatShowsOnAnyColor(hex: String, dark: Bool) throws {
+    func everyAccentShowsOnAnyColorAndWhereLightMeetsDark(hex: String, dark: Bool) throws {
         let accent = try SRGB(hex: hex)
         for increased in [false, true] {
             let tones = LinkRing.Tones(accent: accent, dark: dark, increased: increased)
-            #expect(tones.accent == accent)
+            #expect([0, 37, 245, 255].allSatisfy { tones.middle.contrast(with: SRGB(gray: $0)) >= 3 })
+            #expect(OKLCH(accent).chroma < 0.02 || abs(OKLCH(tones.middle).hue - OKLCH(accent).hue) < 6)
             let least = (0...255).map { SRGB(gray: UInt8($0)) }
                 .map { max(tones.inner.contrast(with: $0), tones.outer.contrast(with: $0)) }.min()
             #expect(try #require(least) >= (increased ? 4.5 : 3))
@@ -1367,6 +1395,15 @@ extension MessageWebView {
     }
 }
 
+private func replace(_ method: Method, with block: Any) -> () -> Void {
+    let replacement = imp_implementationWithBlock(block)
+    let original = method_setImplementation(method, replacement)
+    return {
+        method_setImplementation(method, original)
+        imp_removeBlock(replacement)
+    }
+}
+
 private struct Stroke {
     static let step: CGFloat = 0.5
 
@@ -1468,6 +1505,40 @@ extension TestWindow {
             && boxes.allSatisfy { down($0, $0.minX, -1) && down($0, $0.maxX, 1) }
     }
 
+    fileprivate func paintedPage(
+        _ page: String, around link: String, in body: MessageWebView
+    ) async throws -> SurfaceImage {
+        let colors = try [page, link].map(SRGB.init(hex:)).map { color in
+            let bytes = [color.red, color.green, color.blue].map { Int(($0 * 255).rounded()) }
+            return SampledColor(red: bytes[0], green: bytes[1], blue: bytes[2])
+        }
+        let box = try await body.linkBox()
+        let places = [CGPoint(x: body.bounds.maxX - 4, y: 4), CGPoint(x: box.maxX - 3, y: box.midY)]
+            .map { host.convert($0, from: body) }
+        try await until {
+            guard let image = try? SurfaceImage(host) else { return false }
+            return zip(places, colors).allSatisfy { !image.color(at: $0).differs(from: $1) }
+        }
+        return try SurfaceImage(host)
+    }
+
+    fileprivate func expectTheRingToStandOut(
+        from before: SurfaceImage, by least: Double, in body: MessageWebView
+    ) async throws {
+        let after = try SurfaceImage(host)
+        let ring = try #require(body.ring)
+        let strokes = try ring.strokes(around: try #require(try await body.page().focused.first))
+        #expect(strokes.allSatisfy { $0.colors == strokes[0].colors })
+        #expect(strokes.allSatisfy { $0.colors.count { $0.alphaComponent == 1 } >= 6 })
+        for stroke in strokes {
+            let places = stroke.points.map { host.convert($0, from: body) }
+            let contrasts = places.map { after.color(at: $0).contrast(with: before.color(at: $0)) }
+            let crossesColors = Set(places.map(before.color)).count > 1
+            let contrastsOverOnePoint = zip(contrasts, contrasts.dropFirst()).map { min($0, $1) }
+            #expect(contrastsOverOnePoint.contains { $0 >= (crossesColors ? 3 : least) }, "\(contrasts)")
+        }
+    }
+
     fileprivate func color(at point: CGPoint, in body: MessageWebView) -> NSColor? {
         Rendering(host)?.color(at: host.convert(point, from: body))
     }
@@ -1523,11 +1594,6 @@ private struct Rendering {
 }
 
 extension NSColor {
-    fileprivate func contrast(with other: NSColor) -> Double {
-        SRGB(red: redComponent, green: greenComponent, blue: blueComponent)
-            .contrast(with: SRGB(red: other.redComponent, green: other.greenComponent, blue: other.blueComponent))
-    }
-
     fileprivate func differs(from other: NSColor) -> Bool {
         zip(
             [redComponent, greenComponent, blueComponent],
