@@ -129,6 +129,11 @@ struct PageMarginTests {
                 testDescription: "full-width banner",
                 markup: "<div style='background:#123; color:#fff; padding:4px'>Proofs</div>" + padded),
             Letter(
+                testDescription: "clipped banner above a white page",
+                markup:
+                    "<div style='height:4px; overflow:hidden'><div style='height:100px; background:#ff0'></div></div>"
+                    + "<div style='color:#111'>Proofs</div>", room: "stb"),
+            Letter(
                 testDescription: "banner above unpadded words",
                 markup: "<div style='background:#123; color:#fff; padding:20px'>Proofs</div>"
                     + "<p style='color:#111'>Proofs</p>", room: "st"),

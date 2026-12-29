@@ -454,7 +454,7 @@ nonisolated struct ReaderInput: Equatable {
               const isVisible = style.visibility === 'visible';
               const fill = !isVisible ? backing :
                 style.backgroundImage === 'none' ? blend(style.backgroundColor, backing) : undefined;
-              const coversPage = contains(box,
+              const coversPage = contains(intersection(box, area),
                 {left: page.left + 1, top: page.top + 1, right: page.right - 1, bottom: page.bottom - 1});
               if (coversPage) backdrop = fade(fill);
               if (isVisible && (crowds.top(box) || crowds.bottom(box))) {

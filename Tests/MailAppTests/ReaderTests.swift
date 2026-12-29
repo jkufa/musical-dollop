@@ -329,6 +329,17 @@ struct ReaderTests {
         }
         let margins = style.isEmpty ? 0 : 2 * app.theme.pageMargin
         #expect(heights == [0, margins, 0, margins].map { heights[0] + $0 })
+
+        app.resize(to: 324)
+        try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+        for reading in [true, false] {
+            app.resize(to: reading ? 680 : 324)
+            _ = try app.show(thread, services: services, scheme: .dark, reading: reading)
+            try #require(bodies.contains(earlier))
+            try await app.wait(for: earlier, condition: "document.images[0].naturalHeight === 80")
+            #expect(earlier.navigationDelegate === document)
+            #expect(document.remote == .unavailable && approvedLoads == 1)
+        }
     }
 
     @Test(arguments: [false, true])
@@ -497,9 +508,11 @@ private final class ReaderWindow {
         window.close()
     }
 
-    func show(_ thread: MailThread, services: ReaderServices, scheme: ColorScheme = .light) throws -> WKWebView {
+    func show(_ thread: MailThread, services: ReaderServices, scheme: ColorScheme = .light, reading: Bool = false)
+        throws -> WKWebView
+    {
         host.rootView = AnyView(
-            ThreadReader(thread: thread, reading: false, replying: false)
+            ThreadReader(thread: thread, reading: reading, replying: false)
                 .environment(\.readerServices, services)
                 .environment(\.colorScheme, scheme)
                 .environment(\.accessibilityEnabled, true))

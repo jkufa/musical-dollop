@@ -39,7 +39,7 @@ struct ThreadReader: View {
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
             .onAppear { reopen(with: proxy) }
-            .onChange(of: reading) { position.measureForZenTransition() }
+            .onChange(of: reading) { position.measureForZenTransition(latest: thread.latest.id) }
             .onChange(of: colorScheme) { position.holdThroughAppearanceChange() }
             .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {

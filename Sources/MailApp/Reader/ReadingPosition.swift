@@ -85,9 +85,11 @@ final class ReadingPosition: NSObject {
         }
     }
 
-    func measureForZenTransition() {
+    func measureForZenTransition(latest: MailMessage.ID) {
         guard let place, place.edge != .top else { return }
         holding = true
+        let wouldRebuildWebViews = marks.allObjects.contains { $0.message != latest && $0.hasOpenWebView }
+        guard !wouldRebuildWebViews else { return }
         measureRows?(place.message)
     }
 
@@ -316,6 +318,7 @@ struct ReadingMark: NSViewRepresentable {
     final class Mark: NSView {
         let message: MailMessage.ID
         fileprivate var text: String?
+        fileprivate var hasOpenWebView: Bool { window != nil && text == nil }
         fileprivate var landmarks: Landmarks? {
             didSet { if landmarks != oldValue { needsLayout = true } }
         }

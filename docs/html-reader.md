@@ -53,6 +53,8 @@ The native reader can extend a solid light background into the existing side ins
 clear of the header and image controls. The web view keeps its width and the background
 accepts no clicks. Leave the sender’s own margins, full-width backgrounds and dark designs
 intact. Hold the visible paragraph or the end of the message when the appearance changes.
+Keep expanded web views in the same stack during a Zen Mode transition. Moving a page to
+another stack recreates its document and loses images the reader already chose to load.
 
 ## Use the sender’s dark design or none
 
