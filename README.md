@@ -203,7 +203,8 @@ Hover over either disabled action to see what’s missing or whether a file is s
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
 Switch Spaces while you’re writing and each draft comes back with the same field and selection. You can
-type as soon as you press ⌘1 or ⌘2. If you left from Search with a draft open, Search keeps the focus.
+type as soon as you press ⌘1 or ⌘2. If you switch with Search active, typing goes to Search. Press Escape to
+continue editing your draft. Clicking a different field as you return puts the next letter there.
 
 Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
 Connected preview accounts can’t send mail. On a real account with delivery paused,
@@ -215,7 +216,8 @@ Choose Command guide at the bottom of the sidebar or press ⌘/ to see all short
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
 sender to read one message, or choose **Expand All**. With Keyboard navigation on, use Tab to
 move the focus ring between the count and **Expand All**, then press Space to use the focused
-button. The latest message stays open.
+button. After you expand the conversation, the same button reads **Collapse All**. Press Space
+again to hide the earlier messages. The latest message stays open.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⇧⌘R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.
@@ -320,6 +322,7 @@ below the last line of a message. The focus ring stays visible at the edge of a 
 scrolling table.
 It stays beside a link’s text when invisible padding reaches over the lines around it.
 When lines sit close above or below a button, the ring moves in over the button’s padding to keep them clear.
+Contrasting edges help the ring stand out against the sender’s colors.
 It follows the link as you resize the window or switch appearances. For very long
 links, one outline surrounds the whole link. In Zen Mode, tabbing to the reader shows a focus ring
 outside the scrolling text.
