@@ -195,14 +195,23 @@ extension HotkeyTests {
     private nonisolated static let vertical = "width:24px; overflow:visible clip; white-space:nowrap"
     private nonisolated static let sentence = "See the \(EdgeLink.link()) by noon"
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
-    func theLastLinkCanExtendBelowABoxClippedOnlyHorizontally(backward: Bool) async throws {
-        let app = try TestWindow.showing(
-            """
-            <div style="height:24px;overflow:clip visible"><a href="https://example.org">\
-            <span style="display:inline-block;vertical-align:middle;padding-top:48px">\
-            <b>Contact sheet</b></span></a></div>
-            """)
+    private nonisolated static let lastLink = """
+        <div style="height:24px;overflow:clip visible"><a href="https://example.org">\
+        <span style="display:inline-block;vertical-align:middle;padding-top:48px">\
+        <b>Contact sheet</b></span></a></div>
+        """
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("last line", lastLink),
+            EdgeLink("visible overflow", lastLink.replacingOccurrences(of: ";overflow:clip visible", with: "")),
+            EdgeLink("table", "<p>Proofs</p><table><tr><td>\(lastLink)</td></tr></table>"),
+            EdgeLink("horizontal scroll bar", "<div style='width:1200px'>Proofs</div>\(lastLink)"),
+            EdgeLink("wide table", "<table style='width:1200px'><tr><td>\(lastLink)</td></tr></table>"),
+        ], [false, true])
+    func theLastLinkCanExtendBelowItsLine(link: EdgeLink, backward: Bool) async throws {
+        let app = try TestWindow.showing(link.markup)
         defer { app.close() }
         app.window.appearance = NSAppearance(named: .aqua)
         let body = try await app.loadedBody()
@@ -211,6 +220,24 @@ extension HotkeyTests {
         try await app.tabInto(body, backward: backward)
         try await app.waitForLink("Contact sheet", in: body)
         #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+    }
+
+    @Test
+    func roomForTheLastLinkTracksItsLabelWhenResizing() async throws {
+        let app = try TestWindow.showing(
+            "<style>@media(max-width:500px) { span { padding-top:0 !important } }</style>\(Self.lastLink)")
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.bounds.width > 500 && body.bounds.height > 60 }
+        for width in [910, 1220] {
+            app.window.setContentSize(NSSize(width: width, height: 720))
+            try await app.until {
+                (body.bounds.width > 500) == (width == 1220)
+                    && (width == 1220 ? body.bounds.height > 60 : body.bounds.height < 40)
+            }
+            #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+        }
     }
 
     @Test(

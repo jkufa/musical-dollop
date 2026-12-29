@@ -198,11 +198,16 @@ nonisolated struct ReaderInput: Equatable {
             previous = layout;
             updateRing();
           };
-          // Text can move past a box that clips one axis without resizing the message.
-          const recheck = () => {
-            if (!window.hasOneAxisClip) return;
-            previous = undefined;
-            measure();
+          // An image or a width change can push a link past its box without resizing the message.
+          let pending = false;
+          const recheck = event => {
+            if (pending || !document.links.length || (event.type === 'resize' && !window.needsLinkLayout)) return;
+            pending = true;
+            setTimeout(() => {
+              pending = false;
+              previous = undefined;
+              measure();
+            }, 0);
           };
           document.addEventListener('load', recheck, true);
           window.addEventListener('resize', recheck);

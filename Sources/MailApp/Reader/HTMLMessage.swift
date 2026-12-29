@@ -132,20 +132,33 @@ final class MessageWebView: WKWebView {
             // WebKit skips a box that clips one axis when a repaint or click misses the box itself. Focusing a link
             // outside the box would erase its text. A transparent outline extends the area WebKit checks.
             const spills = new Map();
-            let lastLabelBottom = 0;
+            // Both the message and wide tables scroll horizontally. A last link below its line
+            // box can otherwise end up behind a scroll bar, or on a second vertical scroller.
+            const bottoms = new Map();
+            for (const region of document.querySelectorAll('delight-body, delight-table')) {
+              if (region.style.minHeight || region.scrollHeight > region.clientHeight) bottoms.set(region, 0);
+            }
             function extendBoxes(link, clip) {
+              const region = bottoms.size && link.closest('delight-body, delight-table');
+              if (!clip.boxes.length && !bottoms.has(region)) return;
               const range = new Range();
               range.selectNodeContents(link);
               const areas = [link, range].map(part => part.getBoundingClientRect()).filter(area => area.height);
+              if (bottoms.has(region) && !clip.boxes.some(box => box.isEmpty)) {
+                const top = region.getBoundingClientRect().top - region.scrollTop;
+                for (const area of areas) {
+                  const bottom = Math.ceil(Math.min(area.bottom, clip.bottom) - top);
+                  // Keep gaps larger than the column is wide on the scroller. Tab reveals those links.
+                  if (bottom <= region.clientHeight + innerWidth) {
+                    bottoms.set(region, Math.max(bottoms.get(region), bottom));
+                  }
+                }
+              }
               for (const {parent, box, x, isEmpty} of clip.boxes) {
                 const reach = Math.max(...areas.map(area => x
                   ? Math.max(box.top - Math.max(area.top, clip.top), Math.min(area.bottom, clip.bottom) - box.bottom)
                   : Math.max(box.left - Math.max(area.left, clip.left), Math.min(area.right, clip.right) - box.right)));
-                if (reach <= 0 || isEmpty) continue;
-                spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
-                if (x) for (const area of areas) {
-                  lastLabelBottom = Math.max(lastLabelBottom, Math.min(area.bottom, clip.bottom));
-                }
+                if (reach > 0 && !isEmpty) spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
               }
             }
             // An empty box can hide a preheader this way, so leave it alone and find out whether WebKit skips the link.
@@ -179,7 +192,7 @@ final class MessageWebView: WKWebView {
               const shown = [...link.getClientRects()].some(box =>
                 Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
                 Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
-              if (shown && clip.boxes.length) extendBoxes(link, clip);
+              if (shown) extendBoxes(link, clip);
               return shown;
             });
             for (const box of document.querySelectorAll('[data-spill]')) {
@@ -191,15 +204,14 @@ final class MessageWebView: WKWebView {
               box.setAttribute('data-spill', '');
               box.style.outlineOffset = Math.ceil(reach) + 'px';
             });
-            // A final label can extend below the last line box. Give it room in the message
-            // instead of leaving it behind a second vertical scroll bar.
-            const content = document.body.firstElementChild;
-            if (content && (lastLabelBottom || content.style.minHeight)) {
-              const bottom = lastLabelBottom - content.getBoundingClientRect().top + content.scrollTop;
-              const height = Math.min(content.scrollHeight, Math.ceil(bottom));
-              content.style.minHeight = lastLabelBottom ? 'max(1lh, ' + height + 'px)' : '';
+            const heights = [...bottoms].map(([region, bottom]) => {
+              const bar = region.offsetHeight - region.clientHeight;
+              return [region, bottom ? Math.min(region.scrollHeight, bottom) + bar : 0];
+            });
+            for (const [region, height] of heights) {
+              region.style.minHeight = height ? 'max(1lh, ' + height + 'px)' : '';
             }
-            window.hasOneAxisClip = [...clips.values()].some(clip => clip.boxes.length);
+            window.needsLinkLayout = bottoms.size > 0 || [...clips.values()].some(clip => clip.boxes.length);
             const visible = links.map((link, i) => unclipped[i] &&
               !(clipFor(link.parentElement).boxes.some(box => box.isEmpty) && isSkipped(link)));
             links.forEach((link, i) => {
