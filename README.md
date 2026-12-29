@@ -313,7 +313,8 @@ When you return to a Space, the reply stays at the same height even if the subje
 When text wraps at a different width, Delight keeps a nearby paragraph in place where it fits.
 In Zen Mode, scroll with the arrow keys, Space or Page Down. Home returns to the subject.
 Drag the divider to set the list’s width. The list keeps that width when you leave Zen Mode, however long you
-stay, and when you hide the sidebar or resize the window. It narrows only when the reader needs the room.
+stay, and when you hide the sidebar, switch accounts or resize the window. If a narrow window squeezes the list,
+it returns to your width when there’s room again.
 Press ⌘K and start typing immediately. If no commands match, the palette shows one centered
 message. Clear the filter to return to the top of the list. Closing the palette returns focus
 to the previous view when it’s still available.
@@ -534,7 +535,7 @@ CI uses SwiftLint 0.65.1. Run these commands from the repository root.
 | `DELIGHT_BENCHMARK=1 scripts/queue.sh swift test -c release --filter HTMLPerformanceTests` | Measure synthetic mail import and WebKit layout in a hidden window. Read the timings in `.local/html-performance.json`. |
 | `scripts/check.sh hotkeys` | Exercise app shortcuts in a hidden macOS window. |
 | `scripts/check.sh test RowMoveTests` | Check row motion, selection and scrolling during filing and Undo in a transparent macOS window. |
-| `scripts/check.sh test ZenLayoutTests` | Check that the list and reader return to the same widths after a long stay in Zen Mode, a resize or a hidden sidebar. |
+| `scripts/check.sh test ZenLayoutTests` | Check that the list and reader return to the same widths after a long stay in Zen Mode, a narrow window, a hidden sidebar or an account switch. |
 | `scripts/check.sh test ReadingPlaceTests` | Check that plain text and HTML stay in place as the window resizes, a reply opens or folds, and you switch Spaces or toggle Zen Mode. The full check runs these tests in a separate process. |
 | `scripts/check.sh test MailCoreTests` | Run only the headless core tests. |
 | `scripts/check.sh --no-build` | Run the fast checks. The Git pre-commit hook uses the equivalent `--lint-only` option. |

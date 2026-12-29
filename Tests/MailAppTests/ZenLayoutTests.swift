@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import MailApp
@@ -87,6 +88,130 @@ struct ZenLayoutTests {
         try await app.settle()
         #expect(try app.panes == before)
     }
+
+    @Test(arguments: [nil, 370, 320], [false, true])
+    func theListRegainsItsWidthAfterALongStayInANarrowWindow(dragged: CGFloat?, zen: Bool) async throws {
+        let app = PaneWindow(width: 1220)
+        defer { app.close() }
+        try await app.settle()
+        if let dragged {
+            try app.split.setPosition(dragged, ofDividerAt: 0)
+            try await app.settle()
+        }
+        let before = try app.panes
+        #expect(before.list.width == dragged ?? 390)
+        for _ in 0..<2 {
+            app.resize(to: 910)
+            try await app.settle()
+            #expect(try app.panes.list.width == min(before.list.width, 340))
+            try app.commitPaneWidths()
+            if zen {
+                app.workspace.run(.zen)
+                try await app.settle()
+                try app.commitPaneWidths()
+            }
+            app.resize(to: 1220)
+            try await app.settle()
+            if zen { app.workspace.run(.zen) }
+            try await app.settle()
+            #expect(try app.panes == before)
+        }
+    }
+
+    @Test func draggingInANarrowWindowReplacesTheWiderWidth() async throws {
+        let app = PaneWindow(width: 1220)
+        defer { app.close() }
+        try await app.settle()
+        app.resize(to: 910)
+        try await app.settle()
+        try app.commitPaneWidths()
+        for width in [310, 340] as [CGFloat] {
+            try app.split.setPosition(width, ofDividerAt: 0)
+            try await app.settle()
+            #expect(try app.panes.list.width == width)
+        }
+        app.resize(to: 1220)
+        try await app.settle()
+        #expect(try app.panes.list.width == 340)
+    }
+
+    @Test(arguments: [nil, 370, 320])
+    func switchingAccountsInZenKeepsTheListWidth(dragged: CGFloat?) async throws {
+        let suite = UUID().uuidString
+        let root = URL.currentDirectory().appending(path: ".local/tests/" + suite)
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            do { try FileManager.default.removeItem(at: root) } catch { Issue.record(error) }
+        }
+        let accounts = [
+            PreviewAccount(identity: .init(provider: .gmail, address: "work@preview.example"), client: OneMessage()),
+            PreviewAccount(identity: .init(provider: .iCloud, address: "home@preview.example"), client: OneMessage()),
+        ]
+        let session = MailSession(preview: MailPreview(accounts: accounts, root: root, defaultsSuite: suite))
+        await session.open()
+        let center = session.accounts
+        let work = try #require(center.current)
+        let app = PaneWindow(width: 1220, workspace: work, accounts: center)
+        defer { app.close() }
+        try await app.settle()
+        if let dragged {
+            try app.split.setPosition(dragged, ofDividerAt: 0)
+            try await app.settle()
+        }
+        let before = try app.panes
+        #expect(before.list.width == dragged ?? 390)
+        work.run(.zen)
+        try await app.settle()
+        try app.commitPaneWidths()
+
+        work.run(.space(.personal))
+        try await app.settle()
+        let personal = try #require(center.current)
+        #expect(personal !== work && !personal.zen)
+        #expect(try app.panes == before)
+        try app.commitPaneWidths()
+
+        personal.run(.space(.work))
+        try await app.settle()
+        #expect(center.current === work && work.zen)
+        #expect(try app.panes.reader == app.host.bounds && app.panes.list.maxX <= 0)
+        try app.commitPaneWidths()
+        work.run(.zen)
+        try await app.settle()
+        #expect(try app.panes == before)
+    }
+
+    @Test(arguments: windows)
+    func zenHidesTheListPastTheRightEdgeWhenMirrored(window: (width: CGFloat, list: CGFloat)) async throws {
+        let app = PaneWindow(width: window.width, direction: .rightToLeft)
+        defer { app.close() }
+        try await app.settle()
+        try app.commitPaneWidths()
+        try await app.settle()
+        let before = try app.panes
+        try #require(before.reader.minX == 0 && before.list.minX > before.reader.maxX)
+        #expect(before.list.width == window.list)
+        for _ in 0..<2 {
+            app.workspace.run(.zen)
+            try await app.settle()
+            #expect(try app.panes.reader == app.host.bounds && app.panes.list.minX >= window.width)
+            try app.commitPaneWidths()
+            app.workspace.run(.zen)
+            try await app.settle()
+            #expect(try app.panes == before)
+        }
+    }
+}
+
+private actor OneMessage: MailProviderClient {
+    func inbox(limit _: Int) -> [RemoteMessage] {
+        let raw = "From: Alex <alex@example.com>\r\nSubject: Preview\r\n\r\nSynthetic mail"
+        return [RemoteMessage(id: "preview", raw: Data(raw.utf8), unread: true)]
+    }
+
+    func submit(_: OutgoingMail) {
+        Issue.record("Preview mail must never be submitted.")
+    }
 }
 
 @MainActor
@@ -97,12 +222,22 @@ private final class PaneWindow {
     }
 
     private let app: TestWindow
+    let host: NSView
     var workspace: Workspace { app.workspace }
-    var host: NSView { app.host }
     var table: ConversationTable? { app.table }
 
-    init(width: CGFloat) {
-        app = TestWindow(workspace: Workspace(threads: SampleMail.work(count: 40)))
+    init(
+        width: CGFloat, workspace: Workspace? = nil, accounts: AccountCenter? = nil,
+        direction: LayoutDirection = .leftToRight
+    ) {
+        app = TestWindow(
+            workspace: workspace ?? Workspace(threads: SampleMail.work(count: 40)), accounts: accounts)
+        host =
+            direction == .leftToRight
+            ? app.host
+            : NSHostingView(
+                rootView: MailWindow(workspace: app.workspace).environment(\.layoutDirection, direction))
+        app.window.contentView = host
         resize(to: width)
     }
 
