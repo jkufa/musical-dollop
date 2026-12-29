@@ -76,6 +76,7 @@ private struct ReaderCanvas: NSViewRepresentable {
 final class MessageWebView: WKWebView {
     private var scrollsConversation: Bool?
     private var hasVisibleLink = false
+    private var linkScan: UUID?
     let linkRing = LinkRing()
 
     override var canBecomeKeyView: Bool {
@@ -98,6 +99,12 @@ final class MessageWebView: WKWebView {
             addSubview(linkRing)
         }
         linkRing.surround(boxes, radius: radius)
+    }
+
+    func clearLinks() {
+        linkScan = nil
+        hasVisibleLink = false
+        showRing([])
     }
 
     func findVisibleLink() {
@@ -145,25 +152,47 @@ final class MessageWebView: WKWebView {
             }
             // An empty box can hide a preheader this way, so leave it alone and find out whether WebKit skips the link.
             // Restore each scroll position before the next paint.
-            function isSkipped(link) {
+            async function isSkipped(link) {
               const scrolled = [];
-              for (let parent = link.parentElement; parent; parent = parent.parentElement) {
-                scrolled.push([parent, parent.scrollLeft, parent.scrollTop]);
+              function reveal() {
+                for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+                  scrolled.push([parent, parent.scrollLeft, parent.scrollTop]);
+                }
+                link.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
               }
-              link.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
-              const points = [link, ...link.querySelectorAll('*')].filter(isVisible)
-                .flatMap(part => [...part.getClientRects()]).filter(box => box.width && box.height)
-                .flatMap(({left, right, top, bottom}) =>
-                  [left + 1, (left + right) / 2, right - 1].map(x => [x, (top + bottom) / 2]))
-                .filter(([x, y]) => x >= 0 && x < innerWidth && y >= 0 && y < innerHeight);
-              const isHit = ([x, y]) => document.elementsFromPoint(x, y)
-                .some(element => link.contains(element) && isVisible(element));
-              const result = points.length > 0 && !points.some(isHit);
-              for (const [parent, left, top] of scrolled) {
-                if (parent.scrollLeft !== left) parent.scrollLeft = left;
-                if (parent.scrollTop !== top) parent.scrollTop = top;
+              function restore() {
+                for (const [parent, left, top] of scrolled) {
+                  if (parent.scrollLeft !== left) parent.scrollLeft = left;
+                  if (parent.scrollTop !== top) parent.scrollTop = top;
+                }
+                scrolled.length = 0;
               }
-              return result;
+              let sampled = false;
+              try {
+                for (const part of [link, ...link.querySelectorAll('*')]) {
+                  if (performance.now() - resumed >= 8) {
+                    restore();
+                    await nextTurn();
+                    if (window.linkScan !== scan) return null;
+                    resumed = performance.now();
+                  }
+                  if (!scrolled.length) reveal();
+                  if (!isVisible(part)) continue;
+                  for (const box of part.getClientRects()) {
+                    if (!box.width || !box.height) continue;
+                    const y = (box.top + box.bottom) / 2;
+                    if (y < 0 || y >= innerHeight) continue;
+                    for (const x of [box.left + 1, (box.left + box.right) / 2, box.right - 1]) {
+                      if (x < 0 || x >= innerWidth) continue;
+                      sampled = true;
+                      if (document.elementsFromPoint(x, y).some(e => link.contains(e) && isVisible(e))) return false;
+                    }
+                  }
+                }
+                return sampled;
+              } finally {
+                restore();
+              }
             }
             const links = [...document.links];
             const visible = links.map(link => {
@@ -199,12 +228,9 @@ final class MessageWebView: WKWebView {
             let resumed = performance.now();
             for (const [i, link] of links.entries()) {
               if (!visible[i] || !clipFor(link.parentElement).boxes.some(box => box.isEmpty)) continue;
-              if (performance.now() - resumed >= 8) {
-                await nextTurn();
-                if (window.linkScan !== scan) return null;
-                resumed = performance.now();
-              }
-              if (isSkipped(link)) visible[i] = false;
+              const skipped = await isSkipped(link);
+              if (skipped === null) return null;
+              visible[i] = !skipped;
             }
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
@@ -213,9 +239,11 @@ final class MessageWebView: WKWebView {
             window.updateRing();
             return visible.includes(true);
             """
+        let scan = UUID()
+        linkScan = scan
         callAsyncJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
-            if case .success(is NSNull) = result { return }
-            self?.hasVisibleLink = (try? result.get()) as? Bool == true
+            guard let self, linkScan == scan else { return }
+            hasVisibleLink = (try? result.get()) as? Bool == true
         }
     }
 

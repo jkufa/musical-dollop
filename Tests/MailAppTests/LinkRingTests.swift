@@ -362,6 +362,21 @@ extension HotkeyTests {
         try await app.waitForLink("Contact sheet", in: body)
     }
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func clearingAMessageCancelsItsPendingTabStop() async throws {
+        let app = try TestWindow.showing(EdgeLink.link())
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        body.findVisibleLink()
+        body.clearLinks()
+        _ = try await body.callAsyncJavaScript("return 0", contentWorld: .defaultClient)
+        await app.settle()
+        #expect(!body.canBecomeKeyView)
+        body.findVisibleLink()
+        try await app.until { body.canBecomeKeyView }
+    }
+
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [

@@ -67,7 +67,7 @@ final class ReaderDocument: NSObject {
         (reading, arrivedWhileReading) = (false, false)
         assets = [:]
         loading.removeAll()
-        view?.showRing([])
+        view?.clearLinks()
         view?.stopLoading()
     }
 
