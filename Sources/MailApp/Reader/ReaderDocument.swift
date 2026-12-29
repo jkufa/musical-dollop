@@ -197,10 +197,10 @@ extension ReaderDocument: WKScriptMessageHandler {
     }
 
     private static func shape(_ sides: [Double]) -> LinkRing.Shape? {
-        guard sides.count == 6, sides.allSatisfy(\.isFinite) else { return nil }
+        guard sides.count == 7, sides.allSatisfy(\.isFinite) else { return nil }
         return LinkRing.Shape(
             box: CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]), topInset: sides[4],
-            bottomInset: sides[5])
+            bottomInset: sides[5], corner: sides[6])
     }
 }
 

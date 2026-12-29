@@ -238,6 +238,20 @@ nonisolated struct ReaderInput: Equatable {
             return texts.flatMap(text => boxesOfText(text))
               .concat([...link.querySelectorAll('img')].flatMap(image => [...image.getClientRects()]));
           };
+          // Accents can fill the top of a line or rise past it, so measure what the text paints.
+          const ruler = document.createElement('canvas').getContext('2d');
+          const lettersOf = (text, at, line) => {
+            const {font, textTransform} = getComputedStyle(text.parentElement);
+            const letters = text.data.slice(Math.max(0, at - 8), at + 8);
+            ruler.font = font;
+            const size = ruler.measureText(textTransform === 'none' ? letters : letters + letters.toUpperCase());
+            const isSameFont = Math.abs(size.fontBoundingBoxAscent + size.fontBoundingBoxDescent - line.height) <= 1;
+            if (!isSameFont) return {top: line.top, bottom: line.bottom};
+            const baseline = line.top + size.fontBoundingBoxAscent;
+            // Smoothing can color the row of pixels above a letter.
+            const top = baseline - size.actualBoundingBoxAscent - 0.5;
+            return {top, bottom: baseline + size.actualBoundingBoxDescent};
+          };
           // Find text along one side of a box without going through the rest of the message.
           const textBeside = (link, box, y) => {
             const reach = \(LinkRing.reach), width = box.right - box.left;
@@ -245,30 +259,39 @@ nonisolated struct ReaderInput: Equatable {
             return Array.from({length: count + 1}, (_, i) => box.left + width * i / count).flatMap(x => {
               const {startContainer: text, startOffset: at} = document.caretRangeFromPoint(x, y) ?? {};
               return text?.nodeType !== Node.TEXT_NODE || link.contains(text) ? [] :
-                boxesOfText(text, Math.max(0, at - 1), Math.min(text.length, at + 1));
-            }).filter(line => line.left < box.right + reach && line.right > box.left - reach);
+                boxesOfText(text, Math.max(0, at - 1), Math.min(text.length, at + 1))
+                  .map(line => ({line, letters: lettersOf(text, at, line)}));
+            }).filter(({line}) => line.left < box.right + reach && line.right > box.left - reach);
           };
           // Lines can sit closer to a button than its ring reaches. Move the top or bottom of the ring in,
           // over the button’s padding, until it clears them or meets the button’s label.
-          const insetsOf = (link, box) => {
-            const reach = \(LinkRing.reach);
-            // Leave out lines that run over the button itself. Letters start below the top of their line.
+          const fittedRing = (link, box, corner) => {
+            const reach = \(LinkRing.reach), gap = \(LinkRing.gap);
+            // Leave out lines that run over the button itself.
             const above = textBeside(link, box, box.top - reach)
-              .filter(line => line.bottom < box.top + line.height / 4).map(line => line.bottom);
+              .filter(({line}) => line.bottom < box.top + line.height / 4)
+              .map(({line, letters}) => Math.max(line.bottom, letters.bottom));
             const below = textBeside(link, box, box.bottom + reach)
-              .filter(line => line.top > box.bottom - line.height / 4).map(line => line.top + line.height / 10);
+              .filter(({line}) => line.top > box.bottom - line.height / 4).map(({letters}) => letters.top);
             const needs = [Math.max(...above) + reach - box.top, box.bottom + reach - Math.min(...below)];
-            if (needs.every(need => need <= 0)) return [0, 0];
+            if (needs.every(need => need <= 0)) return {top: 0, bottom: 0, corner};
             const label = labelOf(link).filter(part => part.top < box.bottom && part.bottom > box.top);
+            const least = (most, values) => values.reduce((a, b) => Math.min(a, b), most);
             const middle = (box.bottom - box.top) / 2;
-            const padding = [Math.min(middle, ...label.map(part => part.top - box.top)),
-              Math.min(middle, ...label.map(part => box.bottom - part.bottom))];
-            // Words and images fill their boxes.
-            const [top, bottom] = needs.map((need, i) => need <= 0 || padding[i] < 1 ? 0 :
-              Math.min(need, reach, padding[i] + \(LinkRing.gap)));
+            const padding = [least(middle, label.map(part => part.top - box.top)),
+              least(middle, label.map(part => box.bottom - part.bottom))];
             const scale = devicePixelRatio;
-            return [top && Math.ceil((box.top + top) * scale) / scale - box.top,
-              bottom && box.bottom - Math.floor((box.bottom - bottom) * scale) / scale];
+            // Words and images fill their boxes, so leave their rings alone.
+            const [top, bottom] = [box.top, -box.bottom].map((edge, i) => needs[i] <= 0 || padding[i] < 1 ? 0 :
+              Math.min(Math.ceil((edge + Math.min(needs[i], reach)) * scale),
+                Math.floor((edge + padding[i] + gap) * scale)) / scale - edge);
+            // Moving a side brings its round corners closer to the label. Square them until they clear it.
+            const corners = label.flatMap(part => [part.left - box.left, box.right - part.right].flatMap(across =>
+              [part.top - box.top - top, box.bottom - part.bottom - bottom].map(down => {
+                const [x, y] = [across, down].map(distance => Math.max(0, distance + gap));
+                return x + y + Math.sqrt(2 * x * y);
+              })));
+            return {top, bottom, corner: least(corner, corners)};
           };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
@@ -293,9 +316,12 @@ nonisolated struct ReaderInput: Equatable {
             const {boxes, isTrimmed} = link ? ringOf(link, area) : {boxes: []};
             const reach = \(LinkRing.reach);
             const visible = boxes.map(box => intersection(box, area));
+            const radius = link ? cornerRadius(link) : 0;
+            const corner = radius && radius + \(LinkRing.gap);
             // A link in more pieces is text that wraps.
-            const insets = visible.map(box => boxes.length > 4 || !hasArea(box) ? [0, 0] : insetsOf(link, box));
-            const isReplaced = isTrimmed || insets.flat().some(inset => inset > 0) || boxes.some(box =>
+            const fits = visible.map(box =>
+              boxes.length > 4 || !hasArea(box) ? {top: 0, bottom: 0, corner} : fittedRing(link, box, corner));
+            const isReplaced = isTrimmed || fits.some(({top, bottom}) => top > 0 || bottom > 0) || boxes.some(box =>
               box.left - reach < area.left || box.right + reach > area.right ||
               box.top - reach < area.top || box.bottom + reach > area.bottom);
             const next = isReplaced ? link : undefined;
@@ -305,9 +331,8 @@ nonisolated struct ReaderInput: Equatable {
               ringed = next;
             }
             const ring = !isReplaced ? [] : visible.map(({left, top, right, bottom}, i) =>
-              [left, top, right - left, bottom - top, ...insets[i]]
+              [left, top, right - left, bottom - top, fits[i].top, fits[i].bottom, fits[i].corner]
             ).filter(([, , width, height]) => width > 0 && height > 0);
-            const radius = isReplaced ? cornerRadius(link) : 0;
             const layout = JSON.stringify([ring, radius]);
             if (layout !== sentRing) send({ring, radius});
             sentRing = layout;

@@ -925,20 +925,15 @@ extension HotkeyTests {
         let body = try await app.loadedBody()
         try await app.until { body.canBecomeKeyView }
         let before = try await body.page()
+        let above = try await body.ink(of: "Before the opening")
+        let below = try await body.ink(of: "We need an extra copy.")
         try await app.tabInto(body)
         try await app.waitForLink("Contact sheet", in: body)
 
         let ring = try #require(body.ring)
         let button = try #require(try await body.page().focused.first)
-        let lines = [
-            try await body.box(ofText: "Before the opening"), try await body.box(ofText: "We need an extra copy."),
-        ]
-        #expect(lines[0].maxY > button.minY - LinkRing.reach)
-        let emptyAboveCapitals = 0.1
-        let letters = lines.map { line in
-            line.divided(atDistance: line.height * emptyAboveCapitals, from: .minYEdge).remainder
-        }
-        #expect(try letters.allSatisfy { try !ring.paints(over: $0) })
+        #expect(try await body.box(ofText: "Before the opening").maxY > button.minY - LinkRing.reach)
+        #expect(try !ring.paints(overAnyOf: above + below))
         #expect(try await !ring.paints(over: body.box(ofText: "Contact sheet")))
         #expect(try ring.isUnbroken(around: button))
         #expect(ring.frame == button.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
@@ -955,6 +950,59 @@ extension HotkeyTests {
         #expect(across.suffix(across.count / 2).count { $0 } >= 6)
         #expect(try await body.page().layout == before.layout)
         #expect(try await body.label("Contact sheet").isUnderPointer)
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            ("font:20px/24px Verdana", "Équipe"), ("font:20px/24px Verdana; text-transform:uppercase", "équipe"),
+            ("font:20px/26px Verdana", "Ấn phẩm"), ("font:italic bold 20px/24px Georgia", "Équipe"),
+            ("line-height:1.2", "Équipe"),
+        ])
+    func aButtonsRingLeavesAccentsBelowItClear(style: String, line: String) async throws {
+        let app = try TestWindow.showing(
+            EdgeLink.between("<div style='\(style)'>\(EdgeLink.link(Self.gray))<br>\(line)</div>"))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let letters = try await body.ink(of: line)
+        try await app.tabInto(body)
+        try await app.waitForLink("Contact sheet", in: body)
+        let ring = try #require(body.ring)
+        let button = try #require(try await body.page().focused.first)
+        #expect(letters.contains { $0.y < button.maxY + LinkRing.reach })
+        #expect(try !ring.paints(overAnyOf: letters))
+        #expect(try await !ring.paints(over: body.box(ofText: "Contact sheet")))
+        #expect(try ring.isUnbroken(around: button))
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            ("padding:4px; border-radius:14px", photo), ("padding:4px 6px; border-radius:12px", "Contact sheet"),
+            ("padding:4px; border-radius:50px", photo),
+        ])
+    func aRoundedRingLeavesTheCornersOfItsLabelClear(style: String, label: String) async throws {
+        let button = EdgeLink.link("display:inline-block; background:#ddd; \(style)", text: label)
+        let app = try TestWindow.showing(
+            EdgeLink.between(
+                "<div style='line-height:1.1; padding-left:40px'>Before the opening<br>\(button)<br>Équipe</div>"))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let above = try await body.ink(of: "Before the opening")
+        try await app.tabInto(body)
+        try await app.until { body.ring != nil }
+        let ring = try #require(body.ring)
+        let boxes = try await body.page().focused
+        let isPhoto = label == Self.photo
+        let content = isPhoto ? try #require(boxes.last) : try await body.box(ofText: label)
+        #expect(boxes.count == (isPhoto ? 2 : 1))
+        #expect(try !ring.paints(over: content))
+        #expect(try !ring.paints(overAnyOf: above))
+        #expect(try ring.isUnbroken(around: boxes[0]))
     }
 
     @Test(
@@ -1192,9 +1240,43 @@ extension MessageWebView {
         let sides = try #require(result as? [Double])
         return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
     }
+
+    private func linkBox() async throws -> CGRect {
+        let result = try await callAsyncJavaScript(
+            """
+            const {left, top, width, height} = document.links[0].getBoundingClientRect();
+            return [left, top, width, height];
+            """, contentWorld: .defaultClient)
+        let sides = try #require(result as? [Double])
+        return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3]).insetBy(dx: -0.5, dy: -0.5)
+    }
+
+    fileprivate func ink(of name: String) async throws -> [CGPoint] {
+        let line = try await box(ofText: name)
+        let area = line.insetBy(dx: -4, dy: -line.height / 4).intersection(bounds).integral
+        let button = try await linkBox()
+        let page = try await snapshot(area)
+        let background = try #require(page.color(at: CGPoint(x: area.maxX - 1, y: line.midY)))
+        let ink = points(in: area).filter { point in
+            !button.contains(point) && page.color(at: point)?.differs(from: background) == true
+        }
+        try #require(!ink.isEmpty)
+        return ink
+    }
 }
 
 extension LinkRing {
+    fileprivate func paints(overAnyOf points: [CGPoint]) throws -> Bool {
+        let image = try #require(bitmapImageRepForCachingDisplay(in: bounds))
+        cacheDisplay(in: bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / bounds.width
+        return points.lazy.filter { self.frame.contains($0) }.contains { point in
+            let column = Int((point.x - self.frame.minX) * scale)
+            let row = Int((point.y - self.frame.minY) * scale)
+            return (image.colorAt(x: column, y: row)?.alphaComponent ?? 0) > 0.05
+        }
+    }
+
     fileprivate func isUnbroken(around button: CGRect) throws -> Bool {
         let image = try #require(bitmapImageRepForCachingDisplay(in: bounds))
         cacheDisplay(in: bounds, to: image)
