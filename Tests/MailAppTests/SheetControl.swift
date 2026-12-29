@@ -18,6 +18,7 @@ struct SheetControl {
         guard element.responds(to: value) else { return "" }
         return element.perform(value)?.takeUnretainedValue() as? String ?? ""
     }
+    var view: NSView? { (element as? NSCell)?.controlView ?? element as? NSView }
     var role: NSAccessibility.Role? { element.accessibilityRole?() }
     var isSwitch: Bool { element.accessibilitySubrole?() == .switch }
     var isEnabled: Bool { element.isAccessibilityEnabled?() == true }
@@ -35,7 +36,7 @@ struct SheetControl {
 
     func press(sourceLocation: SourceLocation = #_sourceLocation) throws {
         try #require(isEnabled, "\(summary) is disabled", sourceLocation: sourceLocation)
-        if let control = element as? NSControl { return control.performClick(nil) }
+        if let control = view as? NSControl { return control.performClick(nil) }
         let pressed = element.accessibilityPerformPress?() == true
         try #require(pressed, "\(summary) ignored a press", sourceLocation: sourceLocation)
     }

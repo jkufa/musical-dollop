@@ -17,7 +17,7 @@ struct RuleMatches: View {
                     Text("No matching mail yet.").foregroundStyle(.secondary)
                 }
                 if impact.samples.count > 5 {
-                    Toggle("Show all \(impact.samples.count) emails", isOn: $showAll).toggleStyle(.checkbox)
+                    ScrollableCheckbox(title: "Show all \(impact.samples.count) emails", isOn: $showAll).fixedSize()
                 }
                 ForEach(impact.samples.prefix(showAll ? impact.samples.count : 5)) { row($0) }
                 if preview.affectedConversations > 0 {
@@ -56,5 +56,30 @@ struct RuleMatches: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(sample.matched ? "Matches" : "Doesn’t match")
+    }
+}
+
+private struct ScrollableCheckbox: NSViewRepresentable {
+    let title: String
+    @Binding var isOn: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
+
+    func makeNSView(context: Context) -> NSButton {
+        NSButton(checkboxWithTitle: title, target: context.coordinator, action: #selector(Coordinator.change))
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.isOn = $isOn
+        button.title = title
+        button.state = isOn ? .on : .off
+    }
+
+    final class Coordinator: NSObject {
+        var isOn: Binding<Bool>
+
+        init(isOn: Binding<Bool>) { self.isOn = isOn }
+
+        @objc func change(_ button: NSButton) { isOn.wrappedValue = button.state == .on }
     }
 }
