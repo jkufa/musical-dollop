@@ -145,6 +145,7 @@ struct JevLayoutTests {
                 #expect(frame.width > 0 && frame.height > 0)
                 #expect(frame.minX >= column.lowerBound && frame.maxX <= column.upperBound, "\(frame) in \(column)")
             }
+            #expect(min(approve.height, dismiss.height) >= MailTheme(density: .comfortable).toolTarget)
             #expect(approve.maxX < dismiss.minX && abs(approve.midY - dismiss.midY) <= 1)
             #expect(row.stacked ? approve.minY >= row.text.maxY : approve.minX >= row.text.maxX + 8)
         }

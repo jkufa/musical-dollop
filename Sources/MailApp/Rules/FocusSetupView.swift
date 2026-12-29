@@ -6,21 +6,25 @@ struct FocusSetupOffer: View {
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("What matters to you?").font(.headline)
-            Text("Choose which kinds of mail stay in Focus.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What matters to you?").font(.headline)
+                Text("Choose which kinds of mail stay in Focus.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Choose…") { workspace.accounts?.openFocusSetup() }
+                    .buttonStyle(.compact)
                     .accessibilityLabel("Choose what matters to you")
                 Button("Not Now") { workspace.answerFocusSetup() }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.compactBorderless)
                     .help("You can choose later in Accounts")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, theme.rowInset + 12)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
         .background(.quaternary.opacity(0.5))
         .accessibilityElement(children: .contain)
     }

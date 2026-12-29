@@ -57,7 +57,7 @@ struct JevSuggestionView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button, action: actions.ask)
-                .buttonStyle(.borderless)
+                .buttonStyle(.compactBorderless)
                 .fixedSize()
                 .accessibilityHint("Ask Delight for suggestions about this message")
         }
@@ -65,7 +65,7 @@ struct JevSuggestionView: View {
 
     private func suggestions(_ suggestion: MailSuggestion) -> some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 Label("Delight suggests", systemImage: "sparkles")
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
@@ -96,12 +96,14 @@ struct JevSuggestionView: View {
             (displayedTitle ?? Text(verbatim: title))
                 .accessibilityLabel(Text(verbatim: title))
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 Button("Approve") { actions.decide(field, approve: true) }
+                    .buttonStyle(.compact)
                     .accessibilityLabel("Approve. \(title)")
                 Button("Dismiss") { actions.decide(field, approve: false) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.compactBorderless)
                     .accessibilityLabel("Dismiss. \(title)")
             }
             .fixedSize()
@@ -111,7 +113,7 @@ struct JevSuggestionView: View {
 }
 
 private nonisolated struct ChoiceList: Layout {
-    private static let spacing: CGFloat = 8
+    private static let spacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let sizes = zip(subviews, offers(proposal.width, to: subviews)).map { $0.sizeThatFits($1) }
@@ -156,6 +158,6 @@ private nonisolated struct ChoiceRow: Layout {
         let oneLine = AnyLayout(HStackLayout(spacing: 24))
         var cache = oneLine.makeCache(subviews: subviews)
         let needed = oneLine.sizeThatFits(proposal: .unspecified, subviews: subviews, cache: &cache).width
-        return (width ?? needed) < needed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : oneLine
+        return (width ?? needed) < needed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : oneLine
     }
 }
