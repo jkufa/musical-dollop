@@ -172,6 +172,14 @@ struct WindowControlTests {
             let heading = try #require(app.controls.last { $0.name == title }, "\(title) is missing").frame
             let ring = try app.checkFocusRing(in: heading)
             #expect(ring.minX >= (sidebar ? 188 : 72) && ring.minY >= 0 && ring.maxY <= 48, "\(title): \(ring)")
+            if title == "Focus" {
+                let image = try app.image()
+                let background = image.color(at: CGPoint(x: ring.midX, y: ring.minY + 3))
+                let count = CGRect(x: ring.maxX, y: ring.midY - 7, width: 18, height: 14)
+                let (gap, digits) = count.divided(atDistance: 3, from: .minXEdge)
+                #expect(!image.strongestColor(in: gap, on: background).differs(from: background, by: 24))
+                #expect(image.strongestColor(in: digits, on: background).differs(from: background, by: 24))
+            }
         }
         try await check("Focus")
         for mailbox in [Mailbox.allMail, .drafts, .outbox, .reminders] {

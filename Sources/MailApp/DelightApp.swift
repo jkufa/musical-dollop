@@ -466,7 +466,7 @@ private struct ConversationList: View {
                     .font(theme.metadataFont)
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .padding(.leading, 6)
+                    .padding(.leading, 9)
             }
             Spacer(minLength: 0)
         }
