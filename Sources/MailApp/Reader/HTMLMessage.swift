@@ -165,7 +165,8 @@ final class MessageWebView: WKWebView {
             }
             const isVisible = element => element.checkVisibility({visibilityProperty: true, opacityProperty: true});
             // Fixed edges always hide what is past them. A visible scroll view can bring the rest of its contents in.
-            const reaches = new Map([[document.body, {x: [-Infinity, Infinity], y: [-Infinity, Infinity]}]]);
+            const everywhere = {x: [-Infinity, Infinity], y: [-Infinity, Infinity]};
+            const reaches = new Map([[document.body, everywhere]]);
             function reachFor(parent) {
               if (reaches.has(parent)) return reaches.get(parent);
               let reach = reachFor(parent.parentElement);
@@ -211,9 +212,7 @@ final class MessageWebView: WKWebView {
                     // A display:contents wrapper has no box, but its text can still be painted.
                     if (!hasVisibleText && getComputedStyle(textParent).visibility === 'visible') {
                       let owner = textParent;
-                      while (owner !== link && getComputedStyle(owner).display === 'contents') {
-                        owner = owner.parentElement;
-                      }
+                      while (getComputedStyle(owner).display === 'contents') owner = owner.parentElement;
                       hasVisibleText = owner !== textParent && isVisible(owner);
                     }
                   }
@@ -301,6 +300,23 @@ final class MessageWebView: WKWebView {
               if (shown && clip.boxes.length) extendBoxes(link, clip);
               return shown;
             });
+            // VoiceOver skips a link only if the sender’s own markup hides it. The page and its tables can cut off
+            // words too, as in a wide right-to-left message, so look past their edges.
+            reaches.clear();
+            reaches.set(document.body, everywhere);
+            for (const region of document.querySelectorAll('delight-body, delight-table')) {
+              reaches.set(region, reachFor(region.parentElement));
+            }
+            // A name can be all that’s left of a picture that can’t load.
+            function isNamed(link) {
+              const {x, y} = reachFor(link.parentElement);
+              return x[0] < x[1] && y[0] < y[1] &&
+                [...link.getClientRects()].some(box =>
+                  box.right >= x[0] && box.left <= x[1] && box.bottom >= y[0] && box.top <= y[1]) &&
+                [link, ...link.querySelectorAll('[aria-label], [alt], [title]')].some(part => isVisible(part) &&
+                  [part.ariaLabel, part.alt, part === link ? '' : part.title].some(name => name?.trim()));
+            }
+            const hidden = links.map((link, i) => !visible[i] && !showsLabel(link) && !isNamed(link));
             for (const box of document.querySelectorAll('[data-spill]')) {
               if (spills.has(box)) continue;
               box.removeAttribute('data-spill');
@@ -328,10 +344,14 @@ final class MessageWebView: WKWebView {
               const skipped = await isSkipped(link);
               if (skipped === null) return null;
               visible[i] = !skipped;
+              hidden[i] = skipped;
             }
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;
+              // The filter drops this attribute from mail, so every value here comes from an earlier scan.
+              const ariaHidden = hidden[i] ? 'true' : null;
+              if (link.ariaHidden !== ariaHidden) link.ariaHidden = ariaHidden;
             });
             window.updateRing();
             return visible.includes(true);
