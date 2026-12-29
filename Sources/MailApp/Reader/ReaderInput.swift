@@ -49,7 +49,8 @@ nonisolated struct ReaderInput: Equatable {
                 table { max-width: 100%; }
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
-                a[data-ring]:focus-visible { outline: none !important; }
+                a:is([data-ring], [tabindex='-1']):focus-visible { outline: none !important; }
+                [data-spill] { outline: 1px solid transparent !important; }
               </style>
             </head>
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
@@ -137,7 +138,7 @@ nonisolated struct ReaderInput: Equatable {
           let ringed, sentRing = '[[],0]';
           const updateRing = () => {
             const active = document.activeElement;
-            const shown = active?.matches('a[href]:focus-visible') &&
+            const shown = active?.matches('a[href]:focus-visible') && active.tabIndex >= 0 &&
               active.checkVisibility({visibilityProperty: true, opacityProperty: true});
             const link = shown ? active : undefined;
             const area = link && paintedArea(link);
@@ -161,6 +162,7 @@ nonisolated struct ReaderInput: Equatable {
             if (layout !== sentRing) send({ring, radius});
             sentRing = layout;
           };
+          window.updateRing = updateRing;
           for (const change of ['focus', 'blur', 'scroll', 'load']) {
             document.addEventListener(change, updateRing, true);
           }
@@ -196,6 +198,14 @@ nonisolated struct ReaderInput: Equatable {
             previous = layout;
             updateRing();
           };
+          // Text can move past a box that clips one axis without resizing the message.
+          const recheck = () => {
+            if (!window.hasOneAxisClip) return;
+            previous = undefined;
+            measure();
+          };
+          document.addEventListener('load', recheck, true);
+          window.addEventListener('resize', recheck);
           new ResizeObserver(measure).observe(content);
           measure();
         })();
