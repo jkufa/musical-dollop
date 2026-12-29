@@ -212,22 +212,14 @@ private struct EarlierMessages: View {
                         DisclosureChevron(expanded: visible)
                             .animation(motion.feedback, value: visible)
                     }
-                    .frame(minHeight: theme.toolTarget)
-                    .contentShape(.rect)
                 }
                 .accessibilityValue(visible ? "Expanded" : "Collapsed")
                 .help(visible ? "Hide earlier messages" : "Show earlier messages")
                 Spacer()
-                Button {
-                    history.toggleAll(messages)
-                } label: {
-                    Text(allExpanded ? "Collapse All" : "Expand All")
-                        .frame(minHeight: theme.toolTarget)
-                        .contentShape(.rect)
-                }
-                .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
+                Button(allExpanded ? "Collapse All" : "Expand All") { history.toggleAll(messages) }
+                    .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(TextButtonStyle())
             .padding(.vertical, 2)
             Divider()
         }

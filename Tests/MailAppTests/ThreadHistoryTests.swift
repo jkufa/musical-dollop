@@ -150,6 +150,7 @@ private struct HistoryScene: View {
     var body: some View {
         ThreadReader(thread: thread, reading: false, replying: false, workspace: workspace, asks: asks)
             .environment(\._accessibilityReduceMotion, reduceMotion)
+            .environment(\.accessibilityEnabled, true)
     }
 }
 
@@ -187,8 +188,8 @@ private final class HistoryWindow {
         window.close()
     }
 
-    func togglePreviews() throws { try press(#require(controls.first)) }
-    func toggleAll() throws { try press(#require(controls.last)) }
+    func togglePreviews() throws { try press(disclosure) }
+    func toggleAll() throws { try press(host.historyButton("all earlier messages")) }
 
     func jumpToFocus() {
         let scene = host.rootView
@@ -201,8 +202,7 @@ private final class HistoryWindow {
     }
 
     func history() throws -> Data {
-        let button = try #require(controls.first)
-        let controlFrame = button.convert(button.bounds, to: host)
+        let controlFrame = try disclosure.frame
         let below = NSRect(
             x: 0, y: controlFrame.maxY + 4, width: host.bounds.width, height: host.bounds.height - controlFrame.maxY - 4
         )
@@ -212,11 +212,10 @@ private final class HistoryWindow {
     }
 
     func firstSenderTop() throws -> CGFloat? {
-        let button = try #require(controls.first)
-        let controlFrame = button.convert(button.bounds, to: host)
+        let controlFrame = try disclosure.frame
         let image = try SurfaceImage(host)
         let background = image.color(at: CGPoint(x: 4, y: controlFrame.midY))
-        let sender = CGRect(x: controlFrame.minX + 48, y: controlFrame.maxY + 10, width: 60, height: 0.5)
+        let sender = CGRect(x: controlFrame.minX + 54, y: controlFrame.maxY + 10, width: 60, height: 0.5)
         return stride(from: sender.minY, to: sender.minY + 40, by: 0.5).first { top in
             image.strongestColor(in: sender.offsetBy(dx: 0, dy: top - sender.minY), on: background)
                 .differs(from: background)
@@ -237,13 +236,12 @@ private final class HistoryWindow {
         #expect(try history() == still.history())
     }
 
-    private var controls: [NSButton] {
-        Self.views(in: host).compactMap { $0 as? NSButton }.filter { !($0 is NSPopUpButton) }
-            .sorted { $0.convert($0.bounds, to: nil).maxX < $1.convert($1.bounds, to: nil).maxX }
+    private var disclosure: TextButton {
+        get throws { try host.historyButton("\(host.rootView.thread.messages.count - 1) earlier messages") }
     }
 
-    private func press(_ button: NSButton) {
-        button.performClick(nil)
+    private func press(_ button: TextButton) throws {
+        try button.control.press()
         host.needsLayout = true
         host.layoutSubtreeIfNeeded()
     }
