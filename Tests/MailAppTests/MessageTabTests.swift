@@ -222,14 +222,139 @@ extension HotkeyTests {
         try await reader.wait { reader.opened == ["/wide", "/first", "/wide"] }
     }
 
-    @Test func clickingAnInvisibleLinkOpensItWithoutGivingItTheFocus() async throws {
+    @Test func returnOpensNothingOnceALinkFadesEvenBeforeTheNextScan() async throws {
         let reader = try LinkReader(
-            "<a href='https://example.org/hidden' style='display:block; opacity:0'>Hidden</a><p>Report</p>")
+            """
+            <p><a href="https://example.org/first">First</a></p><p><a href="https://example.org/last">Last</a></p>
+            """)
         defer { reader.close() }
-        try await reader.wait { try await reader.body.tabStops().isEmpty }
-        try reader.click(at: NSPoint(x: 20, y: 8))
-        try await reader.wait { reader.opened == ["/hidden"] }
+        try await reader.wait { try await reader.body.tabStops() == ["first", "last"] }
+        try await reader.focus("last")
+        for (opacity, opened) in [("0", ["/first"]), ("1", ["/first", "/last", "/first"])] {
+            try await reader.focus("last")
+            _ = try await reader.body.callAsyncJavaScript(
+                "document.links[1].style.opacity = opacity", arguments: ["opacity": opacity],
+                contentWorld: .defaultClient)
+            try reader.pressReturn()
+            #expect(try await reader.body.focusedPath() == "last")
+            try await reader.focus("first")
+            try reader.pressReturn()
+            try await reader.wait { reader.opened.count >= opened.count }
+            #expect(reader.opened == opened)
+        }
+    }
+
+    @Test(arguments: [MouseButton.left, .middle])
+    func aClickOpensALinkOnlyWhileItShows(button: MouseButton) async throws {
+        let reader = try LinkReader(
+            """
+            <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
+            <p><a href="https://example.org/first">First</a></p>
+            <p><a class="wide" href="https://example.org/wide">Wide</a></p>
+            <a href="https://example.org/blank" style="display:block; height:24px"></a>
+            """)
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide"] }
+        reader.window.setContentSize(NSSize(width: 400, height: 300))
+        try await reader.wait { try await reader.body.tabStops() == ["first"] }
+        for path in ["wide", "blank", "first"] { try await reader.click(path, button) }
+        try await reader.wait { !reader.opened.isEmpty }
+        #expect(reader.opened == ["/first"])
         #expect(try await reader.body.focusedPath() == nil)
+        reader.window.setContentSize(NSSize(width: 600, height: 300))
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide"] }
+        try await reader.click("wide", button)
+        try await reader.wait { reader.opened == ["/first", "/wide"] }
+    }
+
+    @Test func onlyAnInvisibleLinkIgnoresThePointer() async throws {
+        let reader = try LinkReader(
+            """
+            <p><a href="https://example.org/hidden" style="opacity:0">Hidden</a></p>
+            <p><a href="https://example.org/contents" style="display:contents">Contents</a></p>
+            <p><a href="https://example.org/inline">Inline</a></p>
+            """)
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops() == ["inline"] }
+        _ = try await reader.body.callAsyncJavaScript(
+            """
+            window.seen = {mousedown: [], dragstart: []};
+            for (const type of Object.keys(window.seen)) window.addEventListener(type, event => {
+              if (!event.defaultPrevented) window.seen[type].push(event.target.closest?.('a').pathname);
+              if (type === 'dragstart') event.preventDefault();
+            });
+            """, contentWorld: .defaultClient)
+        func seen(_ type: String) async throws -> [String] {
+            let links = try await reader.body.callAsyncJavaScript(
+                "return window.seen[type]", arguments: ["type": type], contentWorld: .defaultClient)
+            return try #require(links as? [String])
+        }
+        for path in ["hidden", "contents", "inline"] { try await reader.drag(path) }
+        try await reader.wait { try await seen("dragstart").contains("/inline") }
+        #expect(try await seen("mousedown") == ["/contents", "/inline"])
+        #expect(try await !seen("dragstart").contains("/hidden"))
+    }
+
+    @Test(arguments: [false, true])
+    func textSelectedInsideALinkOutlivesItsFocus(backward: Bool) async throws {
+        let reader = try LinkReader(
+            """
+            <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
+            <p><a href="https://example.org/first">First</a></p>
+            <p><a class="wide" href="https://example.org/wide">See the <b>contact</b> sheet</a></p>
+            <p><a href="https://example.org/last">Last</a></p>
+            """)
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide", "last"] }
+        try await reader.focus("wide")
+        let ends = backward ? "words, 5, link.firstChild, 4" : "link.firstChild, 4, words, 5"
+        _ = try await reader.body.callAsyncJavaScript(
+            """
+            const link = document.links[1], words = link.querySelector('b').firstChild;
+            getSelection().setBaseAndExtent(\(ends));
+            """, contentWorld: .defaultClient)
+        let selection = """
+            const {anchorOffset, focusOffset} = getSelection();
+            return [getSelection().toString(), anchorOffset, focusOffset].join();
+            """
+        let selected = "the conta," + (backward ? "5,4" : "4,5")
+        #expect(
+            try await reader.body.callAsyncJavaScript(selection, contentWorld: .defaultClient) as? String == selected)
+        for (width, stops) in [(400, ["first", "last"]), (600, ["first", "wide", "last"])] {
+            reader.window.setContentSize(NSSize(width: width, height: 300))
+            try await reader.wait { try await reader.body.tabStops() == stops }
+            #expect(try await reader.body.focusedPath() == nil)
+            #expect(
+                try await reader.body.callAsyncJavaScript(selection, contentWorld: .defaultClient) as? String
+                    == selected)
+        }
+    }
+
+    @Test(arguments: ["color:transparent", "text-decoration:underline transparent"])
+    func aLinkLeftWithOnlySpacesKeepsItsFocusOnlyIfTheirUnderlineShows(style: String) async throws {
+        let reader = try LinkReader(
+            """
+            <style>.wide { color: #111; } @media (max-width: 500px) { .wide { display: none; } }</style>
+            <p><a href="https://example.org/first">First</a></p>
+            <p><a href="https://example.org/wide" style="\(style)"><span class="wide">Wide</span>&nbsp;</a></p>
+            """)
+        defer { reader.close() }
+        try await reader.wait { try await reader.body.tabStops() == ["first", "wide"] }
+        try await reader.focus("wide")
+        let understandsStyle = try await reader.body.callAsyncJavaScript(
+            "return CSS.supports(style)", arguments: ["style": style], contentWorld: .defaultClient)
+        let isClear = try #require(understandsStyle as? Bool)
+        reader.window.setContentSize(NSSize(width: 400, height: 300))
+        try await reader.wait {
+            try await reader.body.callAsyncJavaScript("return innerWidth", contentWorld: .defaultClient) as? Int == 400
+        }
+        reader.body.findVisibleLink()
+        try await reader.wait { try await reader.body.tabStops() == (isClear ? ["first"] : ["first", "wide"]) }
+        #expect(try await reader.body.focusedPath() == (isClear ? nil : "wide"))
+        try reader.pressReturn()
+        try await reader.click("first")
+        try await reader.wait { reader.opened.last == "/first" }
+        #expect(reader.opened == (isClear ? ["/first"] : ["/wide", "/first"]))
     }
 
     @Test func aBlankLinkIsSkippedUnlessItIsNamedOrPainted() async throws {
@@ -474,14 +599,46 @@ private final class LinkReader {
         }
     }
 
-    func click(at point: NSPoint) throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(
-                NSEvent.mouseEvent(
-                    with: type, location: body.convert(point, to: nil), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            if type == .leftMouseDown { body.mouseDown(with: event) } else { body.mouseUp(with: event) }
+    func click(_ path: String, _ button: MouseButton = .left) async throws {
+        let point = try await center(of: path)
+        switch button {
+        case .left:
+            body.mouseDown(with: try mouse(.leftMouseDown, at: point))
+            body.mouseUp(with: try mouse(.leftMouseUp, at: point))
+        case .middle:
+            body.otherMouseDown(with: try mouse(.otherMouseDown, at: point))
+            body.otherMouseUp(with: try mouse(.otherMouseUp, at: point))
         }
     }
+
+    func drag(_ path: String) async throws {
+        let start = try await center(of: path)
+        body.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        for distance in stride(from: 10.0, through: 100, by: 10) {
+            body.mouseDragged(with: try mouse(.leftMouseDragged, at: NSPoint(x: start.x + distance, y: start.y)))
+        }
+        body.mouseUp(with: try mouse(.leftMouseUp, at: NSPoint(x: start.x + 100, y: start.y)))
+    }
+
+    private func center(of path: String) async throws -> NSPoint {
+        let result = try await body.callAsyncJavaScript(
+            """
+            const link = [...document.links].find(link => link.pathname.endsWith(path)), range = new Range();
+            range.selectNodeContents(link);
+            const box = (link.firstChild ? range : link).getBoundingClientRect();
+            return [box.left + box.width / 2, box.top + box.height / 2];
+            """, arguments: ["path": path], contentWorld: .defaultClient)
+        let center = try #require(result as? [Double])
+        return NSPoint(x: center[0], y: center[1])
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: type, location: body.convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: [.leftMouseUp, .otherMouseUp].contains(type) ? 0 : 1))
+    }
 }
+
+enum MouseButton { case left, middle }

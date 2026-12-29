@@ -335,6 +335,10 @@ extension HotkeyTests {
     private nonisolated static let blankLinks = [
         EdgeLink("no contents", boxed("", EdgeLink.link("display:block; height:24px", text: ""))),
         EdgeLink("spaces", boxed("", EdgeLink.link("text-decoration:none", text: "&nbsp;&nbsp;&nbsp;"))),
+        EdgeLink("spaces with a clear underline", boxed("", EdgeLink.link("color:transparent", text: "&nbsp;&nbsp;"))),
+        EdgeLink(
+            "spaces apart from the underline",
+            boxed("", EdgeLink.link(text: "<b style='display:inline-block; width:40px'>&nbsp;&nbsp;</b>"))),
         EdgeLink("below", below(EdgeLink.link("padding:40px 0"))),
         EdgeLink("below a hidden edge", below(EdgeLink.link("padding:40px 0")).replacing("clip", with: "hidden")),
         EdgeLink(

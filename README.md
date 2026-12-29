@@ -353,6 +353,7 @@ sender’s link colors and adjusts the default blue for links on solid backgroun
 VoiceOver leaves out links that the sender hid. They return when a new width, appearance or picture
 shows them. If a picture can’t load, its link stays available under its label or alternative text.
 If the link you tabbed to disappears, Return no longer opens it and Tab goes on from the same place.
+Clicking a link that shows nothing does nothing.
 
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the
