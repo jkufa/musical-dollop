@@ -316,22 +316,16 @@ Press ⌘K and start typing immediately. If no commands match, the palette shows
 message. Clear the filter to return to the top of the list. Closing the palette returns focus
 to the previous view when it’s still available.
 
-With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar, the
-list toolbar and the reader. The section title above the list has a rounded focus ring that clears
-its text and the count beside it.
+With Keyboard navigation enabled in macOS, use Tab and Shift-Tab to move between the sidebar,
+the list toolbar and the reader. The sidebar scrolls the focused category into view. When
+you edit a category, the emoji picker starts at its current symbol. At the top of the list,
+the focus ring surrounds the section title and leaves the count clear.
 
-In HTML mail, Tab skips hidden preview text and links that show only blank padding even after
-scrolling. It brings each visible link into view. The reader leaves room for a link that extends
-below the last line of a message. The focus ring stays visible at the edge of a message or inside a
-scrolling table.
-It stays beside a link’s text when invisible padding reaches over the lines around it.
-When lines sit close above or below a button, the ring moves in over the button’s padding to keep them clear.
-Contrasting edges help the ring stand out against the sender’s colors.
-It follows the link as you resize the window or switch appearances. For very long
-links, one outline surrounds the whole link. In Zen Mode, tabbing to the reader shows a focus ring
-outside the scrolling text.
-The sidebar scrolls a focused category into view. When changing a category’s
-appearance, the emoji picker starts at the current symbol.
+In HTML mail, Tab skips hidden previews and empty links. It brings each visible link into view,
+even inside a scrolling table or below the last line of text. The outline follows the link
+as you resize the window or switch appearances. Its contrasting edges help it stand out
+against the sender’s colors. A long link gets one outline. In Zen Mode, the reader’s own
+focus ring sits outside the scrolling text.
 
 ## Reading HTML mail
 
