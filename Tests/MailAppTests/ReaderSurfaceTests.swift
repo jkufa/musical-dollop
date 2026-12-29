@@ -62,7 +62,7 @@ struct ReaderSurfaceTests {
         try await app.until { image in
             let reply = app.reply
             guard (reply != nil) == replying, reply?.isDrawn(in: image, on: surface) != false else { return false }
-            return (app.edge + (reply?.emptyPoints ?? [])).allSatisfy { image.color(at: $0) == surface }
+            return (app.paneEdges + (reply?.emptyPoints ?? [])).allSatisfy { image.color(at: $0) == surface }
         }
     }
 }
@@ -130,12 +130,14 @@ private final class MailSurface {
         return MountedReply(editor: host.convert(scroll.bounds, from: scroll))
     }
 
-    var edge: [CGPoint] {
+    var paneEdges: [CGPoint] {
         guard let pane else { return [.zero] }
         let divider = MailTheme(density: .comfortable).toolbarHeight
-        return stride(from: pane.minY + 2, to: pane.maxY - 2, by: 2)
+        let reader = stride(from: pane.minY + 2, to: pane.maxY - 2, by: 2)
             .filter { abs($0 - pane.minY - divider) > 2 }
             .map { CGPoint(x: pane.minX + 4, y: $0) }
+        let listToolbar = CGPoint(x: pane.minX - 6, y: pane.minY + divider / 2)
+        return workspace.zen ? reader : reader + [listToolbar]
     }
 
     func listSurface(in image: SurfaceImage) -> SampledColor {

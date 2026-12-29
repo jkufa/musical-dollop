@@ -486,7 +486,7 @@ private struct ConversationList: View {
             .padding(.leading, workspace.sidebar ? theme.textColumn : 72)
             .padding(.trailing, 10)
             .frame(height: theme.toolbarHeight)
-            .background(.background)
+            .background(theme.colors.listBackground)
             Divider()
             if workspace.mailbox == .inbox && workspace.offersFocusSetup {
                 FocusSetupOffer(workspace: workspace)
