@@ -96,21 +96,59 @@ nonisolated struct ReaderInput: Equatable {
               top: y ? top : -Infinity, bottom: y ? top + element.clientHeight : Infinity
             };
           };
+          // Find how far each edge of an element is from the fill inside it. A fill can stop at the border, the padding
+          // or the text in each background layer. The color belongs to the last layer.
+          const paintOf = element => {
+            const style = getComputedStyle(element);
+            const isClear = color => /^rgba.*, 0\\)$/.test(color);
+            const border = side => parseFloat(style[`border${side}Width`]);
+            const hasBorder = side => border(side) > 0 && !isClear(style[`border${side}Color`]);
+            const clips = style.backgroundClip.split(', ');
+            const images = style.backgroundImage.split(/, (?=none|[a-z-]+-gradient)/);
+            const fills = images.flatMap((image, i) => {
+              const hasColor = i === images.length - 1 && !isClear(style.backgroundColor);
+              return image !== 'none' || hasColor ? [clips[i % clips.length]] : [];
+            });
+            const fillsBorder = fills.some(fill => !['padding-box', 'content-box', 'text'].includes(fill));
+            const fillsPadding = fillsBorder || fills.includes('padding-box');
+            // WebKit rounds lengths down to 1/64 of a pixel.
+            const inset = side => Math.floor(64 * (
+              (fillsBorder ? 0 : border(side)) + (fillsPadding ? 0 : parseFloat(style[`padding${side}`])))) / 64;
+            return {border, hasBorder, inset, isFilled: fills.length > 0, fillsPadding};
+          };
+          // Return the parts of an element that the sender painted, apart from its text.
+          window.paintedBoxes = element => {
+            const boxes = [...element.getClientRects()];
+            if (element.localName === 'img') return boxes;
+            const {border, hasBorder, inset, isFilled} = paintOf(element);
+            const all = {left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity};
+            return boxes.flatMap(box => [
+              [isFilled, {
+                left: box.left + inset('Left'), top: box.top + inset('Top'),
+                right: box.right - inset('Right'), bottom: box.bottom - inset('Bottom')
+              }],
+              [hasBorder('Left'), {...all, right: box.left + border('Left')}],
+              [hasBorder('Top'), {...all, bottom: box.top + border('Top')}],
+              [hasBorder('Right'), {...all, left: box.right - border('Right')}],
+              [hasBorder('Bottom'), {...all, top: box.bottom - border('Bottom')}]
+            ].filter(([isPainted]) => isPainted).map(([, part]) => intersection(box, part)));
+          };
           // Lines make no room for the vertical padding of inline text, so it can reach over the text above and below.
           // Find the padding on each side that the sender left unpainted.
           const emptyPadding = element => {
-            const style = getComputedStyle(element);
-            if (style.display !== 'inline' || element.localName === 'img') return;
-            const isClear = color => /^rgba.*, 0\\)$/.test(color);
-            const hasBorder = side =>
-              parseFloat(style[`border${side}Width`]) > 0 && !isClear(style[`border${side}Color`]);
-            // WebKit rounds lengths down to 1/64 of a pixel.
-            const [top, bottom] = ['Top', 'Bottom'].map(side => hasBorder(side) ? 0 :
-              Math.floor(64 * (parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]))) / 64);
-            if (!top && !bottom) return;
-            const isPainted = !isClear(style.backgroundColor) || style.backgroundImage !== 'none' ||
-              hasBorder('Left') || hasBorder('Right');
-            return isPainted ? undefined : {top, bottom};
+            const {display, paddingTop, paddingBottom, borderTopWidth, borderBottomWidth} = getComputedStyle(element);
+            if (display !== 'inline' || element.localName === 'img') return;
+            if (![paddingTop, paddingBottom, borderTopWidth, borderBottomWidth].some(parseFloat)) return;
+            const {hasBorder, inset, fillsPadding} = paintOf(element);
+            if (hasBorder('Left') || hasBorder('Right')) return;
+            const [top, bottom] = ['Top', 'Bottom'].map(side => hasBorder(side) ? 0 : inset(side));
+            return top || bottom ? {top, bottom, fillsPadding} : undefined;
+          };
+          const cornerRadius = link => {
+            const radius = parseFloat(getComputedStyle(link).borderTopLeftRadius);
+            const padding = emptyPadding(link);
+            if (!padding) return radius;
+            return padding.fillsPadding ? Math.max(0, radius - Math.max(padding.top, padding.bottom)) : 0;
           };
           const trimmed = (element, boxes) => {
             const padding = boxes.length ? emptyPadding(element) : undefined;
@@ -151,21 +189,20 @@ nonisolated struct ReaderInput: Equatable {
             }
             return area;
           };
-          // Keep the ring beside the text, or around the padding if nothing else shows.
-          const ringOf = link => {
-            const area = paintedArea(link);
+          // Keep the ring beside the text, or around the padding while the text is scrolled out of view.
+          const ringOf = (link, area) => {
             const pieces = isInline(link) ? fragments(link, true) : [];
             const boxes = merged(pieces);
-            if (!boxes.some(box => box.top < area.bottom && box.bottom > area.top)) {
-              return {area, boxes: boxesOf(link), isTrimmed: false};
-            }
+            if (!boxes.some(box => hasArea(intersection(box, area)))) return {boxes: boxesOf(link), isTrimmed: false};
             const isTrimmed = pieces.some(({padded}) =>
               padded && hasArea(padded) && !boxes.some(box => contains(box, padded)));
-            return {area, boxes, isTrimmed};
+            return {boxes, isTrimmed};
           };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
-            const {area, boxes} = ringOf(event.target);
+            // WebKit scrolls a table sideways to the link after this event.
+            const area = {...paintedArea(event.target), left: -Infinity, right: Infinity};
+            const {boxes} = ringOf(event.target, area);
             if (!boxes.length) return;
             const visible = intersection(boxes.reduce(union), area);
             if (visible.bottom <= visible.top) return;
@@ -180,7 +217,8 @@ nonisolated struct ReaderInput: Equatable {
             const shown = active?.matches('a[href]:focus-visible') && active.tabIndex >= 0 &&
               active.checkVisibility({visibilityProperty: true, opacityProperty: true});
             const link = shown ? active : undefined;
-            const {area, boxes, isTrimmed} = link ? ringOf(link) : {boxes: []};
+            const area = link && paintedArea(link);
+            const {boxes, isTrimmed} = link ? ringOf(link, area) : {boxes: []};
             const reach = \(LinkRing.reach);
             const isReplaced = isTrimmed || boxes.some(box =>
               box.left - reach < area.left || box.right + reach > area.right ||
@@ -195,8 +233,7 @@ nonisolated struct ReaderInput: Equatable {
               const {left, top, right, bottom} = intersection(box, area);
               return [left, top, right - left, bottom - top];
             }).filter(([, , width, height]) => width > 0 && height > 0);
-            const isRounded = isReplaced && !emptyPadding(link);
-            const radius = isRounded ? parseFloat(getComputedStyle(link).borderTopLeftRadius) : 0;
+            const radius = isReplaced ? cornerRadius(link) : 0;
             const layout = JSON.stringify([ring, radius]);
             if (layout !== sentRing) send({ring, radius});
             sentRing = layout;
