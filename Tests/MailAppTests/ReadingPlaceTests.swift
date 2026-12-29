@@ -730,6 +730,7 @@ extension MailThread {
 @MainActor
 private final class ReadingWindow {
     nonisolated static let mark = String(repeating: "█", count: 12)
+    private static let pageOverlap: CGFloat = 40
     let app: TestWindow
     var workspace: Workspace { app.workspace }
     private let size: CGSize
@@ -832,7 +833,9 @@ private final class ReadingWindow {
                 [0, 5, 10].allSatisfy { line in
                     let point = CGPoint(
                         x: row.minX + column, y: min(row.minY + line, scrollHeight - 0.5))
-                    return image.color(at: point).contrast(with: background) > 4
+                    let color = image.color(at: point)
+                    let isPlainBackground = color == background
+                    return !isPlainBackground && color.contrast(with: background) > 4
                 }
             }
         }
@@ -886,11 +889,32 @@ private final class ReadingWindow {
         return app.host.convert(page.bounds, from: page).minY + top
     }
 
+    private var textLayoutPutsMarkOnPage: Bool {
+        get throws {
+            let scroll = try scroll
+            let document = try #require(scroll.documentView)
+            let page = scroll.contentView.bounds.insetBy(dx: 0, dy: -Self.pageOverlap)
+            let messages = try #require(workspace.inbox.selected?.messages)
+            func showsMark(_ view: NSView) -> Bool {
+                guard let body = view as? ReadingMark.Mark else { return view.subviews.contains(where: showsMark) }
+                let frame = body.convert(body.bounds, to: document)
+                guard frame.intersects(page),
+                    case .plain(let text)? = messages.first(where: { $0.id == body.message })?.body,
+                    let mark = text.range(of: Self.mark)
+                else { return false }
+                let start = (character: NSRange(mark, in: text).location, below: CGFloat(0))
+                let fraction = WrappedText(text, width: frame.width).fraction(at: start)
+                return (page.minY...page.maxY).contains(frame.minY + fraction * frame.height)
+            }
+            return showsMark(document)
+        }
+    }
+
     func bringMarkIntoView(startingAt start: CGFloat = 0) throws -> CGFloat {
-        let page = try scroll.bounds.height - 40
+        let page = try scroll.bounds.height - Self.pageOverlap
         for offset in stride(from: start, to: end + page, by: page) {
             scroll(to: min(offset, end))
-            guard let top = try markTop() else { continue }
+            guard try textLayoutPutsMarkOnPage, let top = try markTop() else { continue }
             scroll(to: (self.offset + top - 50).rounded())
             return try #require(try markTop())
         }
