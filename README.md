@@ -396,7 +396,8 @@ Toasts appear at the bottom center of the window, including while writing and in
 Switch threads by clicking a row or using J, K or the arrows. Undo settle stays available
 for the rest of its original five seconds. During the Send & Settle countdown, **Undo settle**
 on the left restores the conversation and leaves the message queued. **Undo send** on the
-right restores the draft.
+right restores the draft. The Undo and Dismiss buttons highlight while you hold the mouse
+button down. Drag away before releasing to cancel the click.
 
 The seconds tick without animation. Both Undo buttons stay put as the countdown goes from
 10 seconds to 9. When the countdown ends, the toast narrows around the remaining controls
