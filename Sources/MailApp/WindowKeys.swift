@@ -85,8 +85,9 @@ struct WindowKeys: NSViewRepresentable {
                         editor.selectedRange = previousSelection
                     }
                     if previousFocus is DraftText.BodyView {
-                        Task { [weak previousFocus, weak window] in
-                            guard let previousFocus, let window, previousFocus.window === window,
+                        Task { [weak self, weak previousFocus] in
+                            guard let self, let window = self.window, opening == nil, let previousFocus,
+                                previousFocus.window === window,
                                 window.firstResponder === window || window.firstResponder == nil
                             else { return }
                             window.makeFirstResponder(previousFocus)
@@ -217,10 +218,7 @@ struct WindowKeys: NSViewRepresentable {
                 if workspace.searchOpen, !workspace.palette {
                     workspace.session.placeBeforeSearch = workspace.draftPlace
                 }
-                if let opening, !workspace.palette, let root = window.contentView {
-                    FieldAnchor.field(for: opening, in: root, layout: false)?.waiting = false
-                }
-                opening = nil
+                settleOpeningBeforeClick(in: window)
                 return event
             }
             showPaletteField(in: window)
@@ -246,6 +244,21 @@ struct WindowKeys: NSViewRepresentable {
                 || (event.keyCode == 36 && editsHeader(in: window) && !searchHasFocus(in: window, layout: false))
             let handled = handle(event, editing: editing, composing: composing)
             return handled ? nil : event
+        }
+
+        private func settleOpeningBeforeClick(in window: NSWindow) {
+            defer { opening = nil }
+            guard !workspace.palette else { return }
+            let composing = (window.firstResponder as? NSTextView)?.hasMarkedText() == true
+            if let body = workspace.editor?.bodyView, body.awaitsFocus {
+                body.focusOnOpen = false
+                if !composing { window.makeFirstResponder(body) }
+            } else if let opening, let root = window.contentView,
+                let field = FieldAnchor.field(for: opening, in: root, layout: false), field.waiting
+            {
+                if case .draft = opening, !composing { _ = field.takeFocus() }
+                field.waiting = false
+            }
         }
 
         private func editsHeader(in window: NSWindow) -> Bool {
