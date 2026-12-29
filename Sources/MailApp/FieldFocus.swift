@@ -188,14 +188,16 @@ extension Workspace {
     var writingFocus: WritingFocus? {
         guard let draft = session.editor, let window = draft.bodyView.window, let root = window.contentView
         else { return nil }
+        let request = OpeningField.search(session.searchRequest)
+        let search = FieldAnchor.field(for: request, in: root, layout: false)
+        if search?.waiting ?? (searchOpen && session.openingField == request) { return .search }
         let body = draft.bodyView
         if window.firstResponder === body || body.awaitsFocus { return .draft(DraftPlace(draft: draft)) }
         let opening = FieldAnchor.field(for: .draft(draft.id), in: root, layout: false)
         if let opening, opening.waiting {
             return .draft(DraftPlace(draft: draft, header: opening.header?.label, selection: opening.selection))
         }
-        let search = FieldAnchor.field(for: .search(session.searchRequest), in: root, layout: false)
-        if let search, search.waiting || search.control.currentEditor() != nil { return .search }
+        if search?.control.currentEditor() != nil { return .search }
         if window.firstResponder === window { return .draft(session.placeBeforeSearch) }
         guard let text = window.firstResponder as? NSTextView, text.isFieldEditor,
             let field = text.delegate as? NSTextField

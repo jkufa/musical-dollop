@@ -314,6 +314,126 @@ extension HotkeyTests {
         #expect(reply.draft.body == "See e soon")
     }
 
+    @Test(
+        arguments: SpaceRoute.allCases,
+        [(SpaceWindow.samples, false), (.samples, true), (.accounts, false), (.accounts, true)])
+    func searchThatWasStillOpeningOverAReplyKeepsTheKeys(
+        route: SpaceRoute, returning: (window: SpaceWindow, immediate: Bool)
+    ) async throws {
+        let (window, immediate) = returning
+        try await withSpaces(in: window) { app, current in
+            let reply = try await app.open(.replyBody, in: current())
+            try app.write("See you soon", selecting: "you")
+            try await app.pause()
+            let (draft, home) = (reply.draft, current().session)
+            try #require(!draft.recipient.isEmpty && reply.ready)
+            switch route {
+            case .key: try app.sendKey("f", 3, .command)
+            case .command: current().run(.search)
+            case .palette:
+                try app.press("k", 40, .command)
+                try await app.pause()
+                current().query = "Search mail"
+                try app.sendKey("\r", 36, [])
+            }
+            if route == .command { current().run(.space(.personal)) } else { try app.sendKey("2", 19, .command) }
+            try app.sendKey("1", 18, .command)
+            if !immediate { try await app.pause() }
+            try app.sendKey("\r", 36, .command)
+            #expect(home.outbox.isEmpty && home.editor === reply && current().searchOpen)
+            try app.type("r", 15)
+            try await app.pause()
+            #expect(current().searchText == "r" && reply.draft == draft)
+            try app.sendKey("\r", 36, .command)
+            #expect(home.outbox.isEmpty && home.editor === reply)
+            try app.press("\u{1b}", 53)
+            try app.type("e", 14)
+            try await app.pause()
+            #expect(home.editor === reply && reply.draft.body == "See e soon" && home.outbox.isEmpty)
+        }
+    }
+
+    enum Click: CaseIterable { case subject, blank }
+
+    @Test(
+        arguments: Click.allCases,
+        [(SpaceWindow.samples, false), (.samples, true), (.accounts, false), (.accounts, true)])
+    func aClickBeforeTheBodyTakesFocusDecidesWhereTypingGoes(
+        click: Click, returning: (window: SpaceWindow, immediate: Bool)
+    ) async throws {
+        let (window, immediate) = returning
+        try await withSpaces(in: window) { app, current in
+            let editor = try await app.open(.body, in: current())
+            editor.draft.subject = "Lunch"
+            try app.write("See you soon", selecting: "you")
+            try await app.pause()
+            try app.sendKey("2", 19, .command)
+            try await app.pause()
+            try app.sendKey("1", 18, .command)
+            try #require(editor.bodyView.awaitsFocus && app.window.firstResponder !== editor.bodyView)
+            try app.clickBeforePendingFocus(on: click == .subject ? "Subject" : nil, of: editor)
+            if !immediate { try await app.pause() }
+            try app.type("e", 14)
+            try await app.pause()
+            #expect(editor.draft.subject == (click == .subject ? "Lunche" : "Lunch"))
+            #expect(editor.draft.body == (click == .subject ? "See you soon" : "See e soon"))
+            #expect(editor.draft.recipient.isEmpty && current().editor === editor)
+        }
+    }
+
+    @Test func aClickBeforeAReplyTakesFocusKeepsTheClickedField() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.show()
+        try app.sendKey("r", 15, .command)
+        let reply = try #require(app.workspace.editor)
+        let recipient = reply.draft.recipient
+        try #require(reply.bodyView.awaitsFocus)
+        try app.clickBeforePendingFocus(on: "To", of: reply)
+        try await app.pause()
+        try app.type("e", 14)
+        try await app.pause()
+        #expect(app.field == "To" && reply.draft.recipient == recipient + "e" && reply.draft.body.isEmpty)
+    }
+
+    @Test func aClickDuringACompositionLeavesItAloneWhileADraftIsOpening() async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.show()
+        try await app.search(for: "a")
+        let search = try app.searchEditor()
+        search.setMarkedText(
+            "か", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        app.workspace.run(.reply)
+        app.layOut()
+        let reply = try #require(app.workspace.editor)
+        try #require(reply.bodyView.awaitsFocus && search.hasMarkedText())
+        try app.clickBeforePendingFocus(on: nil, of: reply)
+        try await app.pause()
+        #expect(app.window.firstResponder === search && search.hasMarkedText() && reply.draft.body.isEmpty)
+    }
+
+    @Test(arguments: [ReturningField.subject, .body])
+    func aClickOutsideTheReturningDraftKeepsItsPlaceForTheNextSwitch(field: ReturningField) async throws {
+        let app = TestWindow()
+        defer { app.close() }
+        app.show()
+        let editor = try await app.open(field)
+        try app.write("See you soon", selecting: "you", in: field.label)
+        try await app.pause()
+        try app.sendKey("2", 19, .command)
+        try app.sendKey("1", 18, .command)
+        try app.clickBeforePendingFocus(on: nil, of: editor)
+        app.workspace.run(.space(.personal))
+        try await app.pause()
+        app.workspace.run(.space(.work))
+        try await app.pause()
+        try app.type("e", 14)
+        try await app.pause()
+        #expect(editor.draft[keyPath: field.text] == "See e soon")
+    }
+
     @Test func eachSpaceReturnsToItsOwnFieldAndNewDraftsStartAtTheirDefaults() async throws {
         let app = TestWindow()
         defer { app.close() }
@@ -429,6 +549,22 @@ extension TestWindow {
 
     fileprivate func sendKey(_ key: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
         NSApp.sendEvent(try keyDown(key, code, flags))
+    }
+
+    fileprivate func clickBeforePendingFocus(on label: String?, of editor: DraftEditor) throws {
+        guard let label else {
+            let down = try mouse(.leftMouseDown, at: CGPoint(x: 764, y: 12))
+            #expect(keyMonitor?.filter(down) === down)
+            return
+        }
+        let header = DraftHeader(draft: editor.id, label: label)
+        let control = try #require(FieldAnchor.field(for: header, in: host))
+        let frame = control.convert(control.bounds, to: host)
+        let down = try mouse(.leftMouseDown, at: CGPoint(x: frame.midX, y: frame.midY))
+        #expect(keyMonitor?.filter(down) === down)
+        try #require(window.makeFirstResponder(control))
+        let text = try searchEditor()
+        text.setSelectedRange(NSRange(location: text.string.utf16.count, length: 0))
     }
 
     fileprivate var field: String? {

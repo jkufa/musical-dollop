@@ -740,7 +740,7 @@ extension TestWindow {
         await settle()
     }
 
-    fileprivate func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
         try #require(
             NSEvent.mouseEvent(
                 with: type, location: host.convert(point, to: nil), modifierFlags: [],
