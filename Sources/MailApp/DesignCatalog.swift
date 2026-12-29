@@ -344,20 +344,18 @@ package struct DesignProblem: View {
 }
 
 package struct DesignToast: View {
-    let text: String
-    let isError: Bool
+    @State private var notice: MailNotice
     let actionTitle: String?
     let dismiss: () -> Void
 
     package init(_ text: String, isError: Bool = false, action: String? = nil, dismiss: @escaping () -> Void) {
-        self.text = text
-        self.isError = isError
+        _notice = State(initialValue: MailNotice(text, isError: isError))
         actionTitle = action
         self.dismiss = dismiss
     }
 
     package var body: some View {
-        NoticeToast(notice: MailNotice(text, isError: isError), dismiss: dismiss) {
+        NoticeToast(notice: notice, dismiss: dismiss) {
             if let actionTitle { ToastAction(title: actionTitle, action: dismiss) }
         }
     }

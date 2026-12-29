@@ -53,8 +53,11 @@ struct ContrastSpecimen: View {
         case .actions:
             DesignActions()
         case .toasts:
-            ToastWithStableButtons(toast: pair.foreground == .problem ? .error : .confirmation, dismiss: close)
-                .equatable()
+            if pair.foreground == .problem {
+                DesignToast("Couldn’t save this change. Try again.", isError: true, dismiss: close)
+            } else {
+                DesignToast("Settled", action: "Undo settle", dismiss: close)
+            }
         }
     }
 

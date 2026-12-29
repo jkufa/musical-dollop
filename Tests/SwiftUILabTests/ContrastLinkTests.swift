@@ -65,6 +65,7 @@ struct ContrastLinkTests {
     @Test func aLinkOpensItsExampleAtTheTopAndCanBeClosed() async throws {
         let window = PlaygroundWindow(Self.customized(), height: 620)
         defer { window.close() }
+        window.showTransparentlyOffscreen()
         try await window.settle()
         let toast = try #require(ContrastPair.all.first { $0.id == "link-toast" })
         window.model.state.open(toast)
@@ -72,13 +73,21 @@ struct ContrastLinkTests {
         let page = try window.pageScroll
         #expect(page.contentView.bounds.minY == 0)
         let opened = window.panes
-        #expect(opened.count == 10)
+        try #require(opened.count == 10)
         #expect(page.documentVisibleRect.contains(opened[1].convert(opened[1].bounds, to: page.documentView)))
 
-        window.model.state.pair = nil
+        window.model.state.increasedContrast = true
+        try await window.settle()
+        let pane = try #require(window.panes.first)
+        let example = NSHostingView(rootView: DesignToast("Settled", action: "Undo settle") {}).fittingSize
+        let padding = (pane.bounds.height - example.height) / 2
+        let dismiss = CGPoint(x: padding + example.width - 28, y: pane.bounds.midY)
+        try window.click(dismiss, in: pane)
         try await window.settle()
         #expect(window.panes.count == 8)
-        #expect(window.model.state == Self.customized(page: .feedback))
+        var expected = Self.customized(page: .feedback)
+        expected.increasedContrast = true
+        #expect(window.model.state == expected)
     }
 
     private func specimen(
