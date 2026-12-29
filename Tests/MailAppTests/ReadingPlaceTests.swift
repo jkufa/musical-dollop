@@ -568,6 +568,12 @@ struct ReadingPlaceTests {
         try await checkScroll(thread, command: .zen, framesShown: framesShown)
     }
 
+    @Test(arguments: [1, 2, 8])
+    func aKeyInAMixedHistoryScrollsTheTextAsZenOpens(framesShown: Int) async throws {
+        let thread = MailThread.long(markedLine: 30, earlier: 40, marking: [21], htmlNote: 1)
+        try await checkScroll(thread, command: .zen, framesShown: framesShown)
+    }
+
     private func checkScroll(_ thread: MailThread, command: MailCommand, framesShown: Int) async throws {
         let app = try await ReadingWindow(size: Self.narrow, threads: [thread])
         defer { app.close() }
@@ -717,15 +723,15 @@ extension MailThread {
     }
 
     fileprivate static func long(
-        markedLine: Int, earlier: Int = 0, marking: Set<Int> = [8], subject: String = "Paper"
+        markedLine: Int, earlier: Int = 0, marking: Set<Int> = [8], htmlNote: Int? = nil, subject: String = "Paper"
     ) -> MailThread {
         let messages = (0...earlier).map { id in
             let marked = earlier == 0 || marking.contains(id) ? markedLine : nil
-            return MailMessage(
-                id: id, sender: "Ari", address: "ari@example.com", timestamp: "",
-                body: .plain(
-                    marked != nil || id % 3 == 0
-                        ? proseThenShortLines(markedLine: marked).joined(separator: "\n\n") : "Note"))
+            let body: MessageBody =
+                if id == htmlNote { .html("<p>Note</p>") } else if marked != nil || id % 3 == 0 {
+                    .plain(proseThenShortLines(markedLine: marked).joined(separator: "\n\n"))
+                } else { .plain("Note") }
+            return MailMessage(id: id, sender: "Ari", address: "ari@example.com", timestamp: "", body: body)
         }
         return MailThread(
             id: 1, subject: subject, preview: "", unread: false, earlier: messages.dropLast(),

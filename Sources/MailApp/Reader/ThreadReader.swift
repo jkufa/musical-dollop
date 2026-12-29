@@ -39,8 +39,8 @@ struct ThreadReader: View {
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
             .onAppear { reopen(with: proxy) }
-            .onChange(of: reading) { position.measureForZenTransition(latest: thread.latest.id) }
-            .onChange(of: colorScheme) { position.holdThroughAppearanceChange() }
+            .onChange(of: reading) { position.holdThroughReflow(measuringHistory: true) }
+            .onChange(of: colorScheme) { position.holdThroughReflow() }
             .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {
                 guard let workspace else { return }
@@ -70,7 +70,10 @@ struct ThreadReader: View {
 
     private func reopen(with proxy: ScrollViewProxy) {
         position.bringIntoView = { proxy.scrollTo($0, anchor: .top) }
-        position.measureRows = { [history = $history, thread] in history.wrappedValue.measure(upTo: $0, in: thread) }
+        position.measureRows = { [history = $history, thread] message in
+            guard !history.wrappedValue.hasExpandedHTML(in: thread) else { return }
+            history.wrappedValue.measure(upTo: message, in: thread)
+        }
         guard let saved = workspace?.session.readingPlaces.reopen(conversation, replying: replying) else {
             return showFocusTarget(with: proxy)
         }
@@ -126,12 +129,9 @@ struct ReaderScrollView<Content: View>: View {
                     .padding(.leading, gutter)
                     .padding(.vertical, theme.readerInset - FocusRing.clearance)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .onGeometryChange(for: CGFloat.self) { [paneWidth = pane.size.width] page in
-                        paneWidth - page.size.width
-                    } action: { width in
-                        scrollBarWidth = width
+                    .background {
+                        ReadingFocus(reading: reading, workspace: workspace, scrollBarWidth: $scrollBarWidth)
                     }
-                    .background { ReadingFocus(reading: reading, workspace: workspace) }
             }
         }
         .padding(.vertical, FocusRing.clearance)
@@ -156,6 +156,13 @@ struct ThreadHistory {
 
     func isExpanded(_ id: MailMessage.ID) -> Bool {
         expanded.contains(id)
+    }
+
+    func hasExpandedHTML(in thread: MailThread) -> Bool {
+        guard !expanded.isEmpty else { return false }
+        return thread.messages.dropLast().contains { message in
+            if case .html = message.body { isExpanded(message.id) } else { false }
+        }
     }
 
     mutating func reveal(_ id: MailMessage.ID) {

@@ -4,7 +4,7 @@ import SwiftUI
 struct ReadingPlace: Equatable {
     let message: MailMessage.ID
     let fraction: CGFloat
-    let gap: CGFloat
+    var gap: CGFloat
     let width: CGFloat
     let height: CGFloat
     let anchorDepth: CGFloat
@@ -85,16 +85,10 @@ final class ReadingPosition: NSObject {
         }
     }
 
-    func measureForZenTransition(latest: MailMessage.ID) {
+    func holdThroughReflow(measuringHistory: Bool = false) {
         guard let place, place.edge != .top else { return }
         holding = true
-        let wouldRebuildWebViews = marks.allObjects.contains { $0.message != latest && $0.hasOpenWebView }
-        guard !wouldRebuildWebViews else { return }
-        measureRows?(place.message)
-    }
-
-    func holdThroughAppearanceChange() {
-        if let place, place.edge != .top { holding = true }
+        if measuringHistory { measureRows?(place.message) }
     }
 
     func hold(_ place: ReadingPlace) {
@@ -113,7 +107,7 @@ final class ReadingPosition: NSObject {
         Task { recordPlace() }
     }
 
-    @objc private func stopHolding() {
+    private func stopHolding() {
         holding = false
         lookup?.cancel()
         lookup = nil
@@ -136,7 +130,7 @@ final class ReadingPosition: NSObject {
             center.addObserver(self, selector: #selector(changed), name: name, object: view)
         }
         for (name, action) in [
-            (NSScrollView.willNavigateReader, #selector(stopHolding)),
+            (NSScrollView.willNavigateReader, #selector(navigating)),
             (NSScrollView.didNavigateReader, #selector(holdAfterKeyScroll)),
             (NSScrollView.willStartLiveScrollNotification, #selector(scrollingBegan)),
             (NSScrollView.didEndLiveScrollNotification, #selector(scrollingEnded)),
@@ -145,8 +139,17 @@ final class ReadingPosition: NSObject {
         }
     }
 
+    @objc private func navigating(_ notification: Notification) {
+        guard holding, lookup != nil || layingOut, var place, place.edge == nil,
+            let step = notification.userInfo?[NSScrollView.readerStepKey] as? CGFloat
+        else { return stopHolding() }
+        place.gap += step
+        self.place = place
+        onMove?(place)
+    }
+
     @objc private func holdAfterKeyScroll() {
-        holding = wantedOffset != nil
+        holding = lookup != nil || wantedOffset != nil
     }
 
     @objc private func scrollingBegan() {
@@ -240,7 +243,7 @@ final class ReadingPosition: NSObject {
             guard let self, !Task.isCancelled else { return }
             var steadyTurns = 0
             for turn in 0..<turnLimit where steadyTurns < turnsUntilSwiftUIStopsScrolling {
-                if turn == 0, wantedOffset == nil { bringIntoView?(message) }
+                if turn.isMultiple(of: turnsToBuildRow), wantedOffset == nil { bringIntoView?(message) }
                 if turn == turnsToBuildRow, wantedOffset == nil { measureRows?(message) }
                 scroll?.window?.contentView?.layoutSubtreeIfNeeded()
                 let before = layout.offset
@@ -318,7 +321,6 @@ struct ReadingMark: NSViewRepresentable {
     final class Mark: NSView {
         let message: MailMessage.ID
         fileprivate var text: String?
-        fileprivate var hasOpenWebView: Bool { window != nil && text == nil }
         fileprivate var landmarks: Landmarks? {
             didSet { if landmarks != oldValue { needsLayout = true } }
         }

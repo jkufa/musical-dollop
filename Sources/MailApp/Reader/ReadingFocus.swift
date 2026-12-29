@@ -3,8 +3,15 @@ import SwiftUI
 struct ReadingFocus: NSViewRepresentable {
     let reading: Bool
     let workspace: Workspace?
+    @Binding var scrollBarWidth: CGFloat
 
-    func makeNSView(context _: Context) -> Target { Target() }
+    func makeNSView(context _: Context) -> Target {
+        let target = Target()
+        target.onScrollBarResize = { [width = $scrollBarWidth] measured in
+            if width.wrappedValue != measured { width.wrappedValue = measured }
+        }
+        return target
+    }
 
     func updateNSView(_ target: Target, context _: Context) {
         target.update(reading: reading, covered: workspace?.palette == true) { [weak workspace] in
@@ -13,6 +20,7 @@ struct ReadingFocus: NSViewRepresentable {
     }
 
     final class Target: NSView {
+        var onScrollBarResize: ((CGFloat) -> Void)?
         private var reading = false
         private var covered = false
         private var pending = false
@@ -71,7 +79,18 @@ struct ReadingFocus: NSViewRepresentable {
                 self, selector: #selector(showRing), name: NSWindow.didResignKeyNotification, object: window)
             center.addObserver(
                 self, selector: #selector(showRing), name: NSView.frameDidChangeNotification, object: scroll)
+            center.addObserver(
+                self, selector: #selector(measureScrollBar), name: NSView.frameDidChangeNotification,
+                object: scroll.contentView)
+            measureScrollBar()
             claimFocus()
+        }
+
+        @objc private func measureScrollBar() {
+            Task { [weak self] in
+                guard let self, window != nil, let scroll = enclosingScrollView else { return }
+                onScrollBarResize?(max(0, scroll.bounds.width - scroll.contentView.bounds.width))
+            }
         }
 
         private func claimFocus() {

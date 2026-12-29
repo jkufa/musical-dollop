@@ -342,6 +342,74 @@ struct ReaderTests {
         }
     }
 
+    @Test func zenKeepsTheImageInAnEarlierMessageAboveTheViewport() async throws {
+        let app = ReaderWindow()
+        defer { app.close() }
+        let picture = try #require(Data(base64Encoded: logo))
+        var approvals = 0
+        let services = ReaderServices(load: { _, _, remote in
+            guard remote else { return [:] }
+            approvals += 1
+            return [0: ReaderImage(data: picture, mimeType: "image/png")]
+        })
+        func message(_ id: Int, _ body: MessageBody) -> MailMessage {
+            MailMessage(id: id, sender: "Ari", address: "ari@example.com", timestamp: "", body: body)
+        }
+        let map = message(1, .html("<p>Our route</p><img src='https://images.example.org/map' alt='Map'>"))
+        let directions = String(repeating: "Follow the river down to the lower bridge.\n", count: 160)
+        let thread = MailThread(
+            id: 1, subject: "Saturday", preview: "", unread: false,
+            earlier: [map, message(2, .plain("See you there."))], latest: message(3, .plain(directions)))
+        func show(zen: Bool) {
+            app.resize(to: zen ? 680 : 324)
+            app.host.rootView = AnyView(
+                ThreadReader(thread: thread, reading: zen, replying: false)
+                    .environment(\.readerServices, services)
+                    .environment(\.accessibilityEnabled, true))
+            app.host.layoutSubtreeIfNeeded()
+        }
+        show(zen: false)
+        try app.host.historyButton("all earlier messages").control.press()
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return (app.bodies.first?.navigationDelegate as? ReaderDocument)?.remote == .blocked
+        }
+        let web = try #require(app.bodies.first)
+        let document = try #require(web.navigationDelegate as? ReaderDocument)
+        document.loadRemoteImages()
+        try await app.wait(for: web, condition: "document.images[0].naturalHeight === 80")
+        let scroll = try #require(web.enclosingScrollView)
+        let clip = scroll.contentView
+        let away = (clip.documentRect.height - clip.bounds.height) * 0.75
+        try #require(away > 3 * clip.bounds.height)
+        scroll.beginReaderNavigation()
+        clip.scroll(to: CGPoint(x: 0, y: away))
+        scroll.reflectScrolledClipView(clip)
+        for _ in 0..<8 {
+            app.host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(12))
+        }
+        let scrolledOut =
+            web.window == nil || !clip.documentVisibleRect.intersects(web.convert(web.bounds, to: clip.documentView))
+        try #require(scrolledOut)
+        show(zen: true)
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return clip.bounds.width > 680 && clip.bounds.minY > clip.bounds.height
+        }
+        scroll.beginReaderNavigation()
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        try await waitUntil {
+            app.host.layoutSubtreeIfNeeded()
+            return app.bodies.first?.alphaValue == 1
+        }
+        let returned = try #require(app.bodies.first)
+        try #require(returned.navigationDelegate === document)
+        try await app.wait(for: returned, condition: "document.images[0].naturalHeight === 80")
+        #expect(document.remote == .unavailable && approvals == 1)
+    }
+
     @Test(arguments: [false, true])
     func imageOnlyMessagesRetainTheirHeightAndImageAction(remote: Bool) async throws {
         let app = ReaderWindow()
@@ -458,12 +526,12 @@ struct ReaderTests {
         #expect(view.url?.absoluteString == "about:blank")
     }
 
-    private func waitUntil(_ ready: () -> Bool) async throws {
+    private func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(3)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(ready())
+        try #require(ready(), sourceLocation: sourceLocation)
     }
 
     @Test func plainLinksKeepOriginalWhitespaceAndOnlyValidatedURLs() async throws {

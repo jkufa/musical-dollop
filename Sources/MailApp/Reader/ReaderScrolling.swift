@@ -3,9 +3,11 @@ import AppKit
 extension NSScrollView {
     static let willNavigateReader = Notification.Name("Delight.willNavigateReader")
     static let didNavigateReader = Notification.Name("Delight.didNavigateReader")
+    static let readerStepKey = "step"
 
-    func beginReaderNavigation() {
-        NotificationCenter.default.post(name: Self.willNavigateReader, object: self)
+    func beginReaderNavigation(steppingBy step: CGFloat? = nil) {
+        NotificationCenter.default.post(
+            name: Self.willNavigateReader, object: self, userInfo: step.map { [Self.readerStepKey: $0] })
     }
 
     func scrollsReader(with event: NSEvent) -> Bool {
@@ -24,7 +26,7 @@ extension NSScrollView {
             default: nil
             }
         guard let distance else { return false }
-        beginReaderNavigation()
+        beginReaderNavigation(steppingBy: abs(distance) < clip.documentRect.height ? distance : nil)
         clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: distance)).origin)
         reflectScrolledClipView(clip)
         NotificationCenter.default.post(name: Self.didNavigateReader, object: self)

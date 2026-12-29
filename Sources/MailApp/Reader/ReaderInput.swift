@@ -40,7 +40,7 @@ nonisolated struct ReaderInput: Equatable {
                 body { font: \(fontSize)px/1.55 -apple-system, sans-serif; overflow-wrap: anywhere; }
                 body > delight-body {
                   display: flow-root !important; width: 100% !important; height: auto !important;
-                  min-height: 1lh;
+                  min-height: round(down, 1lh, 1px);
                   margin: 0 !important; padding: 0 !important; overflow-x: auto !important;
                 }
                 delight-html, delight-message { display: block; }

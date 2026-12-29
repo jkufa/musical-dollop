@@ -29,13 +29,14 @@ struct PageMarginTests {
         #expect(app.host.hitTest(CGPoint(x: page.minX + 4, y: beside.y)) is MessageWebView)
     }
 
-    @Test(arguments: [(CGFloat(15), CGFloat(12)), (17, 10)])
-    func bothSidesShowBesideAScrollBarThatStays(width: CGFloat, margin: CGFloat) async throws {
+    @Test(arguments: [false, true])
+    func bothSidesShowBesideAScrollBarThatStays(wide: Bool) async throws {
         let app = try PageWindow(SampleMail.newsletter, dark: true)
         defer { app.close() }
         try await app.settle { $0.crowdedEdges?.sides == true }
         let page = app.page
-        try app.keepScrollBar(width: width)
+        let width = try app.keepScrollBar(wide: wide)
+        let margin = min(Self.margin, MailTheme(density: .comfortable).readerInset - width - 1)
         try await app.settle { _ in app.host.bounds.maxX - app.viewport.maxX == width }
         #expect(app.page == page)
         #expect(app.viewport.maxX - page.maxX - margin >= 1)
@@ -170,7 +171,9 @@ struct PageMarginTests {
 }
 
 private final class WideScroller: NSScroller {
-    override static func scrollerWidth(for _: ControlSize, scrollerStyle _: Style) -> CGFloat { 17 }
+    override static func scrollerWidth(for size: ControlSize, scrollerStyle style: Style) -> CGFloat {
+        super.scrollerWidth(for: size, scrollerStyle: style) + 2
+    }
 }
 
 @MainActor
@@ -218,13 +221,15 @@ private final class PageWindow {
 
     var sideMargin: CGFloat { min(12, viewport.maxX - page.maxX - 1) }
 
-    func keepScrollBar(width: CGFloat) throws {
+    func keepScrollBar(wide: Bool) throws -> CGFloat {
         let scroll = try #require(web?.enclosingScrollView)
+        let scroller = wide ? WideScroller() : NSScroller()
         scroll.scrollerStyle = .legacy
-        scroll.verticalScroller = width == 17 ? WideScroller() : NSScroller()
+        scroll.verticalScroller = scroller
         scroll.autohidesScrollers = false
         scroll.tile()
         layOut()
+        return type(of: scroller).scrollerWidth(for: .regular, scrollerStyle: .legacy)
     }
 
     func scrollToEnd() {
