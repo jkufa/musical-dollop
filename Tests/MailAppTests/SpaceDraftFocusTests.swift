@@ -295,6 +295,27 @@ extension HotkeyTests {
         #expect(editor.draft.subject == "See e soon" && editor.draft.recipient.isEmpty)
     }
 
+    @Test(arguments: SpaceWindow.allCases, [false, true])
+    func closingSearchJustBeforeSwitchingKeepsTheSubjectSelection(
+        window: SpaceWindow, immediate: Bool
+    ) async throws {
+        try await withSpaces(in: window) { app, current in
+            let editor = try await app.open(.subject, in: current())
+            try app.write("See you soon", selecting: "you", in: "Subject")
+            try app.sendKey("f", 3, .command)
+            try app.sendKey("\u{1b}", 53, [])
+            try #require(!current().searchOpen)
+            try app.sendKey("2", 19, .command)
+            try app.sendKey("1", 18, .command)
+            if !immediate { try await app.pause() }
+            try app.type("e", 14)
+            try await app.pause()
+            #expect(current().editor === editor && !current().searchOpen)
+            #expect(editor.draft.subject == "See e soon" && editor.draft.body.isEmpty)
+            #expect(app.field == "Subject")
+        }
+    }
+
     @Test func theFirstLetterReturnsToSearchAndLeavesTheReplyAlone() async throws {
         let app = TestWindow()
         defer { app.close() }

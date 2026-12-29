@@ -189,7 +189,7 @@ extension Workspace {
         guard let draft = session.editor, let window = draft.bodyView.window, let root = window.contentView
         else { return nil }
         let request = OpeningField.search(session.searchRequest)
-        let search = FieldAnchor.field(for: request, in: root, layout: false)
+        let search = searchOpen ? FieldAnchor.field(for: request, in: root, layout: false) : nil
         if search?.waiting ?? (searchOpen && session.openingField == request) { return .search }
         let body = draft.bodyView
         if window.firstResponder === body || body.awaitsFocus { return .draft(DraftPlace(draft: draft)) }
