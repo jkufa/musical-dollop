@@ -16,11 +16,10 @@ struct RuleMatches: View {
                 if impact.samples.isEmpty {
                     Text("No matching mail yet.").foregroundStyle(.secondary)
                 }
-                ForEach(impact.samples.prefix(showAll ? impact.samples.count : 5)) { row($0) }
                 if impact.samples.count > 5 {
-                    Button(showAll ? "Show Less" : "Show All \(impact.samples.count) Emails") { showAll.toggle() }
-                        .buttonStyle(.link)
+                    Toggle("Show all \(impact.samples.count) emails", isOn: $showAll).toggleStyle(.checkbox)
                 }
+                ForEach(impact.samples.prefix(showAll ? impact.samples.count : 5)) { row($0) }
                 if preview.affectedConversations > 0 {
                     Toggle(isOn: $appliesToExisting) {
                         Text("Also apply to this mail")

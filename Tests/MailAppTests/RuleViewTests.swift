@@ -81,6 +81,32 @@ struct RuleSheetWindow {
         host.layoutSubtreeIfNeeded()
     }
 
+    var viewport: NSRect {
+        get throws {
+            let scroll = try #require(views(NSScrollView.self).first)
+            return scroll.convert(scroll.bounds, to: host)
+        }
+    }
+
+    func scroll(to offset: CGFloat) throws {
+        let document = try #require(views(NSScrollView.self).first?.documentView)
+        document.scroll(NSPoint(x: 0, y: document.isFlipped ? offset : document.bounds.maxY - offset))
+        host.layoutSubtreeIfNeeded()
+    }
+
+    func contentsFromTopToBottom() throws -> [SheetControl] {
+        let scroll = try #require(views(NSScrollView.self).first)
+        let document = try #require(scroll.documentView)
+        let start = scroll.documentVisibleRect.minY
+        let pages = stride(from: 0, to: document.bounds.height, by: scroll.documentVisibleRect.height)
+        let found = try pages.reduce(into: [SheetControl]()) { found, offset in
+            try self.scroll(to: offset)
+            for control in elementsUnderPointer where !found.contains(where: control.matches) { found.append(control) }
+        }
+        try self.scroll(to: start)
+        return found
+    }
+
     func tab(to control: SheetControl) async throws -> Bool {
         try #require(window.makeFirstResponder(host))
         for _ in elementsUnderPointer where !control.isFocused {
@@ -107,7 +133,7 @@ struct RuleSheetWindow {
         }
     }
 
-    private func settle() async throws {
+    func settle() async throws {
         for _ in 0..<3 {
             try await Task.sleep(for: .milliseconds(5))
             RunLoop.letSwiftUIApplyPendingState()
@@ -235,6 +261,45 @@ struct RuleViewTests {
             await trial.receive("8 new jobs for you")
             #expect(try workspace.inFocus("8 new jobs for you") == include)
         }
+    }
+
+    @Test(arguments: [false, true], [0, 300] as [CGFloat])
+    func showingEveryMatchLeavesItsCheckboxInPlaceAndInFocus(byKey: Bool, offset: CGFloat) async throws {
+        let workspace = Workspace(threads: SampleMail.work(count: 140))
+        let inbox = workspace.inbox.threads.map(\.id)
+        var draft = RuleDraft(address: "rail@example.com")
+        draft.scope = .sender
+        draft.include = false
+        let editor = RuleEditor(workspace: workspace, draft: draft) { Issue.record("The editor closed") }
+        let sheet = RuleSheetWindow(editor.frame(width: 500, height: 500))
+        defer { sheet.close() }
+        sheet.window.activate()
+        await sheet.layout()
+        let box = try #require(sheet.checkboxes.first, "\(sheet.summary)")
+        let reached = try await sheet.tab(to: box)
+        #expect(reached == NSApp.isFullKeyboardAccessEnabled, "\(sheet.summary)")
+        try sheet.scroll(to: offset)
+        try await sheet.settle()
+        let place = sheet.frame(of: try #require(sheet.checkboxes.first))
+        #expect(try sheet.viewport.contains(place))
+        for count in [5, 14, 5] {
+            let all = count > 5
+            if box.isOn != all {
+                if byKey && reached { try sheet.pressSpace() } else { try box.press() }
+                try await sheet.settle()
+            }
+            #expect(sheet.checkboxes.map(\.name) == ["Show all 14 emails"])
+            #expect(box.isOn == all && box.isFocused == reached)
+            #expect(sheet.frame(of: box) == place)
+            let order = try sheet.contentsFromTopToBottom().compactMap { control in
+                if control.isSwitch { return control.isOn ? "Applying" : "Not applying" }
+                if control.role == .checkBox { return control.name }
+                return control.name.hasPrefix("Trip receipt") ? control.name.components(separatedBy: ",").first : nil
+            }
+            let receipts = (1...count).map { "Trip receipt #\($0)" }
+            #expect(order == ["Show all 14 emails"] + receipts + ["Not applying"])
+        }
+        #expect(workspace.inbox.threads.map(\.id) == inbox && workspace.session.rules.isEmpty)
     }
 
     @Test func theEditorRendersEachKindOfRule() async throws {
