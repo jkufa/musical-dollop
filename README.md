@@ -554,8 +554,10 @@ that, each push runs them again. The Linux gateway job runs on drafts too.
 Builds and tests take turns across every worktree on the same Mac. A waiting command reports who has
 the turn, then sleeps on the file lock using the Python 3 bundled with Xcode. The turn ends when
 the owner and its children close the lock. Each build runs up to four jobs at a time, although the
-compiler can briefly start more. Test logs are in `.local/logs/test-*.log`. `scripts/check.sh` stops app
-tests that are still running after ten minutes, so a stuck test can’t block the queue, and prints where they were.
+compiler can briefly start more. `scripts/check.sh` runs up to seven groups of tests at once. The
+longer groups, including `scripts/check.sh hotkeys`, run in sequential batches. Each batch gets a
+fresh process and a ten-minute limit. If a process stalls, the script stops it and prints where it
+was stuck. Find the group and batch logs in `.local/logs/test-*.log`.
 
 To run the fast checks before each commit, enable the hook in `.githooks/` once per clone:
 
