@@ -16,17 +16,33 @@ struct PageMarginTests {
         defer { app.close() }
         try await app.settle { $0.crowdedEdges != nil }
         #expect(app.page.width == 380 - 2 * MailTheme(density: .comfortable).readerInset)
-        try app.expectMargin(sides: Self.margin, top: Self.margin)
+        try app.expectMargin(sides: app.sideMargin, top: Self.margin)
 
         app.scrollToEnd()
         try await app.settle { $0.crowdedEdges != nil }
-        try app.expectMargin(sides: Self.margin, bottom: Self.margin)
+        try app.expectMargin(sides: app.sideMargin, bottom: Self.margin)
 
         let page = app.page
         let beside = CGPoint(x: page.minX - Self.margin / 2, y: page.maxY - 40)
         let gutter = CGPoint(x: page.minX - Self.margin - 6, y: beside.y)
         #expect(app.host.hitTest(beside) === app.host.hitTest(gutter))
         #expect(app.host.hitTest(CGPoint(x: page.minX + 4, y: beside.y)) is MessageWebView)
+    }
+
+    @Test(arguments: [(CGFloat(15), CGFloat(12)), (17, 10)])
+    func bothSidesShowBesideAScrollBarThatStays(width: CGFloat, margin: CGFloat) async throws {
+        let app = try PageWindow(SampleMail.newsletter, dark: true)
+        defer { app.close() }
+        try await app.settle { $0.crowdedEdges?.sides == true }
+        let page = app.page
+        try app.keepScrollBar(width: width)
+        try await app.settle { _ in app.host.bounds.maxX - app.viewport.maxX == width }
+        #expect(app.page == page)
+        #expect(app.viewport.maxX - page.maxX - margin >= 1)
+        try app.expectMargin(sides: margin, top: Self.margin)
+        app.scrollToEnd()
+        try await app.settle { _ in true }
+        try app.expectMargin(sides: margin, bottom: Self.margin)
     }
 
     @Test func theMarginFollowsZenAndTheAppearance() async throws {
@@ -43,7 +59,7 @@ struct PageMarginTests {
         app.workspace.run(.zen)
         try await app.settle { $0.crowdedEdges?.sides == true }
         #expect(app.page == narrow)
-        try app.expectMargin(sides: Self.margin, top: Self.margin)
+        try app.expectMargin(sides: app.sideMargin, top: Self.margin)
 
         app.window.appearance = NSAppearance(named: .aqua)
         try await app.settle { _ in app.page.minY < narrow.minY }
@@ -51,7 +67,7 @@ struct PageMarginTests {
 
         app.window.appearance = NSAppearance(named: .darkAqua)
         try await app.settle { _ in app.page == narrow }
-        try app.expectMargin(sides: Self.margin, top: Self.margin)
+        try app.expectMargin(sides: app.sideMargin, top: Self.margin)
     }
 
     struct Letter: CustomTestStringConvertible, Sendable {
@@ -77,6 +93,14 @@ struct PageMarginTests {
             Letter(
                 testDescription: "translucent gray page",
                 markup: "<body style='background:rgba(0,0,0,.2); color:#111'>Proofs</body>", room: "stb", gray: 204),
+            Letter(
+                testDescription: "faded gray page",
+                markup: "<body style='background:#999; color:#111; opacity:.5'>Proofs</body>", room: "stb", gray: 204),
+            Letter(
+                testDescription: "faded white page on gray",
+                markup:
+                    "<body style='background:#999'><div style='background:#fff; color:#111; opacity:.5'>Proofs</div>"
+                    + "</body>", room: "stb", gray: 204),
             Letter(
                 testDescription: "gray page with padding",
                 markup: "<body style='background:#f4f4f4; color:#111; padding:20px'>Proofs</body>"),
@@ -132,9 +156,16 @@ struct PageMarginTests {
         #expect(edges?.color == (letter.room.isEmpty ? nil : SRGB(gray: UInt8(letter.gray))))
         let beside = try app.color(at: CGPoint(x: app.page.minX - Self.margin / 2, y: app.page.midY))
         let gray = Int(letter.gray)
+        if letter.room.contains("s") {
+            #expect(try app.color(at: CGPoint(x: app.page.midX, y: app.page.maxY - 1)) == beside)
+        }
         #expect(
             beside == (letter.room.contains("s") ? SampledColor(red: gray, green: gray, blue: gray) : try app.pane()))
     }
+}
+
+private final class WideScroller: NSScroller {
+    override static func scrollerWidth(for _: ControlSize, scrollerStyle _: Style) -> CGFloat { 17 }
 }
 
 @MainActor
@@ -175,6 +206,22 @@ private final class PageWindow {
         host.layoutSubtreeIfNeeded()
     }
 
+    var viewport: CGRect {
+        guard let clip = web?.enclosingScrollView?.contentView else { return .null }
+        return host.convert(clip.bounds, from: clip)
+    }
+
+    var sideMargin: CGFloat { min(12, viewport.maxX - page.maxX - 1) }
+
+    func keepScrollBar(width: CGFloat) throws {
+        let scroll = try #require(web?.enclosingScrollView)
+        scroll.scrollerStyle = .legacy
+        scroll.verticalScroller = width == 17 ? WideScroller() : NSScroller()
+        scroll.autohidesScrollers = false
+        scroll.tile()
+        layOut()
+    }
+
     func scrollToEnd() {
         guard let scroll = web?.enclosingScrollView else { return }
         let clip = scroll.contentView
@@ -200,23 +247,21 @@ private final class PageWindow {
     func color(at point: CGPoint) throws -> SampledColor { try SurfaceImage(host).color(at: point) }
 
     func pane() throws -> SampledColor {
-        let scroll = try #require(web?.enclosingScrollView)
-        return try color(at: CGPoint(x: host.convert(scroll.bounds, from: scroll).minX + 3, y: host.bounds.midY))
+        try color(at: CGPoint(x: viewport.minX + 3, y: host.bounds.midY))
     }
 
     func expectMargin(
         sides: CGFloat, top: CGFloat? = nil, bottom: CGFloat? = nil, location: SourceLocation = #_sourceLocation
     ) throws {
         let image = try SurfaceImage(host)
-        let scroll = try #require(web?.enclosingScrollView)
-        let viewport = host.convert(scroll.bounds, from: scroll)
-        let (page, pane) = (page, try pane())
+        let (page, viewport, pane) = (page, viewport, try pane())
+        try #require(viewport.contains(CGPoint(x: page.maxX + sides + 0.5, y: viewport.midY)))
         let white = SampledColor(red: 255, green: 255, blue: 255)
         let shown = page.intersection(viewport.insetBy(dx: 0, dy: 1))
         for row in stride(from: shown.minY + 0.5, to: shown.maxY, by: 0.5) {
             let beside = [page.minX - sides + 0.5, page.minX - 0.5, page.maxX + 0.5, page.maxX + sides - 0.5]
             let words = sides > 0 && beside.contains { image.color(at: CGPoint(x: $0, y: row)) != white }
-            let past = [page.minX - sides - 1, page.maxX + sides + 1]
+            let past = [page.minX - sides - 0.5, page.maxX + sides + 0.5]
             let spill = past.contains { image.color(at: CGPoint(x: $0, y: row)) != pane }
             try #require(!words && !spill, "Row \(row) of \(page)", sourceLocation: location)
         }

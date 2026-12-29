@@ -85,10 +85,14 @@ final class ReadingPosition: NSObject {
         }
     }
 
-    func measureForTransition() {
+    func measureForZenTransition() {
         guard let place, place.edge != .top else { return }
         holding = true
         measureRows?(place.message)
+    }
+
+    func holdThroughAppearanceChange() {
+        if let place, place.edge != .top { holding = true }
     }
 
     func hold(_ place: ReadingPlace) {

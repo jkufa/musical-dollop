@@ -50,7 +50,7 @@ struct ReaderSurfaceTests {
             let margin = dark ? letter.marginInDarkMode : nil
             return canvas == letter.canvas ?? surface && corner == letter.corner ?? surface
                 && image.color(at: CGPoint(x: page.maxX + 8, y: page.midY)) == margin ?? surface
-                && image.color(at: CGPoint(x: page.maxX + 16, y: page.midY)) == surface
+                && image.color(at: CGPoint(x: page.minX - 16, y: page.midY)) == surface
         }
     }
 

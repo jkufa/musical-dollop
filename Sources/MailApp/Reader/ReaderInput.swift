@@ -425,11 +425,11 @@ nonisolated struct ReaderInput: Equatable {
           // that edge and the words. Shapes can reach the sides, like a banner. They need room at the top or bottom
           // when they stop short of the sides, or when the sides get room too.
           const channels = color => color.match(/[0-9.]+/g).map(Number);
+          const mix = (color, backing, alpha) => alpha === 1 ? color : color && backing &&
+            color.map((level, i) => Math.round(backing[i] + (level - backing[i]) * alpha));
           const blend = (color, backing) => {
             const [red, green, blue, alpha = 1] = channels(color);
-            if (alpha < 1 && !backing) return;
-            return [red, green, blue].map((level, i) =>
-              alpha < 1 ? Math.round(backing[i] + (level - backing[i]) * alpha) : level);
+            return mix([red, green, blue], backing, alpha);
           };
           const isLight = ([red, green, blue]) => 0.2126 * red + 0.7152 * green + 0.0722 * blue >= 128;
           const crowdedEdges = page => {
@@ -442,18 +442,21 @@ nonisolated struct ReaderInput: Equatable {
             const words = {sides: false, top: false, bottom: false};
             const shapes = {top: undefined, bottom: undefined};
             let backdrop = [255, 255, 255], remaining = \(PageEdges.mostElements);
-            const visit = (element, backing, area) => {
+            // An element’s opacity fades everything in it, so `fade` turns a color in there into the one on screen.
+            const visit = (element, backing, area, fadeParent) => {
               const box = element.getBoundingClientRect();
               if (!crowds.top(box) && !crowds.bottom(box) && (words.sides || !crowds.sides(box))) return;
               if (remaining-- <= 0) return;
               const style = getComputedStyle(element);
               if (style.display === 'none' || style.opacity === '0') return;
+              const opacity = parseFloat(style.opacity);
+              const fade = opacity < 1 ? color => fadeParent(mix(color, backing, opacity)) : fadeParent;
               const isVisible = style.visibility === 'visible';
               const fill = !isVisible ? backing :
                 style.backgroundImage === 'none' ? blend(style.backgroundColor, backing) : undefined;
               const coversPage = contains(box,
                 {left: page.left + 1, top: page.top + 1, right: page.right - 1, bottom: page.bottom - 1});
-              if (coversPage) backdrop = fill;
+              if (coversPage) backdrop = fade(fill);
               if (isVisible && (crowds.top(box) || crowds.bottom(box))) {
                 const {border, hasBorder} = paintOf(element);
                 const isShape = (!coversPage && String(fill) !== String(backing)) || element.localName === 'img' ||
@@ -473,10 +476,11 @@ nonisolated struct ReaderInput: Equatable {
               const shown = clip ? intersection(area, clip) : area;
               if (!hasArea(shown)) return;
               // Words on a dark band or a picture stand apart from the window already.
-              const showsWords = isVisible && fill && isLight(fill) &&
+              const paper = fade(fill);
+              const showsWords = isVisible && paper && isLight(paper) &&
                 String(blend(style.color, fill)) !== String(fill);
               for (const child of element.childNodes) {
-                if (child.nodeType === Node.ELEMENT_NODE) visit(child, fill, shown);
+                if (child.nodeType === Node.ELEMENT_NODE) visit(child, fill, shown, fade);
                 if (child.nodeType !== Node.TEXT_NODE || !showsWords) continue;
                 for (const line of boxesOfText(child)) {
                   const visible = intersection(line, shown);
@@ -488,12 +492,13 @@ nonisolated struct ReaderInput: Equatable {
                 }
               }
             };
-            visit(content, backdrop, page);
+            visit(content, backdrop, page, color => color);
             if (!backdrop || !isLight(backdrop)) return;
             const needsRoom = edge => words[edge] || (shapes[edge] && (words.sides || !crowds.sides(shapes[edge])));
             const edges = {sides: words.sides, top: !!needsRoom('top'), bottom: !!needsRoom('bottom')};
             return edges.sides || edges.top || edges.bottom ? {color: backdrop, ...edges} : undefined;
           };
+          const isLightPage = document.body.dataset.canvas === 'light';
           let previous;
           const measure = () => {
             for (const region of expanded) region.style.minHeight = '';
@@ -505,16 +510,18 @@ nonisolated struct ReaderInput: Equatable {
             const box = content.getBoundingClientRect();
             const height = Math.ceil(box.height);
             const tops = landmarks.map(element => element.getBoundingClientRect().top - box.top);
-            const page = document.body.dataset.canvas === 'light' ? crowdedEdges(box) : undefined;
+            const page = isLightPage ? crowdedEdges(box) : undefined;
             const layout = [box.width, height, ...tops, JSON.stringify(page)].join();
             if (layout !== previous) send({height, tops, page: page ?? null});
             previous = layout;
             updateRing();
           };
-          // An image or a width change can push a link past its box without resizing the message.
+          // An image or a width change can push a link past its box, or words to the edge of a light page, without
+          // resizing the message.
           let pending = false;
           const recheck = event => {
-            if (pending || !document.links.length || (event.type === 'resize' && !window.hasOneAxisClip)) return;
+            if (pending || (event.type === 'resize' && !window.hasOneAxisClip)) return;
+            if (!document.links.length && !isLightPage) return;
             pending = true;
             setTimeout(() => {
               pending = false;

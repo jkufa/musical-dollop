@@ -11,10 +11,9 @@ nonisolated struct PageEdges: Equatable {
     let top: Bool
     let bottom: Bool
 
-    func insets(_ margin: CGFloat) -> EdgeInsets {
+    func insets(sides beside: CGFloat, ends: CGFloat) -> EdgeInsets {
         EdgeInsets(
-            top: top ? margin : 0, leading: sides ? margin : 0, bottom: bottom ? margin : 0,
-            trailing: sides ? margin : 0)
+            top: top ? ends : 0, leading: sides ? beside : 0, bottom: bottom ? ends : 0, trailing: sides ? beside : 0)
     }
 }
 

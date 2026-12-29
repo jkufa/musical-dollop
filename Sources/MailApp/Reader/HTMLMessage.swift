@@ -53,14 +53,19 @@ struct HTMLMessage: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var pageSideMargin: CGFloat = 0
+}
+
 private struct PageMargin: ViewModifier {
     let edges: PageEdges?
+    @Environment(\.pageSideMargin) private var sideMargin
     @Environment(\.mailTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         let edges = colorScheme == .dark ? edges : nil
-        let insets = edges?.insets(theme.pageMargin) ?? EdgeInsets()
+        let insets = edges?.insets(sides: sideMargin, ends: theme.pageMargin) ?? EdgeInsets()
         content
             .padding(.top, insets.top)
             .padding(.bottom, insets.bottom)
