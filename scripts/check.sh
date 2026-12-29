@@ -134,8 +134,11 @@ run_batches() {
         skip+=(--skip "$2")
         shift 2
     done
+    rm -f "$logs/test-$group-"[0-9]*.log
     : >"$logs/test-$group.log"
     for filter in "$@"; do
+        # Background groups can outlive a cancelled check. Don’t start more work with its lock.
+        ps -p "$$" -o state= | grep -q '^[^Z]' || return 1
         batch=$((batch + 1))
         name="$group-$batch"
         run_tests "$name" --no-parallel --filter "$filter" "${skip[@]+"${skip[@]}"}" || result=1
@@ -147,7 +150,7 @@ run_batches() {
 
 hotkeys='^MailAppTests\.HotkeyTests/'
 run_hotkeys() {
-    run_batches hotkeys "${hotkeys}[a-f]" "${hotkeys}[g-s]" "$hotkeys"
+    run_batches hotkeys "${hotkeys}[a-f]" "${hotkeys}([g-s]|ta)" "$hotkeys"
 }
 
 # Keep at most seven test processes running at once. AppKit windows and WebKit views in one
@@ -172,8 +175,8 @@ run_all_tests() {
 
 if want build || want hotkeys || want test; then
     mkdir -p "$logs"
-    rm -f "$logs"/test-*-stuck.txt
     take_turn
+    rm -f "$logs"/test-*-stuck.txt
     if [[ ! -d Tests ]]; then
         step "swift build" swift build "${swift_flags[@]}"
     else
