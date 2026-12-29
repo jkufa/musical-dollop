@@ -346,6 +346,10 @@ design when it can show it in full. Even a colored illustration can give a newsl
 **Field Notes** a light background. If the words reach the edge of the page, Delight extends
 that background into the margin so the text keeps its line breaks.
 
+Some older messages specify a page color but have lost their text color. Delight checks
+the background behind the words and uses light or dark text where needed. A white panel
+inside a dark newsletter can still have dark text.
+
 Use Tab and Shift-Tab to move between visible links. On a button with generous padding,
 the focus outline can move inward to leave room for nearby text. Delight keeps the
 sender’s link colors and adjusts the default blue for links on solid backgrounds.

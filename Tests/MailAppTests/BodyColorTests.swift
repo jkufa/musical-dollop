@@ -216,6 +216,10 @@ struct BodyColorTests {
                 "black card from a stylesheet",
                 "<style>.card{background:black}</style><body text='white'><div class='card'>Directions</div></body>"),
             Page(
+                "green card selected by ID",
+                "<style>#postcard{background:#004d45}</style><body text='white'>"
+                    + "<div id='postcard'>\(route)</div></body>"),
+            Page(
                 "dark footer with a separate link color",
                 darkDesign(
                     ".footer{background:#111;color:white} a{color:#9cf}",
