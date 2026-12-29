@@ -132,6 +132,7 @@ final class MessageWebView: WKWebView {
             // WebKit skips a box that clips one axis when a repaint or click misses the box itself. Focusing a link
             // outside the box would erase its text. A transparent outline extends the area WebKit checks.
             const spills = new Map();
+            let lastLabelBottom = 0;
             function extendBoxes(link, clip) {
               const range = new Range();
               range.selectNodeContents(link);
@@ -140,7 +141,11 @@ final class MessageWebView: WKWebView {
                 const reach = Math.max(...areas.map(area => x
                   ? Math.max(box.top - Math.max(area.top, clip.top), Math.min(area.bottom, clip.bottom) - box.bottom)
                   : Math.max(box.left - Math.max(area.left, clip.left), Math.min(area.right, clip.right) - box.right)));
-                if (reach > 0 && !isEmpty) spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
+                if (reach <= 0 || isEmpty) continue;
+                spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
+                if (x) for (const area of areas) {
+                  lastLabelBottom = Math.max(lastLabelBottom, Math.min(area.bottom, clip.bottom));
+                }
               }
             }
             // An empty box can hide a preheader this way, so leave it alone and find out whether WebKit skips the link.
@@ -186,6 +191,14 @@ final class MessageWebView: WKWebView {
               box.setAttribute('data-spill', '');
               box.style.outlineOffset = Math.ceil(reach) + 'px';
             });
+            // A final label can extend below the last line box. Give it room in the message
+            // instead of leaving it behind a second vertical scroll bar.
+            const content = document.body.firstElementChild;
+            if (content && (lastLabelBottom || content.style.minHeight)) {
+              const bottom = lastLabelBottom - content.getBoundingClientRect().top + content.scrollTop;
+              const height = Math.min(content.scrollHeight, Math.ceil(bottom));
+              content.style.minHeight = lastLabelBottom ? 'max(1lh, ' + height + 'px)' : '';
+            }
             window.hasOneAxisClip = [...clips.values()].some(clip => clip.boxes.length);
             const visible = links.map((link, i) => unclipped[i] &&
               !(clipFor(link.parentElement).boxes.some(box => box.isEmpty) && isSkipped(link)));

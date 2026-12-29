@@ -195,6 +195,24 @@ extension HotkeyTests {
     private nonisolated static let vertical = "width:24px; overflow:visible clip; white-space:nowrap"
     private nonisolated static let sentence = "See the \(EdgeLink.link()) by noon"
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
+    func theLastLinkCanExtendBelowABoxClippedOnlyHorizontally(backward: Bool) async throws {
+        let app = try TestWindow.showing(
+            """
+            <div style="height:24px;overflow:clip visible"><a href="https://example.org">\
+            <span style="display:inline-block;vertical-align:middle;padding-top:48px">\
+            <b>Contact sheet</b></span></a></div>
+            """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink("Contact sheet", in: body)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+    }
+
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [
