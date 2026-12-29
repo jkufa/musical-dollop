@@ -202,22 +202,116 @@ struct BodyColorTests {
         try await expectLegibleWords(in: page, dark: dark)
     }
 
-    @Test func namedColorsMatchWebKit() async throws {
-        let app = try await BodyWindow(importing: "<p>Map</p>")
+    @Test(
+        arguments: [
+            Page(
+                "attribute selector for links",
+                "<style>[href]{color:#fc0}</style><body bgcolor='#000000'>Directions "
+                    + "<a href='https://example.org'>Map</a></body>"),
+            Page(
+                "white page behind a filtered picture",
+                "<body text='white' style='background:rgb(255,255,255);"
+                    + "background:#000 url(https://example.org/night.png)'>Directions</body>"),
+            Page(
+                "black card from a stylesheet",
+                "<style>.card{background:black}</style><body text='white'><div class='card'>Directions</div></body>"),
+            Page(
+                "dark footer with a separate link color",
+                darkDesign(
+                    ".footer{background:#111;color:white} a{color:#9cf}",
+                    "\(whitePage)<div style='background:white'>Directions</div>"
+                        + "<div class='footer'>North Pier <a href='https://example.org'>Map</a></div></body>")),
+            Page(
+                "inline background over a dark footer",
+                darkDesign(
+                    ".footer{background:#111}",
+                    "<body bgcolor='white' style='color:black'><div class='footer' style='background:white'>"
+                        + "Directions</div></body>")),
+        ], [false, true])
+    func theReaderJudgesWhatWebKitPaints(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    @Test(arguments: [
+        ("<body bgcolor='#333333'>Intro<table bgcolor='#ffffff'><tr><td>Map</td></tr></table></body>", white, black),
+        (
+            "<style>.card{background:#004d45}</style><body text='#eee'>Intro<table class='card'><tr><td>Map</table>",
+            black, "rgb(238, 238, 238)"
+        ),
+        (
+            "<body bgcolor='#ffffff' text='#888888'>Intro<table><tr><td>Map</td></tr></table></body>",
+            "rgb(136, 136, 136)", "rgb(136, 136, 136)"
+        ),
+        (
+            "<body bgcolor='#20354a' text='white'>Intro<table bgcolor='navy'><tr><td><font color='#0000ee'>Map</font>"
+                + "</td></tr></table></body>", white, white
+        ),
+    ])
+    func onlyWordsThatWouldVanishChangeColor(markup: String, intro: String, card: String) async throws {
+        let app = try await BodyWindow(cached: markup, dark: false)
         defer { app.close() }
-        let names = ReaderHTMLColor.names.keys.sorted()
-        let painted = try await app.evaluate(
+        #expect(try await app.style("delight-message", "color") == intro)
+        #expect(try await app.style("td", "color") == card)
+    }
+
+    private nonisolated static func layered(_ gradient: String, times: Int, _ words: String) -> String {
+        String(repeating: "<div style='background:linear-gradient(\(gradient))'>", count: times) + words
+            + String(repeating: "</div>", count: times)
+    }
+
+    private nonisolated static let veil = (1...8).map { "rgba(0,\($0 * 8),\($0 * 6),.3)" }.joined(separator: ",")
+
+    @Test(
+        arguments: [
+            Page(
+                "gradient page",
+                "<body text='white' style='background:linear-gradient(#004d45,#20354a)'>\(route)</body>"),
+            Page("light gradient", "<body bgcolor='#000'>\(layered("#fff,#eee", times: 1, "Directions"))</body>"),
+            Page(
+                "dark gradients in one box",
+                "<body bgcolor='#fff'>"
+                    + "<div style='background:linear-gradient(rgba(255,255,255,.1),rgba(255,255,255,.2)),"
+                    + "linear-gradient(#000,#111)'>Directions</div></body>"),
+            Page("many layers", "<body bgcolor='#fff' text='#000'>\(layered(veil, times: 24, "Directions"))</body>"),
+        ], [false, true])
+    func gradientsAreJudgedByEverythingTheyShow(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    @Test(arguments: [
+        ("<p style='color:#222'>Directions</p><table bgcolor='#20354a'><tr><td>Map</td></tr></table>", "0 canvases"),
+        ("<body bgcolor='#20354a'>Directions</body>", "1 canvases"),
+    ])
+    func onlyMailWithPageColorsNeedsACanvas(markup: String, canvases: String) async throws {
+        let app = try await BodyWindow(cached: markup, dark: false)
+        defer { app.close() }
+        let made = try await app.evaluate(
             """
             (() => {
-              const pen = document.createElement('canvas').getContext('2d');
-              return '\(names.joined(separator: " "))'.split(' ').map(name => {
-                pen.fillStyle = '#010203';
-                pen.fillStyle = name;
-                return parseInt(pen.fillStyle.slice(1), 16);
-              }).join(' ');
+              const create = document.createElement;
+              let count = 0;
+              document.createElement = name => {
+                if (name === 'canvas') count += 1;
+                return create.call(document, name);
+              };
+              \(PageColors.script)
+              delete document.createElement;
+              return `${count} canvases`;
             })()
             """)
-        #expect(painted.split(separator: " ").map { Int($0) } == names.map { ReaderHTMLColor.names[$0] })
+        #expect(made == canvases)
+    }
+
+    @Test func aNarrowerWindowIsJudgedAgain() async throws {
+        let app = try await BodyWindow(
+            cached: "<style>@media (max-width:400px){.card{background:#111}}</style>"
+                + "\(Self.whitePage)<p class='card'>Directions</p></body>", dark: false)
+        defer { app.close() }
+        #expect(try await app.style("p", "color") == Self.black)
+        app.resize(to: 380)
+        try await app.wait { try await app.style("p", "color") == Self.white }
+        app.resize(to: 640)
+        try await app.wait { try await app.style("p", "color") == Self.black }
     }
 
     private func expectLegibleWords(in page: Page, dark: Bool) async throws {
@@ -319,6 +413,8 @@ private final class BodyWindow {
     }
 
     func setAppearance(dark: Bool) { window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua) }
+
+    func resize(to width: CGFloat) { window.setContentSize(CGSize(width: width, height: 480)) }
 
     func image() throws -> SurfaceImage { try SurfaceImage(host) }
 

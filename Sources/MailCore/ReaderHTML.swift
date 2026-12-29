@@ -71,9 +71,6 @@ private struct ReaderHTMLWriter {
     private var omittedImages = 0
     private var nodes = 0
     private var sheets: ReaderHTMLStyles
-    private var bodies: [ReaderHTMLBody] = []
-    private var defaultTextSurface: ReaderHTMLBody.Surface?
-    private var defaultTextSurfaces: Set<ReaderHTMLBody.Surface> = []
     private lazy var languagePattern = /[a-zA-Z0-9-]{1,63}/
     private lazy var colorPattern = /(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,32})/
     private lazy var fontSizePattern = /[+-]?[1-7]/
@@ -88,15 +85,15 @@ private struct ReaderHTMLWriter {
     mutating func serialize(_ root: xmlNodePtr) -> ReaderHTML? {
         guard visit(root, depth: 0, visibility: .shown), markup.utf8.count <= 2_000_000 else { return nil }
         let text = searchable.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard hasVisibleImage || Self.isReadable(text) else { return nil }
+        guard
+            hasVisibleImage
+                || text.unicodeScalars.contains(where: { scalar in
+                    !scalar.properties.isDefaultIgnorableCodePoint && !scalar.properties.isWhitespace
+                })
+        else { return nil }
         if forDisplay && sheets.hasRules {
             markup = "<div data-reader-body>\(markup)</div>"
         }
-        let bodyRules = bodies.map { body in
-            body.rulesBelowSenderCSS(in: sheets, showingDefaultTextOn: defaultTextSurfaces)
-        }
-        .joined()
-        if !bodyRules.isEmpty { markup = "<style>\(bodyRules)</style>\(markup)" }
         let hasAuthorColors = hasColorAttribute || sheets.hasLightColors
         let shownImages =
             hasAuthorColors && !sheets.hasDarkBackground ? visibleImages : visibleImages.union(darkModeImages)
@@ -104,12 +101,6 @@ private struct ReaderHTMLWriter {
             markup: markup, text: text, images: images,
             invisibleImages: Set(images.indices).subtracting(shownImages), omittedImages: omittedImages,
             hasAuthorColors: hasAuthorColors, hasDarkDesign: sheets.hasDarkBackground)
-    }
-
-    private static func isReadable(_ text: String) -> Bool {
-        text.unicodeScalars.contains { scalar in
-            !scalar.properties.isDefaultIgnorableCodePoint && !scalar.properties.isWhitespace
-        }
     }
 
     private mutating func visit(_ node: xmlNodePtr, depth: Int, visibility: Visibility) -> Bool {
@@ -120,10 +111,7 @@ private struct ReaderHTMLWriter {
             if let content = item.content {
                 let value = String(cString: content)
                 markup += Self.escape(value)
-                if visibility == .shown {
-                    searchable += value
-                    if let surface = defaultTextSurface, Self.isReadable(value) { defaultTextSurfaces.insert(surface) }
-                }
+                if visibility == .shown { searchable += value }
             }
             return true
         }
@@ -144,30 +132,10 @@ private struct ReaderHTMLWriter {
         let block = Self.blocks.contains(tag)
         if block { searchable += " " }
         let element = open(tag, attributes: attributes, style: style, visibility: rendered)
-        let outerSurface = defaultTextSurface
-        defaultTextSurface = surfaceOfDefaultText(in: tag, attributes: attributes, style: style)
-        defer { defaultTextSurface = outerSurface }
         guard children(item.children, head: tag == "head", depth: depth + 1, visibility: rendered) else { return false }
         if let element, !Self.void.contains(element) { markup += "</\(element)>" }
         if block { searchable += " " }
         return true
-    }
-
-    private mutating func surfaceOfDefaultText(
-        in tag: String, attributes: [String: String], style: String
-    ) -> ReaderHTMLBody.Surface? {
-        if tag == "body", forDisplay {
-            let body = ReaderHTMLBody(attributes, style: style)
-            bodies.append(body)
-            return body.hasAttributeColors ? .body : nil
-        }
-        guard let surface = defaultTextSurface else { return nil }
-        let colors = ReaderHTMLStyles.colors(in: style)
-        let isFont = tag == "font" && attributes["color"].flatMap(ReaderHTMLColor.init) != nil
-        let isLink = tag == "a" && attributes["href"].map(Self.validLink) == true
-        if colors.text != nil || isFont || isLink { return nil }
-        let cellFill = Self.tableParts.contains(tag) ? attributes["bgcolor"] : nil
-        return (colors.background ?? cellFill).map { .nested($0) } ?? surface
     }
 
     private static func visibility(
@@ -348,7 +316,6 @@ private struct ReaderHTMLWriter {
         case "role": return ["presentation", "none", "img"].contains(value.lowercased())
         case "class", "title", "aria-label": return value.utf8.count <= 2048
         case "alt": return tag == "img" && value.utf8.count <= 2048
-        case "text": return tag == "body" && ReaderHTMLColor(value) != nil
         default: return presentation(key, value: value, tag: tag)
         }
     }
@@ -364,7 +331,8 @@ private struct ReaderHTMLWriter {
             return UInt(value).map { $0 <= 4096 } ?? false
         case "cellspacing", "cellpadding", "border", "colspan", "rowspan", "span":
             return UInt(value).map { $0 <= 128 } ?? false
-        case "bgcolor", "color":
+        case "text" where tag != "body": return false
+        case "bgcolor", "color", "text":
             return value.wholeMatch(of: colorPattern) != nil
         case "scope": return ["row", "col", "rowgroup", "colgroup"].contains(keyword)
         default: return typography(key, value: value, tag: tag)
@@ -392,7 +360,6 @@ private struct ReaderHTMLWriter {
         "input", "select", "textarea", "datalist", "dialog", "xmp", "plaintext",
     ]
     private static let void: Set<String> = ["hr", "br", "wbr", "img", "col"]
-    private static let tableParts: Set<String> = ["table", "thead", "tbody", "tfoot", "tr", "td", "th"]
     private static let blocks: Set<String> = [
         "div", "p", "section", "article", "aside", "main", "header", "footer", "nav", "address", "center", "blockquote",
         "pre", "figure", "figcaption", "ol", "ul", "li", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "br",
