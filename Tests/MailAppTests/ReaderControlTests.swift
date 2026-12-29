@@ -210,6 +210,71 @@ struct ReaderControlTests {
         _ = try app.checkFocusRing(around: "Collapse all earlier messages")
     }
 
+    @Test(arguments: [324, 380, 680] as [CGFloat])
+    func changingTheHistoryTitleKeepsItsPlace(width: CGFloat) async throws {
+        let thread = try #require(SampleMail.work().first)
+        let app = ReaderSurface(thread, in: try workspace(thread, category: "Travel"), width: width)
+        defer { app.close() }
+        await app.activate()
+        let count = try #require(app.element("\(thread.messages.count - 1) earlier messages"))
+        var titles: [ClosedRange<CGFloat>] = []
+        var places: [HistoryPlace] = []
+        for name in [Self.expandAll, Self.collapseAll, Self.expandAll] {
+            let button = try #require(app.element(name), "\(name) is missing")
+            #expect(button.role == NSAccessibility.Role.button.rawValue)
+            #expect(app.texts(in: button.frame) == [name])
+            #expect(count.frame.maxX < button.frame.minX)
+            let ink = try app.inkRuns(in: button.frame)
+            titles.append(try #require(ink.first).lowerBound...(try #require(ink.last)).upperBound)
+            places.append(HistoryPlace(button: button.frame, ring: try app.checkFocusRing(around: name)))
+            button.press()
+            app.layout()
+        }
+        #expect(places.allSatisfy { $0 == places[0] }, "\(places)")
+        #expect(titles[1].lowerBound < titles[0].lowerBound && titles[2] == titles[0], "\(titles)")
+        #expect(titles.allSatisfy { abs($0.upperBound - (width - 28)) <= 1.5 }, "\(titles)")
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [324, 380, 680] as [CGFloat])
+    func spaceChangesTheHistoryTitleWithoutMovingFocus(width: CGFloat) async throws {
+        let thread = try #require(SampleMail.work().first)
+        let app = ReaderSurface(
+            thread, in: try workspace(thread, category: "Travel"), width: width, reduceMotion: true)
+        defer { app.close() }
+        await app.activate()
+        let count = "\(thread.messages.count - 1) earlier messages"
+        try app.focusContent()
+        for _ in 0..<6 where app.element(count)?.focused != true { try await app.type("\t", 48) }
+        try #require(app.element(count)?.focused == true)
+        try await app.type(" ", 49)
+        #expect(app.element(count)?.focused == true && app.element(count)?.value == "Expanded")
+        try await app.type("\t", 48)
+
+        let area = try #require(app.element(Self.expandAll)).frame.insetBy(dx: -16, dy: 0)
+        var frames: [CGRect] = []
+        for name in [Self.expandAll, Self.collapseAll, Self.expandAll] {
+            let ringBeforeAccessibilityRefresh = try await app.settledFocusRing(in: area)
+            let button = try #require(app.element(name), "\(name) is missing")
+            #expect(button.focused && app.element(count)?.focused == false, "\(name) lost focus")
+            let ring = ringBeforeAccessibilityRefresh
+            let margins = [button.frame.minX - ring.lowerBound, ring.upperBound - button.frame.maxX]
+            #expect(margins.allSatisfy { (0.5...2).contains($0) }, "\(name): ring \(ring) on \(button.frame)")
+            frames.append(button.frame)
+            try await app.type(" ", 49)
+        }
+        #expect(frames.allSatisfy { $0 == frames[0] }, "\(frames)")
+    }
+
+    private nonisolated static let expandAll = "Expand all earlier messages"
+    private nonisolated static let collapseAll = "Collapse all earlier messages"
+
+    private struct HistoryPlace: Equatable {
+        let button: CGRect
+        let ring: CGRect
+    }
+
     @Test(arguments: [1, 2] as [CGFloat])
     func longSendersKeepTheAvatarAtTheTop(scale: CGFloat) throws {
         func avatarTop(_ sender: String) throws -> (top: CGFloat, height: CGFloat) {
@@ -282,6 +347,7 @@ private struct ReaderElement {
     let value: String?
     let help: String?
     let enabled: Bool
+    let focused: Bool
     let frame: CGRect
     let children: [Any]
     private let object: NSObject
@@ -304,6 +370,9 @@ private struct ReaderElement {
         self.value = value as? String ?? (value as? NSNumber)?.stringValue
         help = attribute(#selector(NSAccessibilityProtocol.accessibilityHelp)) as? String
         enabled = (object.value(forKey: "accessibilityEnabled") as? Bool) ?? true
+        focused =
+            object.responds(to: #selector(NSAccessibilityProtocol.isAccessibilityFocused))
+            && object.value(forKey: "accessibilityFocused") as? Bool == true
         frame = host.convert(window.convertFromScreen(screen), from: nil)
         self.object = object
         children = attribute(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [Any] ?? []
@@ -348,6 +417,22 @@ private final class HostedView {
         host.layoutSubtreeIfNeeded()
     }
 
+    func type(_ key: String, _ code: UInt16) async throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            window.sendEvent(
+                try #require(
+                    NSEvent.keyEvent(
+                        with: type, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false,
+                        keyCode: code)))
+        }
+        for _ in 0..<2 {
+            await Task.yield()
+            layout()
+        }
+    }
+
     func close() {
         #expect(!window.isOnScreen)
         window.contentView = nil
@@ -359,9 +444,13 @@ private final class HostedView {
 private struct ReaderSurface {
     private let surface: HostedView
 
-    init(_ thread: MailThread, in workspace: Workspace, width: CGFloat, scale: CGFloat? = nil) {
+    init(
+        _ thread: MailThread, in workspace: Workspace, width: CGFloat, scale: CGFloat? = nil,
+        reduceMotion: Bool = false
+    ) {
         surface = HostedView(
-            ThreadReader(thread: thread, reading: false, replying: false, workspace: workspace),
+            ThreadReader(thread: thread, reading: false, replying: false, workspace: workspace)
+                .environment(\._accessibilityReduceMotion, reduceMotion),
             size: CGSize(width: width, height: 500), scale: scale)
     }
 
@@ -375,7 +464,33 @@ private struct ReaderSurface {
     func checkFocusRing(around name: String) throws -> CGRect {
         try surface.host.checkShapeOfFocusRing(around: try #require(element(name), "\(name) is missing").frame)
     }
+    func focusContent() throws { try #require(surface.window.makeFirstResponder(surface.host)) }
+    func type(_ key: String, _ code: UInt16) async throws { try await surface.type(key, code) }
     func image() throws -> SurfaceImage { try SurfaceImage(surface.host) }
+
+    func settledFocusRing(in area: CGRect) async throws -> ClosedRange<CGFloat> {
+        let steady = 8
+        let deadline = ContinuousClock.now + .seconds(5)
+        var rings: [ClosedRange<CGFloat>] = []
+        while rings.count < steady || Set(rings.suffix(steady)).count > 1 {
+            try #require(
+                rings.count < RunLoop.minimumTurnsBeforeTimeout || ContinuousClock.now < deadline,
+                "The focus ring kept moving: \(rings)")
+            try await Task.sleep(for: .milliseconds(20))
+            layout()
+            let ink = try inkRuns(in: area)
+            rings.append(try #require(ink.first).lowerBound...(try #require(ink.last)).upperBound)
+        }
+        return try #require(rings.last)
+    }
+
+    func texts(in frame: CGRect) -> Set<String> {
+        let target = frame.insetBy(dx: 1, dy: 1)
+        let points = stride(from: target.minY, through: target.maxY, by: 2).flatMap { top in
+            stride(from: target.minX, through: target.maxX, by: 2).map { CGPoint(x: $0, y: top) }
+        }
+        return Set(points.compactMap(surface.element(at:)).flatMap(\.texts))
+    }
 
     var category: ReaderElement {
         get throws {

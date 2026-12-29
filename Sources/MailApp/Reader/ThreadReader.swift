@@ -216,8 +216,12 @@ private struct EarlierMessages: View {
                 .accessibilityValue(visible ? "Expanded" : "Collapsed")
                 .help(visible ? "Hide earlier messages" : "Show earlier messages")
                 Spacer()
-                Button(allExpanded ? "Collapse All" : "Expand All") { history.toggleAll(messages) }
-                    .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
+                Button {
+                    history.toggleAll(messages)
+                } label: {
+                    FixedWidthExpansionTitle(allExpanded: allExpanded)
+                }
+                .accessibilityLabel(allExpanded ? "Collapse all earlier messages" : "Expand all earlier messages")
             }
             .buttonStyle(TextButtonStyle())
             .padding(.vertical, 2)
@@ -226,6 +230,22 @@ private struct EarlierMessages: View {
 
         if visible {
             EarlierMessageList(thread: thread, workspace: workspace, history: $history)
+        }
+    }
+}
+
+private struct FixedWidthExpansionTitle: View {
+    let allExpanded: Bool
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            Group {
+                Text("Expand All")
+                Text("Collapse All")
+            }
+            .hidden()
+            .accessibilityHidden(true)
+            Text(allExpanded ? "Collapse All" : "Expand All")
         }
     }
 }
