@@ -49,6 +49,10 @@ nonisolated struct ReaderInput: Equatable {
                 table { max-width: 100%; }
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
+                /* Any color from the sender wins over this one. The script below records the ink. */
+                :where(:any-link:not(:active)) { color: var(--ink, -webkit-link); }
+                :where(table, thead, tbody, tfoot, tr, td, th):where([bgcolor]) { --ink: var(--bgcolor-ink); }
+                :where(mark) { --ink: #00e; }
                 a:is([data-ring], [tabindex='-1']):focus-visible { outline: none !important; }
                 [data-spill] { outline: 1px solid transparent !important; }
               </style>
@@ -498,6 +502,46 @@ nonisolated struct ReaderInput: Equatable {
             const edges = {sides: words.sides, top: !!needsRoom('top'), bottom: !!needsRoom('bottom')};
             return edges.sides || edges.top || edges.bottom ? {color: backdrop, ...edges} : undefined;
           };
+          // Links that the sender left uncolored take an ink that suits the background behind them. Record it beside
+          // each background, so it inherits and follows the sender’s cascade and media queries. Nothing has to run
+          // again when the width or the appearance changes.
+          const inkOn = backing => {
+            ruler.fillStyle = backing;
+            const light = [1, 3, 5].map(i => parseInt(ruler.fillStyle.slice(i, i + 2), 16) / 255)
+              .map(level => level <= 0.04045 ? level / 12.92 : ((level + 0.055) / 1.055) ** 2.4)
+              .reduce((sum, level, i) => sum + level * [0.2126, 0.7152, 0.0722][i], 0);
+            // Start from the system’s link blues, then lighten or darken them for 5.5:1. On colors in between, that
+            // ends at white or black, which still get 4.5:1.
+            const limit = (least, value, most) => Math.min(most, Math.max(least, value));
+            const tint = limit(0.3419, (5.5 * (light + 0.05) - 0.05 - 0.0722) / 0.9278, 1);
+            const shade = limit(0, ((light + 0.05) / 5.5 - 0.05) / 0.0722, 0.855);
+            return `color(srgb-linear ${light < 0.18 ? [tint, tint, 1].join(' ') : `0 0 ${shade}`})`;
+          };
+          const inks = new Map();
+          const inkFor = ({backgroundColor: color, backgroundImage: image = ''}) => {
+            // Match the text on a background that isn’t one color.
+            if (image.includes('gradient')) return 'currentcolor';
+            if (!color) return '';
+            const alpha = Number(/^rgba.*, ([0-9.]+)\\)$/.exec(color)?.[1] ?? 1);
+            if (alpha < 0.05 || ['transparent', 'inherit', 'initial', 'unset'].includes(color)) return 'inherit';
+            if (alpha < 1 || !CSS.supports('color', color)) return 'currentcolor';
+            if (!inks.has(color)) inks.set(color, inkOn(color));
+            return inks.get(color);
+          };
+          const stylesIn = rules => [...rules].flatMap(rule => rule.style ?? stylesIn(rule.cssRules));
+          const recordInks = () => {
+            const sheets = [...content.querySelectorAll('style')].flatMap(({sheet}) => stylesIn(sheet?.cssRules ?? []));
+            const inline = [...content.querySelectorAll('[style*="background"]')].map(({style}) => style);
+            for (const style of [...sheets, ...inline]) {
+              const [color, image] = ['color', 'image'].map(part => style.getPropertyPriority('background-' + part));
+              style.setProperty('--ink', inkFor(style), color || image);
+            }
+            for (const cell of content.querySelectorAll('[bgcolor]')) {
+              const color = cell.getAttribute('bgcolor').toLowerCase();
+              cell.style.setProperty('--bgcolor-ink', inkFor({backgroundColor: color}));
+            }
+          };
+          if (document.links.length) recordInks();
           const isLightPage = document.body.dataset.canvas === 'light';
           let previous;
           const measure = () => {
