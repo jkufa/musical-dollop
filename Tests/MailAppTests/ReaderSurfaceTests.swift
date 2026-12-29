@@ -13,6 +13,7 @@ struct ReaderSurfaceTests {
         let markup: String
         var canvas: SampledColor?
         var corner: SampledColor?
+        var marginInDarkMode: SampledColor?
 
         static let all = [
             Letter(testDescription: "unstyled", markup: "<p>Proofs</p><p><a href='https://example.org'>Map</a></p>"),
@@ -25,7 +26,7 @@ struct ReaderSurfaceTests {
                 corner: .gray(0)),
             Letter(
                 testDescription: "text color", markup: "<p style='color:#111111'>Proofs</p>",
-                canvas: .gray(255), corner: .gray(255)),
+                canvas: .gray(255), corner: .gray(255), marginInDarkMode: .gray(255)),
             Letter(
                 testDescription: "newsletter",
                 markup: "<body style='background:#f4f4f4; color:#111111; padding:20px'>Proofs</body>",
@@ -46,8 +47,10 @@ struct ReaderSurfaceTests {
             let canvas = image.color(at: CGPoint(x: page.maxX - 8, y: page.midY))
             let corner = image.color(at: CGPoint(x: page.minX + 8, y: page.minY + 8))
             let surface = app.listSurface(in: image)
+            let margin = dark ? letter.marginInDarkMode : nil
             return canvas == letter.canvas ?? surface && corner == letter.corner ?? surface
-                && image.color(at: CGPoint(x: page.maxX + 8, y: page.midY)) == surface
+                && image.color(at: CGPoint(x: page.maxX + 8, y: page.midY)) == margin ?? surface
+                && image.color(at: CGPoint(x: page.maxX + 16, y: page.midY)) == surface
         }
     }
 

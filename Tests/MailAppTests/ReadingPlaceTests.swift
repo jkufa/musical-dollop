@@ -239,6 +239,39 @@ struct ReadingPlaceTests {
         }
     }
 
+    @Test(arguments: [VerticalEdge?.none, .bottom])
+    func aLightPageKeepsItsPlaceInTheDark(edge: VerticalEdge?) async throws {
+        let app = try await ReadingWindow(size: Self.narrow, threads: [.lightHTML])
+        defer { app.close() }
+        app.app.window.appearance = NSAppearance(named: .aqua)
+        try await app.settle { app.end > 3_000 }
+        let end = app.end
+        app.scroll(to: edge == .bottom ? end : try await app.markTopFromPage() - 100)
+        let place = try await app.markTopInWindow()
+        for (name, margins) in [(NSAppearance.Name.darkAqua, CGFloat(2)), (.aqua, 0), (.darkAqua, 2)] {
+            app.app.window.appearance = NSAppearance(named: name)
+            try await app.settle { app.end == end + margins * MailTheme(density: .comfortable).pageMargin }
+            if edge == .bottom {
+                #expect(abs(app.offset - app.end) <= 1)
+            } else {
+                #expect(try await abs(app.markTopInWindow() - place) <= 0.5, "\(name.rawValue)")
+            }
+        }
+        let placeInTheDark = try await app.markTopInWindow()
+        for command in Self.changesWhileReplying {
+            let height = app.end
+            app.workspace.run(command)
+            try await app.settle { command != .zen || app.end != height }
+            guard app.workspace.space == .work else { continue }
+            try await app.settle { app.end > 3_000 }
+            if edge == .bottom {
+                #expect(abs(app.offset - app.end) <= 1, "\(command)")
+            } else {
+                #expect(try await abs(app.markTopInWindow() - placeInTheDark) <= 0.5, "\(command)")
+            }
+        }
+    }
+
     @Test(arguments: [false, true], [VerticalEdge?.none, .bottom])
     func aReplyBelowAWrappedSubjectStaysPutAcrossSpaces(html: Bool, edge: VerticalEdge?) async throws {
         let first = html ? MailThread.longHTML : .long(markedLine: 30)
@@ -699,7 +732,13 @@ extension MailThread {
             latest: messages[earlier])
     }
 
-    fileprivate static var longHTML: MailThread {
+    fileprivate static var longHTML: MailThread { html() }
+
+    fileprivate static var lightHTML: MailThread {
+        html(before: "<div style=\"color: #111111\">Notes", after: "<div>Until Saturday</div></div>")
+    }
+
+    private static func html(before: String = "", after: String = "") -> MailThread {
         let body = proseThenShortLines(markedLine: 30).map { line in
             line == ReadingWindow.mark
                 ? "<p id=\"mark\">Mark</p>" : "<p>\(line)</p>"
@@ -707,7 +746,8 @@ extension MailThread {
         return MailThread(
             id: 1, subject: "Paper", preview: "", unread: false,
             latest: MailMessage(
-                id: 1, sender: "Ari", address: "ari@example.com", timestamp: "", body: .html(body.joined())))
+                id: 1, sender: "Ari", address: "ari@example.com", timestamp: "",
+                body: .html(before + body.joined() + after)))
     }
 }
 

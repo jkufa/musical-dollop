@@ -22,6 +22,7 @@ struct HTMLMessage: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: document.height)
                     .background { ReadingMark(message: message.id, landmarks: document.landmarks) }
+                    .modifier(PageMargin(edges: document.crowdedEdges))
             }
         }
     }
@@ -49,6 +50,28 @@ struct HTMLMessage: View {
                     .fixedSize()
             }
         }
+    }
+}
+
+private struct PageMargin: ViewModifier {
+    let edges: PageEdges?
+    @Environment(\.mailTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        let edges = colorScheme == .dark ? edges : nil
+        let insets = edges?.insets(theme.pageMargin) ?? EdgeInsets()
+        content
+            .padding(.top, insets.top)
+            .padding(.bottom, insets.bottom)
+            .background {
+                if let color = edges?.color {
+                    Color(page: color)
+                        .padding(.leading, -insets.leading)
+                        .padding(.trailing, -insets.trailing)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 

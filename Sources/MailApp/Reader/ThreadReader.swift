@@ -11,6 +11,7 @@ struct ThreadReader: View {
     @State private var history = ThreadHistory()
     @State private var position = ReadingPosition()
     @Environment(\.mailTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -38,7 +39,8 @@ struct ThreadReader: View {
             .onChange(of: replying, initial: true) { _, replying in position.replying = replying }
             .onChange(of: conversation, initial: true) { _, conversation in recordPlaces(in: conversation) }
             .onAppear { reopen(with: proxy) }
-            .onChange(of: reading) { position.measureForZenTransition() }
+            .onChange(of: reading) { position.measureForTransition() }
+            .onChange(of: colorScheme) { position.measureForTransition() }
             .onChange(of: focusTarget) { showFocusTarget(with: proxy) }
             .onChange(of: asks) {
                 guard let workspace else { return }
