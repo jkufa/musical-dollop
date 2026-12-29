@@ -79,7 +79,7 @@ struct ContrastLinkTests {
         window.model.state.increasedContrast = true
         try await window.settle()
         let pane = try #require(window.panes.first)
-        let example = NSHostingView(rootView: DesignToast("Settled", action: "Undo settle") {}).fittingSize
+        let example = NSHostingView(rootView: DesignToast("Settled", action: "Undo settle") { () }).fittingSize
         let padding = (pane.bounds.height - example.height) / 2
         let dismiss = CGPoint(x: padding + example.width - 28, y: pane.bounds.midY)
         try window.click(dismiss, in: pane)
