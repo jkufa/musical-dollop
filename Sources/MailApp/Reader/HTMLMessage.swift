@@ -275,7 +275,7 @@ final class MessageWebView: WKWebView {
 final class LinkRing: NSView {
     struct Shape {
         let box: CGRect
-        let topInset, bottomInset: CGFloat
+        let topInset, bottomInset, corner: CGFloat
 
         var isInset: Bool { topInset > 0 || bottomInset > 0 }
         var ringed: CGRect {
@@ -303,19 +303,19 @@ final class LinkRing: NSView {
         guard !shapes.isEmpty else { return }
         setAccessibilityElement(false)
         frame = shapes.reduce(CGRect.null) { $0.union($1.box) }.insetBy(dx: -Self.margin, dy: -Self.margin).integral
-        func path(outside gap: CGFloat, of boxes: [CGRect]) -> CGPath {
+        func path(outside gap: CGFloat, of boxes: [(edge: CGRect, corner: CGFloat)]) -> CGPath {
             boxes.reduce(into: CGMutablePath()) { path, box in
                 let edge = backingAlignedRect(
-                    box.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
+                    box.edge.offsetBy(dx: -frame.minX, dy: -frame.minY), options: .alignAllEdgesNearest
                 ).insetBy(dx: -gap, dy: -gap)
-                let corner = radius > 0 ? min(radius + gap, edge.width / 2, edge.height / 2) : 0
+                let corner = min(box.corner, edge.width / 2, edge.height / 2)
                 path.addRoundedRect(in: edge, cornerWidth: corner, cornerHeight: corner)
             }
         }
-        let link = path(outside: Self.gap, of: shapes.map(\.ringed))
+        let link = path(outside: Self.gap, of: shapes.map { ($0.ringed, $0.corner) })
         let ring = link.copy(strokingWithWidth: 2 * Self.width, lineCap: .round, lineJoin: .round, miterLimit: 0)
             .subtracting(link)
-        let buttons = shapes.filter(\.isInset).map(\.box)
+        let buttons = shapes.filter(\.isInset).map { (edge: $0.box, corner: radius) }
         ringOverButtons = buttons.isEmpty ? nil : ring.intersection(path(outside: Self.smoothedEdge, of: buttons))
         self.ring = ring
         needsDisplay = true
