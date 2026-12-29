@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct WindowControlTests {
-    private static let small = CGSize(width: 910, height: 550)
+    nonisolated private static let small = CGSize(width: 910, height: 550)
     private static let longCategory = "Reservation changes and upcoming international journeys"
     private static let readerTools = [
         "Enter Zen Mode", "Reply", "Reply all", "Settle", "Change category…", "Ask Delight", "More Actions",
@@ -156,6 +156,55 @@ struct WindowControlTests {
         await app.settle()
         let ring = try app.checkFocusRing(around: name)
         #expect(ring.minX >= (zen ? 72 : 0) && ring.maxX <= (zen ? Self.small.width : 188))
+    }
+
+    @Test(arguments: [true, false], [(CGSize(width: 1220, height: 780), 390), (small, 285)] as [(CGSize, CGFloat)])
+    func listHeadingsLeaveRoomInsideTheirFocusRings(sidebar: Bool, layout: (size: CGSize, list: CGFloat)) async throws {
+        let app = ControlWindow(size: layout.size)
+        defer { app.close() }
+        try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
+        if !sidebar { app.workspace.run(.sidebar) }
+        app.setList(layout.list)
+        app.activate()
+        #expect(app.panes.first?.width == layout.list)
+        func check(_ title: String) async throws {
+            await app.settle()
+            let heading = try #require(app.controls.last { $0.name == title }, "\(title) is missing").frame
+            let ring = try app.checkFocusRing(in: heading)
+            #expect(ring.minX >= (sidebar ? 188 : 72) && ring.minY >= 0 && ring.maxY <= 48, "\(title): \(ring)")
+        }
+        try await check("Focus")
+        for mailbox in [Mailbox.allMail, .drafts, .outbox, .reminders] {
+            app.workspace.choose(mailbox)
+            try await check(mailbox.displayName)
+        }
+        app.workspace.chooseCategory(Self.longCategory)
+        try await check(Self.longCategory)
+    }
+
+    @Test func aHeadingsRoomierFocusRingTakesNoClicksFromItsNeighbors() async throws {
+        func click(_ name: String, at edge: (CGRect) -> CGFloat) async throws -> Workspace {
+            let app = ControlWindow(size: Self.small)
+            defer { app.close() }
+            try app.workspace.saveCategory(Self.longCategory, appearance: .suggested(for: "Travel"))
+            app.workspace.run(.sidebar)
+            app.workspace.chooseCategory(Self.longCategory)
+            app.setList(285)
+            app.activate()
+            await app.settle()
+            let frame = try app.frame(name)
+            try await app.click(at: CGPoint(x: edge(frame), y: frame.midY))
+            return app.workspace
+        }
+        let density = Workspace().density
+        let sidebar = try await click("Show sidebar") { $0.maxX - 1 }
+        #expect(sidebar.sidebar && !sidebar.palette)
+        let rows = try await click("Use compact rows") { $0.minX + 1 }
+        #expect(rows.density != density && !rows.palette)
+        for edge in [{ $0.minX + 1 }, { $0.maxX - 1 }] as [(CGRect) -> CGFloat] {
+            let heading = try await click(Self.longCategory, at: edge)
+            #expect(heading.palette && !heading.sidebar && heading.density == density)
+        }
     }
 
     @Test func aHiddenSidebarLeavesTheAccessibilityTree() {
@@ -415,6 +464,12 @@ private struct ControlWindow {
         }
     }
 
+    func click(at point: CGPoint) async throws {
+        window.drawUnseen()
+        try window.press(at: point)
+        await settle()
+    }
+
     func tabStops(backward: Bool) async throws -> [String] {
         let table = try #require(views(ConversationTable.self).first)
         try #require(window.makeFirstResponder(table))
@@ -436,7 +491,11 @@ private struct ControlWindow {
     }
 
     func checkFocusRing(around name: String) throws -> CGRect {
-        try host.checkShapeOfFocusRing(around: host.convert(try frame(name), from: nil))
+        try checkFocusRing(in: frame(name))
+    }
+
+    func checkFocusRing(in frame: CGRect) throws -> CGRect {
+        try host.checkShapeOfFocusRing(around: host.convert(frame, from: nil))
     }
 
     func setList(_ width: CGFloat) {

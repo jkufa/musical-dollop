@@ -455,6 +455,9 @@ private struct ConversationList: View {
                 }
                 .frame(height: theme.toolTarget)
                 .contentShape(.rect)
+                .padding(.leading, 5).padding(.trailing, 4)
+                .contentShape(.focusEffect, RoundedRectangle(cornerRadius: 6).inset(by: 2))
+                .padding(.leading, -5).padding(.trailing, -4)
             }
             .buttonStyle(.plain)
             .help("\(workspace.sectionTitle)\nJump to section (\(MailCommand.jump.shortcut))")
