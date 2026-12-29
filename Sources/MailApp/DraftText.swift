@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DraftText: NSViewRepresentable {
     let editor: DraftEditor
+    let opens: Bool
     let covered: Bool
     @Environment(\.mailTheme) private var theme
 
@@ -11,7 +12,7 @@ struct DraftText: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> BodyScroll {
-        BodyScroll(editor, delegate: context.coordinator)
+        BodyScroll(editor, opens: opens, delegate: context.coordinator)
     }
 
     func updateNSView(_: BodyScroll, context _: Context) {
@@ -22,10 +23,12 @@ struct DraftText: NSViewRepresentable {
 
     final class BodyScroll: NSScrollView {
         private let editor: DraftEditor
+        private let opens: Bool
         private weak var textDelegate: Coordinator?
 
-        init(_ editor: DraftEditor, delegate: Coordinator) {
+        init(_ editor: DraftEditor, opens: Bool, delegate: Coordinator) {
             self.editor = editor
+            self.opens = opens
             textDelegate = delegate
             super.init(frame: .zero)
             drawsBackground = false
@@ -47,7 +50,7 @@ struct DraftText: NSViewRepresentable {
             let text = editor.bodyView
             guard documentView !== text else { return }
             text.delegate = textDelegate
-            text.focusOnOpen = editor.draft.threadID != nil || !editor.draft.recipient.isEmpty
+            text.focusOnOpen = opens
             documentView = text
             text.setFrameSize(NSSize(width: contentSize.width, height: text.frame.height))
         }

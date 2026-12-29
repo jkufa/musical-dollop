@@ -18,9 +18,11 @@ struct WindowKeys: NSViewRepresentable {
     final class KeyMonitor: NSView {
         var workspace: Workspace
         private var monitor: Any?
+        private weak var shown: SpaceSession?
         private weak var previousFocus: NSView?
         private var previousSelection: NSRange?
         private var showingPalette = false
+        private weak var paletteSession: SpaceSession?
         private var wasZen = false
         private var searchBeforePalette = 0
         private var opening: OpeningField?
@@ -48,7 +50,7 @@ struct WindowKeys: NSViewRepresentable {
             setEditingText(text?.isEditable == true)
             guard !workspace.zen, !workspace.palette else { return }
             if workspace.searchOpen, let draft = workspace.editor, responder === draft.bodyView {
-                workspace.session.placeBeforeSearch = DraftPlace(draft: draft, view: draft.bodyView)
+                workspace.session.placeBeforeSearch = DraftPlace(draft: draft)
             }
             focusOutsideZen = text?.isFieldEditor == true ? nil : responder as? NSView
         }
@@ -62,16 +64,21 @@ struct WindowKeys: NSViewRepresentable {
             showingPalette = visible
             if visible {
                 wasZen = zen
+                paletteSession = workspace.session
                 searchBeforePalette = workspace.session.searchRequest
                 let text = window.firstResponder as? NSTextView
                 let owner: AnyObject? = text?.isFieldEditor == true ? text?.delegate : window.firstResponder
                 previousFocus = owner as? NSView
                 previousSelection = text?.selectedRange()
             } else {
-                if searchBeforePalette != workspace.session.searchRequest {
-                    workspace.session.placeBeforeSearch = workspace.placeBeforePalette
+                let changedSpace = paletteSession !== workspace.session
+                if !changedSpace, searchBeforePalette != workspace.session.searchRequest {
+                    workspace.session.placeBeforeSearch = workspace.place(for: workspace.focusBeforePalette)
                 }
-                if opening != nil, previousFocus is ConversationTable { previousFocus = nil }
+                let opensField = opening != nil || workspace.session.openingField != nil
+                if opensField && previousFocus is ConversationTable || changedSpace && previousSelection != nil {
+                    previousFocus = nil
+                }
                 if wasZen == zen, let previousFocus, previousFocus.window === window {
                     window.makeFirstResponder(previousFocus)
                     if let previousSelection, let editor = (previousFocus as? NSTextField)?.currentEditor() {
@@ -89,6 +96,19 @@ struct WindowKeys: NSViewRepresentable {
                 previousFocus = nil
                 previousSelection = nil
             }
+        }
+
+        private func followSession() {
+            guard shown !== workspace.session || !workspace.onScreen else { return }
+            opening = nil
+            finishFocusTransfer()
+            shown = workspace.session
+        }
+
+        private static func activeMonitor(in view: NSView?) -> KeyMonitor? {
+            guard let view else { return nil }
+            if let monitor = view as? KeyMonitor { return monitor.workspace.onScreen ? monitor : nil }
+            return view.subviews.lazy.compactMap { activeMonitor(in: $0) }.first
         }
 
         private var pendingReply: OpeningField? {
@@ -130,7 +150,7 @@ struct WindowKeys: NSViewRepresentable {
                 let focusedElsewhere =
                     window.firstResponder is ConversationTable || window.firstResponder is NSTextView
                 if !field.waiting, event.dependsOnEditing || focusedElsewhere { return false }
-                if field.control.currentEditor() != nil || window.makeFirstResponder(field.control) {
+                if field.control.currentEditor() != nil || field.takeFocus() {
                     field.waiting = false
                     return false
                 }
@@ -166,11 +186,12 @@ struct WindowKeys: NSViewRepresentable {
             responder = window?.publisher(for: \.firstResponder).sink { [weak self] in self?.trackFocus($0) }
             endEditing = nil
             guard window != nil else { return }
+            shown = workspace.session
             endEditing = NotificationCenter.default.publisher(for: NSText.didEndEditingNotification).sink {
                 [weak self] note in
                 guard let self, let text = note.object as? NSTextView, text.window === window,
                     let field = text.delegate as? NSTextField, workspace.searchOpen,
-                    workspace.session.placeBeforeSearch?.view === field
+                    let root = window?.contentView, workspace.session.placeBeforeSearch?.field(in: root) === field
                 else { return }
                 workspace.session.placeBeforeSearch?.selection = text.selectedRange()
             }
@@ -182,6 +203,15 @@ struct WindowKeys: NSViewRepresentable {
 
         func filter(_ event: NSEvent) -> NSEvent? {
             guard let window, window === event.window else { return event }
+            followSession()
+            if workspace.onScreen, self.window === window { return respond(to: event, in: window) }
+            guard let next = Self.activeMonitor(in: window.contentView) else {
+                return event.type == .keyDown ? nil : event
+            }
+            return next.filter(event)
+        }
+
+        private func respond(to event: NSEvent, in window: NSWindow) -> NSEvent? {
             trackOpeningField()
             guard event.type == .keyDown else {
                 if workspace.searchOpen, !workspace.palette {
@@ -213,10 +243,16 @@ struct WindowKeys: NSViewRepresentable {
             setEditingText(editing)
             let composing =
                 editor is DraftText.BodyView
-                || (event.keyCode == 36 && workspace.editor?.editingHeader == true
-                    && !searchHasFocus(in: window, layout: false))
+                || (event.keyCode == 36 && editsHeader(in: window) && !searchHasFocus(in: window, layout: false))
             let handled = handle(event, editing: editing, composing: composing)
             return handled ? nil : event
+        }
+
+        private func editsHeader(in window: NSWindow) -> Bool {
+            guard let draft = workspace.editor else { return false }
+            guard !draft.editingHeader, let root = window.contentView else { return draft.editingHeader }
+            let field = (window.firstResponder as? NSTextView)?.delegate as? NSTextField
+            return field.flatMap { FieldAnchor.header(of: $0, in: root) }?.draft == draft.id
         }
 
         private func showPaletteField(in window: NSWindow) {
@@ -228,8 +264,9 @@ struct WindowKeys: NSViewRepresentable {
             let session = workspace.session
             let wasInZen = session.zen
             guard workspace.handleKey(event, editing: editing, composing: composing) else { return false }
-            guard workspace.session === session else {
-                opening = nil
+            guard workspace.session === session, workspace.onScreen else {
+                followSession()
+                trackOpeningField()
                 return true
             }
             if !wasInZen, session.zen { finishFocusTransfer() }
@@ -263,6 +300,8 @@ extension NSEvent {
 }
 
 extension Workspace {
+    fileprivate var onScreen: Bool { accounts?.current.map { $0 === self } ?? true }
+
     private func dismiss() -> Bool {
         if palette {
             if step == nil || step == .suggestions { togglePalette() } else { showPalette() }

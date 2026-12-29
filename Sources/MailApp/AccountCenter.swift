@@ -264,9 +264,12 @@ final class AccountCenter {
 
     func select(_ workspace: Workspace) {
         guard !isPreview || workspaces.contains(where: { $0 === workspace }) else { return }
-        if current !== workspace { current?.library.save() }
         workspace.undoDelay = undoDelay
+        guard current !== workspace else { return }
+        current?.rememberFocus()
+        current?.library.save()
         current = workspace
+        workspace.returnFocus()
     }
 
     func show(_ section: SettingsSection) {

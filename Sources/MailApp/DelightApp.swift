@@ -134,7 +134,7 @@ public struct MailScene: Scene {
     public var body: some Scene {
         @Bindable var accounts = accounts
         Window("Delight", id: "inbox") {
-            if let workspace {
+            CurrentAccount(accounts: accounts) { workspace in
                 MailWindow(workspace: workspace)
                     .id(ObjectIdentifier(workspace))
                     .sheet(isPresented: $accounts.presented) { AccountsView(accounts: accounts) }
@@ -151,7 +151,7 @@ public struct MailScene: Scene {
                         NSApp.setActivationPolicy(.regular)
                         NSApp.activate()
                     }
-            } else {
+            } empty: {
                 ProgressView("Opening mail…")
                     .frame(minWidth: 910, maxWidth: .infinity, minHeight: 550, maxHeight: .infinity)
                     .task {
@@ -251,6 +251,20 @@ public struct MailScene: Scene {
             .keyboardShortcut("z")
         } else {
             menuItem(.undo)
+        }
+    }
+}
+
+struct CurrentAccount<Content: View, Empty: View>: View {
+    let accounts: AccountCenter
+    @ViewBuilder let content: (Workspace) -> Content
+    @ViewBuilder let empty: () -> Empty
+
+    var body: some View {
+        if let workspace = accounts.current {
+            content(workspace)
+        } else {
+            empty()
         }
     }
 }
