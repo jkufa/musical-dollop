@@ -544,10 +544,11 @@ private struct ReaderPane: View {
             .padding(.leading, workspace.zen ? 84 : 11)
             .padding(.trailing, 13)
             .frame(height: theme.toolbarHeight)
-            .background(.background)
             Divider()
             content.id(workspace.space).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(.background)
+        .backgroundStyle(theme.colors.listBackground)
         .modifier(ViewedAfterPause(workspace: workspace))
     }
 
