@@ -144,10 +144,8 @@ final class MessageWebView: WKWebView {
               }
             }
             // An empty box can hide a preheader this way, so leave it alone and find out whether WebKit skips the link.
-            // The scrolling is undone before anything is drawn. Past a limit, the remaining links stay reachable.
-            let checksLeft = 500;
+            // Restore each scroll position before the next paint.
             function isSkipped(link) {
-              if (checksLeft <= 0) return false;
               const scrolled = [];
               for (let parent = link.parentElement; parent; parent = parent.parentElement) {
                 scrolled.push([parent, parent.scrollLeft, parent.scrollTop]);
@@ -158,8 +156,8 @@ final class MessageWebView: WKWebView {
                 .flatMap(({left, right, top, bottom}) =>
                   [left + 1, (left + right) / 2, right - 1].map(x => [x, (top + bottom) / 2]))
                 .filter(([x, y]) => x >= 0 && x < innerWidth && y >= 0 && y < innerHeight);
-              const isHit = ([x, y]) => checksLeft-- <= 0 ||
-                document.elementsFromPoint(x, y).some(element => link.contains(element) && isVisible(element));
+              const isHit = ([x, y]) => document.elementsFromPoint(x, y)
+                .some(element => link.contains(element) && isVisible(element));
               const result = points.length > 0 && !points.some(isHit);
               for (const [parent, left, top] of scrolled) {
                 if (parent.scrollLeft !== left) parent.scrollLeft = left;
@@ -168,7 +166,7 @@ final class MessageWebView: WKWebView {
               return result;
             }
             const links = [...document.links];
-            const unclipped = links.map(link => {
+            const visible = links.map(link => {
               if (!isVisible(link)) return false;
               const clip = clipFor(link.parentElement);
               const shown = [...link.getClientRects()].some(box =>
@@ -187,8 +185,27 @@ final class MessageWebView: WKWebView {
               box.style.outlineOffset = Math.ceil(reach) + 'px';
             });
             window.hasOneAxisClip = [...clips.values()].some(clip => clip.boxes.length);
-            const visible = links.map((link, i) => unclipped[i] &&
-              !(clipFor(link.parentElement).boxes.some(box => box.isEmpty) && isSkipped(link)));
+            // Yield to WebKit between groups of hit tests. WebKit can throttle timers in offscreen messages.
+            const nextTurn = () => new Promise(resolve => {
+              const {port1, port2} = new MessageChannel();
+              port1.onmessage = () => {
+                port1.close();
+                port2.close();
+                resolve();
+              };
+              port2.postMessage(null);
+            });
+            const scan = window.linkScan = {};
+            let resumed = performance.now();
+            for (const [i, link] of links.entries()) {
+              if (!visible[i] || !clipFor(link.parentElement).boxes.some(box => box.isEmpty)) continue;
+              if (performance.now() - resumed >= 8) {
+                await nextTurn();
+                if (window.linkScan !== scan) return null;
+                resumed = performance.now();
+              }
+              if (isSkipped(link)) visible[i] = false;
+            }
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;
@@ -197,6 +214,7 @@ final class MessageWebView: WKWebView {
             return visible.includes(true);
             """
         callAsyncJavaScript(script, in: nil, in: .defaultClient) { [weak self] result in
+            if case .success(is NSNull) = result { return }
             self?.hasVisibleLink = (try? result.get()) as? Bool == true
         }
     }

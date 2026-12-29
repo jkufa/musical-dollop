@@ -347,6 +347,21 @@ extension HotkeyTests {
     private nonisolated static let preheader = EdgeLink.link(text: "Preheader")
     private nonisolated static let scroller = "display:inline-block; width:120px; overflow:auto; white-space:nowrap"
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func tabSkipsAllThePreviewsInALongNewsletter() async throws {
+        let preview = "<div style='height:0;overflow:clip visible'>\(Self.preheader)</div>"
+        let app = try TestWindow.showing(String(repeating: preview, count: 200) + "<p>\(EdgeLink.link())</p>")
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let stops = try await body.callAsyncJavaScript(
+            "return [...document.links].filter(link => link.tabIndex >= 0).map(link => link.textContent)",
+            contentWorld: .defaultClient)
+        #expect(stops as? [String] == ["Contact sheet"])
+        try await app.tabInto(body)
+        try await app.waitForLink("Contact sheet", in: body)
+    }
+
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [
