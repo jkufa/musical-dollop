@@ -188,8 +188,50 @@ nonisolated struct ReaderInput: Equatable {
           const elements = [...content.querySelectorAll('*')];
           const interval = Math.ceil(elements.length / \(Landmarks.limit));
           const landmarks = elements.filter((_, index) => index % interval === 0);
+          // Make room for labels below their line box. Fit our table scrollers before
+          // measuring the outer column, so it sees the final height of each table.
+          const tables = [...content.querySelectorAll('delight-table')];
+          const expanded = new Set();
+          const heightForLinks = region => {
+            if (region.scrollHeight <= region.clientHeight) return 0;
+            const top = region.getBoundingClientRect().top - region.scrollTop;
+            const edge = top + region.clientHeight;
+            let bottom = edge;
+            for (const link of region.querySelectorAll('a[href]')) {
+              if (!link.checkVisibility({visibilityProperty: true, opacityProperty: true})) continue;
+              let bounds = {top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity};
+              for (let parent = link.parentElement; parent !== region; parent = parent.parentElement) {
+                const area = crop(parent);
+                if (area) bounds = intersection(bounds, area);
+              }
+              for (const box of boxesOf(link)) {
+                const label = intersection(box, bounds);
+                // Keep a large empty gap on the scroller. Tab reveals those links.
+                if (label.top <= edge + innerWidth && label.left < label.right && label.top < label.bottom) {
+                  bottom = Math.max(bottom, label.bottom);
+                }
+              }
+            }
+            if (bottom <= edge) return 0;
+            const bar = region.offsetHeight - region.clientHeight;
+            return Math.min(region.scrollHeight, Math.ceil(bottom - top)) + bar;
+          };
+          const fit = regions => {
+            const heights = regions.map(heightForLinks);
+            regions.forEach((region, i) => {
+              if (!heights[i]) return;
+              region.style.minHeight = heights[i] + 'px';
+              expanded.add(region);
+            });
+          };
           let previous;
           const measure = () => {
+            for (const region of expanded) region.style.minHeight = '';
+            expanded.clear();
+            if (document.links.length) {
+              fit(tables);
+              fit([content]);
+            }
             const box = content.getBoundingClientRect();
             const height = Math.ceil(box.height);
             const tops = landmarks.map(element => element.getBoundingClientRect().top - box.top);
@@ -201,7 +243,7 @@ nonisolated struct ReaderInput: Equatable {
           // An image or a width change can push a link past its box without resizing the message.
           let pending = false;
           const recheck = event => {
-            if (pending || !document.links.length || (event.type === 'resize' && !window.needsLinkLayout)) return;
+            if (pending || !document.links.length || (event.type === 'resize' && !window.hasOneAxisClip)) return;
             pending = true;
             setTimeout(() => {
               pending = false;
@@ -211,6 +253,7 @@ nonisolated struct ReaderInput: Equatable {
           };
           document.addEventListener('load', recheck, true);
           window.addEventListener('resize', recheck);
+          matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recheck);
           new ResizeObserver(measure).observe(content);
           measure();
         })();

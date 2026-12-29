@@ -209,6 +209,9 @@ extension HotkeyTests {
             EdgeLink("table", "<p>Proofs</p><table><tr><td>\(lastLink)</td></tr></table>"),
             EdgeLink("horizontal scroll bar", "<div style='width:1200px'>Proofs</div>\(lastLink)"),
             EdgeLink("wide table", "<table style='width:1200px'><tr><td>\(lastLink)</td></tr></table>"),
+            EdgeLink(
+                "table in a short box",
+                "<div style='height:24px'><table><tr><td>\(lastLink)</td></tr></table></div>"),
         ], [false, true])
     func theLastLinkCanExtendBelowItsLine(link: EdgeLink, backward: Bool) async throws {
         let app = try TestWindow.showing(link.markup)
@@ -222,19 +225,38 @@ extension HotkeyTests {
         #expect(try await body.showsWholeLabel(of: "Contact sheet"))
     }
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
+    func aTallLinkAtTheEndFillsTheNarrowReader(backward: Bool) async throws {
+        let button = EdgeLink.link("display:block; padding-top:520px")
+        let app = try TestWindow.showing("<div style='height:24px'>\(button)</div>")
+        defer { app.close() }
+        app.window.setContentSize(NSSize(width: 910, height: 960))
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView && body.bounds.width < 490 }
+        #expect(body.bounds.height > 520)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink("Contact sheet", in: body)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+    }
+
     @Test
     func roomForTheLastLinkTracksItsLabelWhenResizing() async throws {
         let app = try TestWindow.showing(
-            "<style>@media(max-width:500px) { span { padding-top:0 !important } }</style>\(Self.lastLink)")
+            """
+            <style>@media(min-width:500px) { span { padding-top:0 !important } }</style>
+            <div style="height:30px;overflow:auto"><div style="height:500px"></div>\(EdgeLink.link(text: "More"))</div>
+            \(Self.lastLink)
+            """)
         defer { app.close() }
         app.window.appearance = NSAppearance(named: .aqua)
         let body = try await app.loadedBody()
-        try await app.until { body.bounds.width > 500 && body.bounds.height > 60 }
+        try await app.until { body.bounds.width > 500 && body.bounds.height < 75 }
         for width in [910, 1220] {
             app.window.setContentSize(NSSize(width: width, height: 720))
             try await app.until {
                 (body.bounds.width > 500) == (width == 1220)
-                    && (width == 1220 ? body.bounds.height > 60 : body.bounds.height < 40)
+                    && (width == 1220 ? body.bounds.height < 75 : body.bounds.height > 90)
             }
             #expect(try await body.showsWholeLabel(of: "Contact sheet"))
         }
