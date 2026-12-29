@@ -108,6 +108,9 @@ package struct DesignCatalog {
             DesignMeasure(
                 name: "readerInset", usage: "Edge of the reader", value: theme.readerInset, kind: .spacing),
             DesignMeasure(
+                name: "pageMargin", usage: "Extra room around light mail in dark mode", value: theme.pageMargin,
+                kind: .spacing),
+            DesignMeasure(
                 name: "toastBottomInset", usage: "Below a toast, clear of the composer", value: theme.toastBottomInset,
                 kind: .spacing),
             DesignMeasure(
