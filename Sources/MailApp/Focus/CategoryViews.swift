@@ -184,6 +184,7 @@ struct FilterChoices: View {
 struct ReaderCategory: View {
     let workspace: Workspace
     let thread: MailThread
+    @FocusState private var focused: Bool
     @Environment(\.mailTheme) private var theme
 
     var body: some View {
@@ -202,10 +203,16 @@ struct ReaderCategory: View {
         .menuStyle(.button)
         .buttonStyle(ReaderCategoryStyle())
         .menuIndicator(.hidden)
+        .focused($focused)
+        .focusEffectDisabled()
         .disabled(editing)
         .accessibilityLabel("Category")
         .accessibilityValue(name ?? "Uncategorized")
         .help(help(name, editing: editing))
+        .background {
+            FittedFocusRing(focused: focused).padding(-FittedFocusRing.outset)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
         .frame(maxWidth: theme.categoryWidth, alignment: .trailing)
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -244,7 +251,33 @@ struct ReaderCategoryChoices: View {
     }
 }
 
+private struct FittedFocusRing: NSViewRepresentable {
+    static let outset = ReaderCategoryStyle.outset + nativeFocusRingWidth
+    let focused: Bool
+
+    func makeNSView(context _: Context) -> Ring { Ring() }
+
+    func updateNSView(_ ring: Ring, context: Context) {
+        ring.isHidden = !focused || context.environment.controlActiveState != .key
+    }
+
+    final class Ring: NSView {
+        override func hitTest(_: NSPoint) -> NSView? { nil }
+
+        override func draw(_: NSRect) {
+            let control = bounds.insetBy(dx: FittedFocusRing.outset, dy: FittedFocusRing.outset)
+            let shape = RoundedRectangle(cornerRadius: 6)
+                .inset(by: -ReaderCategoryStyle.outset - nativeFocusRingWidth / 2)
+            let outline = NSBezierPath(cgPath: shape.path(in: control).cgPath)
+            outline.lineWidth = nativeFocusRingWidth
+            NSColor.keyboardFocusIndicatorColor.setStroke()
+            outline.stroke()
+        }
+    }
+}
+
 private struct ReaderCategoryStyle: ButtonStyle {
+    static let outset: CGFloat = 2
     @Environment(\.isEnabled) private var enabled
     @Environment(\.mailTheme) private var theme
 
@@ -260,7 +293,7 @@ private struct ReaderCategoryStyle: ButtonStyle {
         .foregroundStyle(.secondary)
         .frame(minHeight: theme.toolTarget)
         .contentShape(.rect)
-        .modifier(ToolFeedback(pressed: configuration.isPressed, outset: 2))
+        .modifier(ToolFeedback(pressed: configuration.isPressed, outset: Self.outset))
     }
 }
 
