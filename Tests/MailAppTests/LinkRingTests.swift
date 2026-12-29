@@ -251,6 +251,96 @@ extension HotkeyTests {
 
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            "<span style='display:none; opacity:0'>Details</span>", "<div style='display:none'><p>Details</p></div>",
+            "<span style='visibility:hidden'>Details</span>", "<span style='opacity:0'>Details</span>",
+            "<span style='opacity:0.5'>Details</span>", "<div style='float:right'>Details</div>",
+        ], ["height:0; overflow:clip visible", "width:0; overflow:visible clip; white-space:nowrap"])
+    func tabSkipsAPreheaderWhateverSitsInlineBesideIt(sibling: String, box: String) async throws {
+        let app = try TestWindow.showing(
+            """
+            <p>Proofs</p><div style='\(box)'>\(EdgeLink.link(text: "Preheader"))\(sibling)</div><p><br></p>
+            <p>\(EdgeLink.link())</p>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        try await app.waitForLink("Contact sheet", in: body)
+        #expect(try await body.isBlank(at: "Preheader"))
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            "<div style='\(vertical)'><span style='display:inline-block; width:1600px'></span>\(sentence)</div>",
+            """
+            <div style='height:24px; overflow:clip visible'>
+            <span style='display:inline-block; height:1600px'></span><br>\(sentence)</div>
+            """,
+        ])
+    func aLinkFarOutsideItsBoxKeepsItsLabel(markup: String) async throws {
+        let app = try TestWindow.showing(EdgeLink.between(markup))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        #expect(max(body.bounds.width, body.bounds.height) < 1000)
+        try await app.tabInto(body)
+        try await app.waitForLink("Contact sheet", in: body)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+    }
+
+    @Test
+    func aLinkThatAnImagePushesOutOfItsBoxKeepsItsLabel() async throws {
+        let image = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 300, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+                .representation(using: .png, properties: [:]))
+        let app = try TestWindow.showing(
+            """
+            <div style='height:60px; overflow:clip visible; margin-bottom:400px'>
+            <img src='data:image/png;base64,\(image.base64EncodedString())'><br>\(Self.sentence)</div>
+            """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try await body.label("Contact sheet").box.minY < 300 {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        while try await !body.showsWholeLabel(of: "Contact sheet") {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test
+    func aBoxExtendsOnlyAsFarAsItsLink() async throws {
+        let app = try TestWindow.showing(
+            """
+            <div class='box' style='overflow:clip visible'>\(EdgeLink.link())</div>
+            <div class='box' style='width:24px; overflow:clip visible; white-space:nowrap'>\(EdgeLink.link())</div>
+            <div class='box' style='\(Self.horizontal)'><br><br>\(EdgeLink.link())</div>
+            \(String(repeating: "<p>Check the blue paper.</p>", count: 60))
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        let result = try await body.callAsyncJavaScript(
+            """
+            return [...document.querySelectorAll('.box')].map(box => {
+              const {outlineStyle, outlineOffset} = getComputedStyle(box);
+              const reach = box.querySelector('a').getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+              return outlineStyle === 'none' ? 0 : parseFloat(outlineOffset) - Math.ceil(reach) + 1;
+            });
+            """, contentWorld: .defaultClient)
+        #expect(result as? [Double] == [0, 0, 1])
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: ["opacity:0", "height:0; overflow:clip visible"])
     func theRingHidesWithALinkThatDisappearsInANarrowReader(style: String) async throws {
         let app = try TestWindow.showing(
@@ -442,13 +532,13 @@ extension MessageWebView {
         }
     }
 
-    private func label(_ name: String) async throws -> (box: CGRect, isUnderPointer: Bool) {
+    fileprivate func label(_ name: String) async throws -> (box: CGRect, isUnderPointer: Bool) {
         let result = try await callAsyncJavaScript(
             """
             const link = [...document.links].find(link => link.textContent === name);
             const {left, top, width, height} = link.getBoundingClientRect();
             const hit = [.1, .5, .9].every(at =>
-              document.elementsFromPoint(left + width * at, top + height / 2).includes(link));
+              document.elementsFromPoint(left + width * at, top + height / 2).some(hit => link.contains(hit)));
             return [left, top, width, height, Number(hit)];
             """, arguments: ["name": name], contentWorld: .defaultClient)
         let values = try #require(result as? [Double])

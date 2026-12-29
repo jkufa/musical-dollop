@@ -50,7 +50,7 @@ nonisolated struct ReaderInput: Equatable {
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
                 a[data-ring]:focus-visible { outline: none !important; }
-                [data-spill] { outline: 1px solid transparent !important; outline-offset: 100vmax !important; }
+                [data-spill] { outline: 1px solid transparent !important; }
               </style>
             </head>
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
@@ -84,21 +84,33 @@ nonisolated struct ReaderInput: Equatable {
             left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
             right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)
           });
-          // WebKit never paints plain inline text in an empty box that clips one axis, so a preheader there is hidden.
-          const isPlain = element => {
-            const {display, opacity} = getComputedStyle(element);
-            return /^(inline|contents|none)/.test(display) && opacity === '1';
+          // WebKit doesn’t paint text directly inside an empty box that clips one axis, so a preheader there is hidden.
+          // The text does appear beside a block, even an invisible one, and inside anything translucent.
+          const holdsBlock = element => [...element.children].some(child => {
+            const {display, float} = getComputedStyle(child);
+            if (display === 'none' || float !== 'none') return false;
+            return ['inline', 'contents'].includes(display) ? holdsBlock(child) : !display.startsWith('inline');
+          });
+          const isTranslucent = element => getComputedStyle(element).opacity !== '1';
+          window.isTranslucentWithin = (box, text) => {
+            for (let parent = text; parent !== box; parent = parent.parentElement) {
+              if (isTranslucent(parent)) return true;
+            }
+            return [...text.querySelectorAll('*')].some(part => part.offsetWidth && isTranslucent(part) &&
+              part.checkVisibility({visibilityProperty: true, opacityProperty: true}));
           };
           window.clipsOneAxis = ({overflowX, overflowY}) => (overflowX === 'clip') !== (overflowY === 'clip');
           window.hidesText = (element, style, box) => window.clipsOneAxis(style) && (!box.width || !box.height) &&
-            [...element.querySelectorAll('*')].every(isPlain);
-          const crop = element => {
+            !holdsBlock(element);
+          const crop = (element, text = element) => {
             const style = getComputedStyle(element);
             const {overflowX, overflowY, display} = style;
             const x = overflowX !== 'visible', y = overflowY !== 'visible';
             if ((!x && !y) || display === 'inline' || display === 'contents') return;
             const box = element.getBoundingClientRect();
-            if (window.hidesText(element, style, box)) return {both: true, left: 0, top: 0, right: 0, bottom: 0};
+            if (window.hidesText(element, style, box) && !window.isTranslucentWithin(element, text)) {
+              return {both: true, left: 0, top: 0, right: 0, bottom: 0};
+            }
             const left = box.left + element.clientLeft, top = box.top + element.clientTop;
             return {
               both: x && y,
@@ -129,7 +141,7 @@ nonisolated struct ReaderInput: Equatable {
           const paintedArea = link => {
             let area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
             for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
-              const limit = crop(parent);
+              const limit = crop(parent, link);
               if (limit) area = intersection(area, limit);
             }
             return area;
@@ -207,6 +219,14 @@ nonisolated struct ReaderInput: Equatable {
             previous = layout;
             updateRing();
           };
+          // An image can move a link out of a box that clips one axis without resizing the message.
+          const isInOneAxisClip = element =>
+            element && (window.clipsOneAxis(getComputedStyle(element)) || isInOneAxisClip(element.parentElement));
+          document.addEventListener('load', event => {
+            if (!isInOneAxisClip(event.target)) return;
+            previous = undefined;
+            measure();
+          }, true);
           new ResizeObserver(measure).observe(content);
           measure();
         })();

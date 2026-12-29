@@ -105,7 +105,7 @@ final class MessageWebView: WKWebView {
             // A preheader may have a full-size link inside a zero-height container.
             // Keep links in scrollable tables reachable, even outside the current viewport.
             const clips = new Map([[document.body, {
-              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, open: []
+              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, open: [], hiding: []
             }]]);
             const clipsAxis = overflow => overflow === 'hidden' || overflow === 'clip';
             function clipFor(parent) {
@@ -115,15 +115,15 @@ final class MessageWebView: WKWebView {
               const x = clipsAxis(style.overflowX), y = clipsAxis(style.overflowY);
               if ((x || y) && style.display !== 'inline' && style.display !== 'contents') {
                 const box = parent.getBoundingClientRect();
-                const hidden = window.hidesText(parent, style, box);
                 const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
                 clip = {
                   left: x ? Math.max(clip.left, left) : clip.left,
-                  right: hidden ? -Infinity : x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
+                  right: x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
                   top: y ? Math.max(clip.top, top) : clip.top,
                   bottom: y ? Math.min(clip.bottom, top + parent.clientHeight) : clip.bottom,
                   open: window.clipsOneAxis(style) && box.width && box.height
-                    ? [...clip.open, {parent, box}] : clip.open
+                    ? [...clip.open, {parent, box, x}] : clip.open,
+                  hiding: window.hidesText(parent, style, box) ? [...clip.hiding, parent] : clip.hiding
                 };
               }
               clips.set(parent, clip);
@@ -131,23 +131,33 @@ final class MessageWebView: WKWebView {
             }
             // When only a link repaints, WebKit skips a box that clips one axis unless the repaint touches the box.
             // Text outside the box disappears and can’t be clicked. A transparent outline extends what WebKit checks.
-            const spills = new Set();
+            const spills = new Map();
             const links = [...document.links];
             const visible = links.map(link => {
               if (!link.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
               const clip = clipFor(link.parentElement);
-              const shown = [...link.getClientRects()].filter(box =>
-                Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
-                Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
-              clip.open.filter(({box}) => shown.some(piece =>
-                piece.left < box.left || piece.right > box.right || piece.top < box.top || piece.bottom > box.bottom
-              )).forEach(({parent}) => spills.add(parent));
+              if (clip.hiding.some(box => !window.isTranslucentWithin(box, link))) return false;
+              const shown = [...link.getClientRects()].map(box => ({
+                left: Math.max(box.left, clip.left), right: Math.min(box.right, clip.right),
+                top: Math.max(box.top, clip.top), bottom: Math.min(box.bottom, clip.bottom)
+              })).filter(piece => piece.left < piece.right && piece.top < piece.bottom);
+              for (const {parent, box, x} of clip.open) {
+                const reach = shown.reduce((reach, piece) => x
+                  ? Math.max(reach, box.top - piece.top, piece.bottom - box.bottom)
+                  : Math.max(reach, box.left - piece.left, piece.right - box.right), 0);
+                if (reach > 0) spills.set(parent, Math.max(reach, spills.get(parent) ?? 0));
+              }
               return shown.length > 0;
             });
             for (const box of document.querySelectorAll('[data-spill]')) {
-              if (!spills.has(box)) box.removeAttribute('data-spill');
+              if (spills.has(box)) continue;
+              box.removeAttribute('data-spill');
+              box.style.outlineOffset = '';
             }
-            spills.forEach(box => box.setAttribute('data-spill', ''));
+            spills.forEach((reach, box) => {
+              box.setAttribute('data-spill', '');
+              box.style.outlineOffset = Math.ceil(reach) + 'px';
+            });
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;

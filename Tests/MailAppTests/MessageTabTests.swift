@@ -37,7 +37,11 @@ extension HotkeyTests {
 
     @Test(
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
-        arguments: ["<p>\(paper)</p>", "<span style='opacity:0.9'>\(paper)</span>"],
+        arguments: [
+            "<p>\(paper)</p>", "<span style='opacity:0.9'>\(paper)</span>", "\(paper)<div>Notes</div>",
+            "\(paper)<div style='visibility:hidden'>Notes</div>", "\(paper)<div style='opacity:0'>Notes</div>",
+            "<a href='https://example.org/paper'><b style='opacity:0.9'>Paper</b></a>",
+        ],
         ["height:0; overflow:clip visible", "width:0; overflow:visible clip; white-space:nowrap"])
     func tabReachesALinkThatAnEmptyBoxStillShows(link: String, box: String) async throws {
         let app = try TestWindow.showing("<p>Notes</p><div style='\(box)'>\(link)</div><p><br></p><p>End</p>")
