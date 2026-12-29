@@ -56,6 +56,26 @@ public struct ReaderHTML: Sendable {
     }
 }
 
+private struct BodyAttributeColors {
+    static let keywordsThatNameNoColor: Set<String> = [
+        "transparent", "currentcolor", "inherit", "initial", "unset", "revert",
+    ]
+
+    var background: String?
+    var text: String?
+
+    var stylesheetBelowSenderCSS: String {
+        let colors = [("bgcolor", "background-color", background), ("text", "color", text)]
+            .compactMap { attribute, property, value in value.map { (attribute, property, $0) } }
+        guard !colors.isEmpty else { return "" }
+        let attributes = colors.map { "[\($0.0)=\"\($0.2)\"]" }.joined()
+        let declarations = colors.map { "\($0.1):\($0.2)" }.joined(separator: ";")
+        let rule = ":where(\(ReaderHTML.bodyElement)\(attributes)){\(declarations)}"
+        let ruleIfBackgroundPaints = background.map { "@supports (color:\($0)){\(rule)}" } ?? rule
+        return "<style>@media (prefers-color-scheme:light){\(ruleIfBackgroundPaints)}</style>"
+    }
+}
+
 private struct ReaderHTMLWriter {
     private enum Visibility { case shown, shownInDarkMode, hidden }
 
@@ -73,6 +93,7 @@ private struct ReaderHTMLWriter {
     private var sheets: ReaderHTMLStyles
     private lazy var languagePattern = /[a-zA-Z0-9-]{1,63}/
     private lazy var colorPattern = /(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,32})/
+    private lazy var opaqueColorPattern = /#(?:[0-9a-fA-F]{3}){1,2}|[a-zA-Z]{1,32}/
     private lazy var fontSizePattern = /[+-]?[1-7]/
 
     var dropsDarkColors: Bool { sheets.dropsDarkColors }
@@ -182,7 +203,10 @@ private struct ReaderHTMLWriter {
         guard container || Self.allowed.contains(tag) else { return nil }
         let standIn = tag == "body" ? ReaderHTML.bodyElement : ReaderHTML.rootElement
         let element = container && forDisplay ? standIn : tag
+        let bodyColors = tag == "body" ? bodyColors(attributes) : BodyAttributeColors()
+        if forDisplay { markup += bodyColors.stylesheetBelowSenderCSS }
         var fields = fields(for: tag, attributes: attributes)
+        if let text = bodyColors.text { fields += Self.field("text", text) }
         if !style.isEmpty { fields += Self.field("style", style) }
         if tag == "a", attributes["id"] == nil, let name = attributes["name"], Self.validID(name) {
             fields += Self.field("id", name)
@@ -191,6 +215,21 @@ private struct ReaderHTMLWriter {
         if container && fields.isEmpty && !forDisplay { return nil }
         markup += "<\(element)\(fields)>"
         return element
+    }
+
+    private mutating func bodyColors(_ attributes: [String: String]) -> BodyAttributeColors {
+        let background = attributes["bgcolor"].flatMap { opaqueColor($0) }
+        let namesBackground = attributes["bgcolor"] != nil || !attributes["background", default: ""].isEmpty
+        let losesBackgroundBehindText = namesBackground && background == nil
+        guard !losesBackgroundBehindText else { return BodyAttributeColors() }
+        return BodyAttributeColors(background: background, text: attributes["text"].flatMap { opaqueColor($0) })
+    }
+
+    private mutating func opaqueColor(_ value: String) -> String? {
+        let isColor =
+            value.wholeMatch(of: opaqueColorPattern) != nil
+            && !BodyAttributeColors.keywordsThatNameNoColor.contains(value.lowercased())
+        return isColor ? value : nil
     }
 
     private mutating func image(_ attributes: [String: String], style: String, visibility: Visibility) -> String {
