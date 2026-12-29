@@ -16,7 +16,7 @@ struct Composer: View {
             header
             Divider()
             VStack(alignment: .leading, spacing: Self.spacing) {
-                DraftText(editor: editor, covered: workspace.palette)
+                DraftText(editor: editor, opens: opensBody, covered: workspace.palette)
                     .frame(
                         minHeight: editorMinimum, idealHeight: 128 - statusHeight,
                         maxHeight: isReply ? Self.replyBodyHeight - statusHeight : .infinity)
@@ -48,9 +48,14 @@ struct Composer: View {
         return Self.minimumBodyHeight + pausedStatusHeight
     }
 
+    private var returningPlace: DraftPlace? { workspace.session.returningPlace(in: editor) }
+
     private var openingHeader: String? {
-        !isReply && editor.draft.recipient.isEmpty ? "To" : nil
+        if let returningPlace { return returningPlace.header }
+        return !isReply && editor.draft.recipient.isEmpty ? "To" : nil
     }
+
+    private var opensBody: Bool { openingHeader == nil && workspace.session.takesFocus(.draft(editor.id)) }
 
     private var header: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 0) {
@@ -99,14 +104,16 @@ struct Composer: View {
     }
 
     private func field(_ label: String, text: Binding<String>) -> some View {
-        TextField("", text: text).accessibilityLabel(label)
+        let returning = returningPlace.flatMap { $0.header == label ? $0.selection : nil }
+        return TextField("", text: text).accessibilityLabel(label)
             .textFieldStyle(.plain)
             .labelsHidden()
             .focused($activeHeader, equals: label)
             .modifier(
                 FieldFocus(
                     workspace: workspace, value: label, opens: label == openingHeader, trigger: .draft(editor.id),
-                    resting: nil, focus: $activeHeader))
+                    header: DraftHeader(draft: editor.id, label: label), selection: returning, resting: nil,
+                    focus: $activeHeader))
     }
 
     private var isPreview: Bool { workspace.accounts?.isPreview == true }

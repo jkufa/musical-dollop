@@ -202,6 +202,8 @@ Hover over either disabled action to see what’s missing or whether a file is s
 
 Filing persists per Space. Selection and undo history last until you quit. Each draft keeps its own body text undo
 history when you fold it or switch Spaces. Clicking the selected conversation folds a new message.
+Switch Spaces while you’re writing and each draft comes back with the same field and selection. You can
+type as soon as you press ⌘1 or ⌘2. If you left from Search with a draft open, Search keeps the focus.
 
 Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
 Connected preview accounts can’t send mail. On a real account with delivery paused,

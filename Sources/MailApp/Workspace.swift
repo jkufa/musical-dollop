@@ -16,10 +16,14 @@ final class SpaceSession {
     var ruleDraft: RuleDraft?
     var searching = false
     var searchRequest = 0 {
-        didSet { openingField = .search(searchRequest) }
+        didSet {
+            openingField = .search(searchRequest)
+            focusOnReturn = nil
+        }
     }
     @ObservationIgnored var openingField: OpeningField?
     @ObservationIgnored var placeBeforeSearch: DraftPlace?
+    @ObservationIgnored var focusOnReturn: WritingFocus?
     @ObservationIgnored var sampleTask: Task<Void, Never>?
     var pendingSearch: String?
     var searchText: String { pendingSearch ?? mail.search }
@@ -35,7 +39,10 @@ final class SpaceSession {
     @ObservationIgnored var readingPlaces = ReadingPlaces()
     var editor: DraftEditor? {
         didSet {
-            if editor !== oldValue { openingField = editor.map { .draft($0.id) } }
+            if editor !== oldValue {
+                openingField = editor.map { .draft($0.id) }
+                focusOnReturn = nil
+            }
             if editor != nil { cancelSearch() }
         }
     }
@@ -125,9 +132,9 @@ final class Workspace {
     var composingNew: Bool { editor != nil && editor?.threadID == nil }
     private(set) var sidebar = true
     private(set) var density = Density.comfortable
-    @ObservationIgnored private(set) var placeBeforePalette: DraftPlace?
+    @ObservationIgnored private(set) var focusBeforePalette: WritingFocus?
     private(set) var palette = false {
-        willSet { if newValue && !palette { placeBeforePalette = draftPlace } }
+        willSet { if newValue && !palette { focusBeforePalette = writingFocus } }
         didSet {
             if palette { session.cancelSearch() }
             suggestionMenu = palette ? SuggestionPreview(self).map { (UUID(), $0) } : nil
@@ -422,7 +429,13 @@ final class Workspace {
         case .samples: toggleSamples()
         case .space(let target):
             session.move = nil
-            if connection != nil { accounts?.switchAccount(to: target) } else { space = target }
+            if connection != nil {
+                accounts?.switchAccount(to: target)
+            } else {
+                rememberFocus()
+                space = target
+                returnFocus()
+            }
         default: performMessageAction(command)
         }
     }

@@ -1295,8 +1295,8 @@ final class TestWindow {
     let host: NSView
 
     init(
-        workspace: Workspace = Workspace(), reduceMotion: Bool = false, contrast: ColorSchemeContrast? = nil,
-        accessibility: Bool = false
+        workspace: Workspace = Workspace(), accounts: AccountCenter? = nil, reduceMotion: Bool = false,
+        contrast: ColorSchemeContrast? = nil, accessibility: Bool = false
     ) {
         self.workspace = workspace
         _ = NSApplication.shared
@@ -1306,7 +1306,14 @@ final class TestWindow {
         window.isReleasedWhenClosed = false
         let content = MailWindow(workspace: workspace).environment(\._accessibilityReduceMotion, reduceMotion)
             .environment(\.accessibilityEnabled, accessibility)
-        if let contrast {
+        if let accounts {
+            host = NSHostingView(
+                rootView: CurrentAccount(accounts: accounts) { workspace in
+                    MailWindow(workspace: workspace).id(ObjectIdentifier(workspace))
+                } empty: {
+                    EmptyView()
+                })
+        } else if let contrast {
             host = NSHostingView(rootView: content.environment(\._colorSchemeContrast, contrast))
         } else {
             host = NSHostingView(rootView: content)
