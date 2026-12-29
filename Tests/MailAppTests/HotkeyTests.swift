@@ -1236,6 +1236,7 @@ struct HotkeyTests {
 final class KeyTestWindow: NSWindow {
     private var active: Bool?
     var releaseForTracking: NSEvent?
+    var whileTracking: (() -> Void)?
     var scale: CGFloat?
 
     override var backingScaleFactor: CGFloat { scale ?? super.backingScaleFactor }
@@ -1274,6 +1275,7 @@ final class KeyTestWindow: NSWindow {
         var stopped = ObjCBool(false)
         if mask.contains(.leftMouseUp), let release = releaseForTracking {
             releaseForTracking = nil
+            whileTracking?()
             handler(release, &stopped)
         }
         if !stopped.boolValue { super.trackEvents(matching: mask, timeout: timeout, mode: mode, handler: handler) }

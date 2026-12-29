@@ -57,7 +57,7 @@ struct JevSuggestionView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button(button, action: actions.ask)
-                .buttonStyle(.borderless)
+                .buttonStyle(.textAction)
                 .fixedSize()
                 .accessibilityHint("Ask Delight for suggestions about this message")
         }
@@ -99,9 +99,10 @@ struct JevSuggestionView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 Button("Approve") { actions.decide(field, approve: true) }
+                    .controlSize(.large)
                     .accessibilityLabel("Approve. \(title)")
                 Button("Dismiss") { actions.decide(field, approve: false) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.textAction)
                     .accessibilityLabel("Dismiss. \(title)")
             }
             .fixedSize()
@@ -156,6 +157,6 @@ private nonisolated struct ChoiceRow: Layout {
         let oneLine = AnyLayout(HStackLayout(spacing: 24))
         var cache = oneLine.makeCache(subviews: subviews)
         let needed = oneLine.sizeThatFits(proposal: .unspecified, subviews: subviews, cache: &cache).width
-        return (width ?? needed) < needed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : oneLine
+        return (width ?? needed) < needed ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : oneLine
     }
 }

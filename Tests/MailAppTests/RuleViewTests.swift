@@ -20,7 +20,7 @@ struct RuleSheetWindow {
         }
     }
 
-    let window: NSWindow
+    let window: KeyTestWindow
     let host: NSView
 
     init(_ content: some View) {
@@ -28,7 +28,7 @@ struct RuleSheetWindow {
         host = NSHostingView(
             rootView: content.background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.accessibilityEnabled, true))
-        window = NSWindow(
+        window = KeyTestWindow(
             contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .titled, backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false

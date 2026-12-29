@@ -12,9 +12,10 @@ struct FocusSetupOffer: View {
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Choose…") { workspace.accounts?.openFocusSetup() }
+                    .controlSize(.large)
                     .accessibilityLabel("Choose what matters to you")
                 Button("Not Now") { workspace.answerFocusSetup() }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.textAction)
                     .help("You can choose later in Accounts")
             }
         }
