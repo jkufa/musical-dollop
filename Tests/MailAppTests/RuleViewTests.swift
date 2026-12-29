@@ -134,14 +134,16 @@ struct RuleSheetWindow {
         let start = try offset
         try strike(key.rawValue, key.code)
         let deadline = ContinuousClock.now + .seconds(3)
-        while try offset == start && ContinuousClock.now < deadline { try await settle() }
+        while try offset == start && ContinuousClock.now < deadline { await settle() }
         try #require(try offset != start, "\(key) didn’t scroll. \(summary)")
         var last = start
         while try offset != last {
+            try #require(ContinuousClock.now < deadline, "The page kept scrolling")
             last = try offset
             try await Task.sleep(for: .milliseconds(50))
-            try await settle()
+            await settle()
         }
+        try #require(key == .pageDown ? last > start : last < start)
     }
 
     func isFocused(_ control: SheetControl) -> Bool {
@@ -159,7 +161,7 @@ struct RuleSheetWindow {
 
     func pressTab() async throws {
         try strike("\t", 48)
-        try await settle()
+        await settle()
     }
 
     func pressSpace() throws { try strike(" ", 49) }
@@ -175,11 +177,11 @@ struct RuleSheetWindow {
         }
     }
 
-    func settle() async throws {
+    func settle() async {
         for _ in 0..<3 {
-            try await Task.sleep(for: .milliseconds(5))
             RunLoop.letSwiftUIApplyPendingState()
             host.layoutSubtreeIfNeeded()
+            await Task.yield()
         }
     }
 
@@ -334,14 +336,14 @@ struct RuleViewTests {
         let reached = try await sheet.tab(to: box)
         #expect(reached == NSApp.isFullKeyboardAccessEnabled, "\(sheet.summary)")
         try sheet.scroll(to: offset)
-        try await sheet.settle()
+        await sheet.settle()
         let place = try sheet.layoutAndFocusRing(of: box)
         #expect(try sheet.viewport.contains(place[0]))
         for count in [5, 14, 5] {
             let all = count > 5
             if box.isOn != all {
                 if byKey && reached { try sheet.pressSpace() } else { try box.press() }
-                try await sheet.settle()
+                await sheet.settle()
             }
             #expect(sheet.checkboxes.map(\.name) == ["Show all 14 emails"])
             #expect(box.isOn == all && sheet.isFocused(box) == reached)
@@ -362,7 +364,7 @@ struct RuleViewTests {
         try #require(try await sheet.tab(to: box), "\(sheet.summary)")
         let place = try sheet.layoutAndFocusRing(of: box)
         try sheet.pressSpace()
-        try await sheet.settle()
+        await sheet.settle()
         var pages = [outline(sheet.elementsUnderPointer)]
         while try sheet.offset < sheet.lastOffset {
             try await sheet.turnPage(.pageDown)
@@ -377,7 +379,7 @@ struct RuleViewTests {
         #expect(sheet.isFocused(box) && box.isOn)
         #expect(try sheet.layoutAndFocusRing(of: box) == place)
         try sheet.pressSpace()
-        try await sheet.settle()
+        await sheet.settle()
         #expect(!box.isOn && workspace.session.rules.isEmpty)
     }
 

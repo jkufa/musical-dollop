@@ -64,6 +64,18 @@ struct ReaderCategoryFocusTests {
         try app.checkRing()
     }
 
+    @Test func theCountHasARingOnTheFirstTabFromCategory() async throws {
+        let app = try await CategoryWindow("Travel")
+        defer { app.close() }
+        try await app.tabToCategory()
+        try app.checkRing()
+        try await app.press(.tab)
+        try await app.checkCount()
+        try await app.press(.tab)
+        try await app.press(.backtab)
+        try await app.checkCount()
+    }
+
     @Test func aNameAssignedElsewhereFitsWhenTabArrives() async throws {
         let app = try await CategoryWindow("Travel")
         defer { app.close() }
@@ -122,7 +134,7 @@ private final class CategoryWindow {
 
     func press(_ key: Key) async throws {
         let characters = key == .tab ? "\t" : "\u{19}"
-        window.sendEvent(try app.keyDown(characters, 48, key == .tab ? [] : .shift))
+        try window.sendReaderKey(app.keyDown(characters, 48, key == .tab ? [] : .shift))
         await settle()
     }
 
@@ -162,6 +174,24 @@ private final class CategoryWindow {
         #expect(stale.isEmpty, "A second ring at \(stale)", sourceLocation: sourceLocation)
     }
 
+    func checkCount() async throws {
+        let count = try host.historyButton("6 earlier messages")
+        #expect(count.control.isFocused)
+        #expect(try !showsRing)
+        let area = count.frame
+        func fits() throws -> Bool {
+            let image = try SurfaceImage(host)
+            let paper = image.color(at: CGPoint(x: area.midX, y: area.minY - 4))
+            return [area.minX, area.maxX].allSatisfy { edge in
+                let line = CGRect(x: edge - 1, y: area.midY - 3, width: 2, height: 6)
+                return image.strongestColor(in: line, on: paper).differs(from: paper, by: 24)
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while try !fits() && ContinuousClock.now < deadline { await settle() }
+        #expect(try fits())
+    }
+
     func settle() async {
         for _ in 0..<4 {
             await Task.yield()
@@ -189,5 +219,30 @@ private final class CategoryWindow {
         let mask = view.focusRingMaskBounds
         let own = mask.isEmpty || !view.subviews.isEmpty ? [] : [host.convert(mask, from: view)]
         return own + view.subviews.flatMap(nativeRings)
+    }
+}
+
+extension NSApplication {
+    @objc fileprivate var readerKeyWindow: NSWindow? { KeyTestWindow.testKeyWindow }
+}
+
+extension KeyTestWindow {
+    fileprivate static weak var testKeyWindow: KeyTestWindow?
+
+    func sendReaderKey(_ event: NSEvent) throws {
+        guard event.type == .keyDown, event.keyCode == 48 else { return sendEvent(event) }
+        try #require(Self.testKeyWindow == nil)
+        let actual = try #require(
+            class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow)))
+        let simulated = try #require(
+            class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.readerKeyWindow)))
+        Self.testKeyWindow = self
+        method_exchangeImplementations(actual, simulated)
+        defer {
+            method_exchangeImplementations(actual, simulated)
+            Self.testKeyWindow = nil
+        }
+        sendEvent(event)
+        RunLoop.letSwiftUIApplyPendingState()
     }
 }

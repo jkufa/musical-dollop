@@ -99,7 +99,8 @@ step requires a Jev key or changes your settings for Delight suggestions.
    **LinkedIn application updates** and **LinkedIn direct messages** have separate controls.
    Blocking the sender would also hide messages from that address that you might want to see.
 3. To clean up earlier digests, click **Edit…**. **Mail already here** previews up to five emails
-   at first. You can expand the list to review the rest without changing any mail.
+   at first. Select **Show all** to review the rest without changing any mail. Use Page Down and
+   Page Up to move through the preview while the checkbox has focus.
 4. Turn on **Also apply to this mail** before saving to include earlier digests. To undo that save,
    choose **Undo Rule Change** in Rules or press **⌘Z** while viewing the same account.
 
@@ -120,6 +121,7 @@ See [how local rules work](docs/focus.md#local-rules) for matching and precedenc
 2. To try one eligible cached message, open it and click the sparkles button in the toolbar. The reader
    scrolls to the email Delight is reviewing. The button dims when there’s nothing to ask. Older caches
    may need a refresh with **⌥⌘R** first. Look for the sparkles symbol on conversations with suggestions.
+   If it appears beside the earlier message count, expand the previews to find the message.
 3. Under **Delight suggests**, the category uses this account’s emoji and color.
    Choose **Approve** or **Dismiss** for each suggestion. For a shipping update,
    you might approve 🛍️ Shopping for the conversation and dismiss the suggestion to remove this email

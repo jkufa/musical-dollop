@@ -326,6 +326,44 @@ struct ReaderControlTests {
         }
     }
 
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func theCountFitsASuggestionThatArrivesWhileFocused() async throws {
+        try await Trial.run { trial in
+            for _ in 0..<3 { await trial.provider.addReply() }
+            await trial.refresh()
+            try await trial.enable()
+            let workspace = trial.workspace
+            let thread = try #require(workspace.inbox.threads.first { $0.messages.count == 4 })
+            workspace.select(thread.id)
+            let earlier = MailTarget(thread: thread.id, message: try #require(thread.messages.first).id)
+            let count = "3 earlier messages"
+            let app = ReaderSurface(thread, in: workspace, width: 380, reduceMotion: true)
+            defer { app.close() }
+            await app.activate()
+            try await app.tab(to: count)
+            let bare = try #require(app.element(count)).frame
+            let area = bare.insetBy(dx: -16, dy: 0)
+            let original = try await app.settledFocusRing(in: area)
+            #expect(app.hugs(bare, original))
+            let sparkle = CGRect(x: bare.maxX - 18, y: bare.minY + 6, width: 13, height: bare.height - 12)
+            #expect(try app.inkRuns(in: sparkle).isEmpty)
+
+            workspace.askJev(earlier)
+            _ = try await trial.proposal(earlier)
+            let updated = try await app.settledFocusRing(in: area)
+            let marked = try #require(app.element(count + ", Delight suggestion available"))
+            #expect(marked.focused && marked.frame == bare)
+            #expect(updated == original)
+            #expect(try !app.inkRuns(in: sparkle).isEmpty)
+
+            workspace.jev?.reset()
+            let restored = try await app.settledFocusRing(in: area)
+            #expect(app.element(count)?.focused == true)
+            #expect(restored == original)
+            #expect(try app.inkRuns(in: sparkle).isEmpty)
+        }
+    }
+
     private nonisolated static let expandAll = "Expand all earlier messages"
     private nonisolated static let collapseAll = "Collapse all earlier messages"
 
@@ -478,8 +516,8 @@ private final class HostedView {
 
     func type(_ key: String, _ code: UInt16, turns: Int) async throws {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-            window.sendEvent(
-                try #require(
+            try window.sendReaderKey(
+                #require(
                     NSEvent.keyEvent(
                         with: type, location: .zero, modifierFlags: key == "\u{19}" ? .shift : [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

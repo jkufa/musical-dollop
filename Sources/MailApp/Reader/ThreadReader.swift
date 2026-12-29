@@ -204,10 +204,12 @@ private struct EarlierMessages: View {
                     Label {
                         HStack(spacing: 6) {
                             Text("\(messages.count) earlier messages")
-                            if workspace?.hasJevSuggestion(in: thread, includingLatest: false) == true {
+                            if let workspace, workspace.jevSettings?.enabledSince != nil {
+                                let show = !visible && workspace.hasJevSuggestion(in: thread, includingLatest: false)
                                 JevIndicator()
-                                    .opacity(visible ? 0 : 1)
-                                    .accessibilityHidden(visible)
+                                    .opacity(show ? 1 : 0)
+                                    .accessibilityHidden(!show)
+                                    .allowsHitTesting(show)
                             }
                         }
                     } icon: {
