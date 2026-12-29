@@ -13,6 +13,8 @@ extension HotkeyTests {
         <div style="opacity:0"><a href="https://example.org/e">Transparent</a></div>
         <div style="max-height:0; overflow:hidden"><p><a href="https://example.org/f">Preview</a></p></div>
         <div style="height:12px; overflow:hidden"><br><a href="https://example.org/g">Clipped</a></div>
+        <div style="height:0; overflow:clip visible"><a href="https://example.org/h">Unpainted</a></div>
+        <div style="width:0; overflow:visible clip"><span><a href="https://example.org/i">Empty</a></span></div>
         """
 
     @Test(arguments: ["<p>No links</p>", hiddenLinks], [false, true])
@@ -32,6 +34,20 @@ extension HotkeyTests {
         try #require(app.window.makeFirstResponder(body))
         #expect(app.window.firstResponder === body)
     }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: ["<p>\(paper)</p>", "<span style='opacity:0.9'>\(paper)</span>"],
+        ["height:0; overflow:clip visible", "width:0; overflow:visible clip; white-space:nowrap"])
+    func tabReachesALinkThatAnEmptyBoxStillShows(link: String, box: String) async throws {
+        let app = try TestWindow.showing("<p>Notes</p><div style='\(box)'>\(link)</div><p><br></p><p>End</p>")
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        #expect(try await body.showsWholeLabel(of: "Paper"))
+    }
+
+    private nonisolated static let paper = "<a href='https://example.org/paper'>Paper</a>"
 
     @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
     func tabFollowsLinkVisibilityWhenOnlyTheReaderWidthChanges() async throws {

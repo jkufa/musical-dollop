@@ -191,10 +191,70 @@ extension HotkeyTests {
         #expect(drawing < .milliseconds(500))
     }
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
-    func theRingHidesWithALinkThatFadesInANarrowReader() async throws {
+    private nonisolated static let horizontal = "height:24px; overflow:clip visible; margin-bottom:84px"
+    private nonisolated static let vertical = "width:24px; overflow:visible clip; white-space:nowrap"
+    private nonisolated static let sentence = "See the \(EdgeLink.link()) by noon"
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("below", "<div style='\(horizontal)'><br><br>\(sentence)</div>"),
+            EdgeLink("at the edge below", "<div style='\(horizontal)'><br><br>\(EdgeLink.link())</div>"),
+            EdgeLink("across", "<div style='\(vertical)'>\(EdgeLink.link())</div>"),
+            EdgeLink("to the right", "<div style='\(vertical)'>Before the opening, \(sentence)</div>"),
+            EdgeLink(
+                "to the left",
+                "<div dir='rtl'><div style='\(vertical)'>Before the opening, \(sentence)</div></div>"),
+            EdgeLink(
+                "nested",
+                """
+                <div style='\(horizontal)'><br><br>
+                <span style='display:inline-block; \(vertical)'>Before the opening, \(sentence)</span></div>
+                """),
+            EdgeLink("table", "<table><tr><td><div style='\(horizontal)'><br><br>\(sentence)</div></td></tr></table>"),
+        ], [false, true])
+    func aLinkOutsideABoxThatClipsOneAxisKeepsItsLabel(link: EdgeLink, backward: Bool) async throws {
         let app = try TestWindow.showing(
-            "<style>@media (max-width:500px) { .wide { opacity:0 } }</style>"
+            "<p>\(EdgeLink.link(text: "First"))</p>\(link.markup)<p>\(EdgeLink.link(text: "Last"))</p>")
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let before = try await body.page()
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink(backward ? "Last" : "First", in: body)
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForLink("Contact sheet", in: body)
+        #expect(try await body.page().layout == before.layout)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForLink(backward ? "First" : "Last", in: body)
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+    }
+
+    @Test(arguments: ["height:0; overflow:clip visible", "width:0; overflow:visible clip; white-space:nowrap"])
+    func aPreheaderInAnEmptyBoxStaysHidden(style: String) async throws {
+        let app = try TestWindow.showing(
+            """
+            <p>Proofs</p><div style='\(style)'>\(EdgeLink.link(text: "Preheader"))</div><p><br></p>
+            <div style='\(Self.horizontal)'><br><br>\(EdgeLink.link())</div>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { !NSApp.isFullKeyboardAccessEnabled || body.canBecomeKeyView }
+        #expect(try await body.showsWholeLabel(of: "Contact sheet"))
+        #expect(try await body.isBlank(at: "Preheader"))
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: ["opacity:0", "height:0; overflow:clip visible"])
+    func theRingHidesWithALinkThatDisappearsInANarrowReader(style: String) async throws {
+        let app = try TestWindow.showing(
+            "<style>@media (max-width:500px) { .wide { \(style) } }</style>"
                 + EdgeLink.between("<div class='wide'>\(EdgeLink.link())</div>"))
         defer { app.close() }
         let body = try await app.loadedBody()
@@ -347,6 +407,73 @@ extension MessageWebView {
             focused: try #require(values["focused"] as? [[Double]]).map { side in
                 CGRect(x: side[0], y: side[1], width: side[2], height: side[3])
             })
+    }
+}
+
+extension MessageWebView {
+    func showsWholeLabel(of name: String) async throws -> Bool {
+        let link = try await label(name)
+        let area = link.box.insetBy(dx: -8, dy: -8).intersection(bounds).integral
+        let part = try await snapshot(area)
+        let whole = try await snapshot(bounds)
+        let background = try #require(part.color(at: CGPoint(x: area.maxX - 1, y: area.minY + 1)))
+        func hasInk(from left: CGFloat) -> Bool {
+            points(in: CGRect(x: left, y: link.box.minY, width: 8, height: link.box.height))
+                .contains { part.color(at: $0)?.differs(from: background) == true }
+        }
+        return link.isUnderPointer
+            && hasInk(from: link.box.minX) && hasInk(from: link.box.maxX - 8)
+            && points(in: area).allSatisfy { point in
+                guard let one = part.color(at: point), let other = whole.color(at: point) else { return false }
+                return !one.differs(from: other)
+            }
+    }
+
+    fileprivate func isBlank(at name: String) async throws -> Bool {
+        let area = try await label(name).box.intersection(bounds)
+        let whole = try await snapshot(bounds)
+        let background = try #require(whole.color(at: CGPoint(x: bounds.maxX - 2, y: area.midY)))
+        return !area.isEmpty && points(in: area).allSatisfy { whole.color(at: $0)?.differs(from: background) == false }
+    }
+
+    private func points(in area: CGRect) -> [CGPoint] {
+        stride(from: area.minY + 0.25, to: area.maxY, by: 0.5).flatMap { row in
+            stride(from: area.minX + 0.25, to: area.maxX, by: 0.5).map { CGPoint(x: $0, y: row) }
+        }
+    }
+
+    private func label(_ name: String) async throws -> (box: CGRect, isUnderPointer: Bool) {
+        let result = try await callAsyncJavaScript(
+            """
+            const link = [...document.links].find(link => link.textContent === name);
+            const {left, top, width, height} = link.getBoundingClientRect();
+            const hit = [.1, .5, .9].every(at =>
+              document.elementsFromPoint(left + width * at, top + height / 2).includes(link));
+            return [left, top, width, height, Number(hit)];
+            """, arguments: ["name": name], contentWorld: .defaultClient)
+        let values = try #require(result as? [Double])
+        return (CGRect(x: values[0], y: values[1], width: values[2], height: values[3]), values[4] == 1)
+    }
+
+    private func snapshot(_ area: CGRect) async throws -> Snapshot {
+        try #require(!area.isEmpty && bounds.contains(area))
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = area
+        let image = try await takeSnapshot(configuration: configuration)
+        let bitmap = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        return Snapshot(bitmap: bitmap, area: area)
+    }
+}
+
+@MainActor
+private struct Snapshot {
+    let bitmap: NSBitmapImageRep
+    let area: CGRect
+
+    func color(at point: CGPoint) -> NSColor? {
+        let scale = CGFloat(bitmap.pixelsWide) / area.width
+        return bitmap.colorAt(x: Int((point.x - area.minX) * scale), y: Int((point.y - area.minY) * scale))?
+            .usingColorSpace(.sRGB)
     }
 }
 

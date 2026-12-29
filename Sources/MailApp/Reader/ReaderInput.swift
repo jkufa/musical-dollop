@@ -50,6 +50,7 @@ nonisolated struct ReaderInput: Equatable {
                 delight-table { display: block; overflow-x: auto; }
                 pre { white-space: pre-wrap; }
                 a[data-ring]:focus-visible { outline: none !important; }
+                [data-spill] { outline: 1px solid transparent !important; outline-offset: 100vmax !important; }
               </style>
             </head>
             <body data-generation="\(generation)"><delight-body>\(html.markup)</delight-body></body>
@@ -83,11 +84,21 @@ nonisolated struct ReaderInput: Equatable {
             left: Math.max(a.left, b.left), top: Math.max(a.top, b.top),
             right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom)
           });
+          // WebKit never paints plain inline text in an empty box that clips one axis, so a preheader there is hidden.
+          const isPlain = element => {
+            const {display, opacity} = getComputedStyle(element);
+            return /^(inline|contents|none)/.test(display) && opacity === '1';
+          };
+          window.clipsOneAxis = ({overflowX, overflowY}) => (overflowX === 'clip') !== (overflowY === 'clip');
+          window.hidesText = (element, style, box) => window.clipsOneAxis(style) && (!box.width || !box.height) &&
+            [...element.querySelectorAll('*')].every(isPlain);
           const crop = element => {
-            const {overflowX, overflowY, display} = getComputedStyle(element);
+            const style = getComputedStyle(element);
+            const {overflowX, overflowY, display} = style;
             const x = overflowX !== 'visible', y = overflowY !== 'visible';
             if ((!x && !y) || display === 'inline' || display === 'contents') return;
             const box = element.getBoundingClientRect();
+            if (window.hidesText(element, style, box)) return {both: true, left: 0, top: 0, right: 0, bottom: 0};
             const left = box.left + element.clientLeft, top = box.top + element.clientTop;
             return {
               both: x && y,

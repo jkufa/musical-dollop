@@ -105,7 +105,7 @@ final class MessageWebView: WKWebView {
             // A preheader may have a full-size link inside a zero-height container.
             // Keep links in scrollable tables reachable, even outside the current viewport.
             const clips = new Map([[document.body, {
-              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity
+              left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity, open: []
             }]]);
             const clipsAxis = overflow => overflow === 'hidden' || overflow === 'clip';
             function clipFor(parent) {
@@ -115,25 +115,39 @@ final class MessageWebView: WKWebView {
               const x = clipsAxis(style.overflowX), y = clipsAxis(style.overflowY);
               if ((x || y) && style.display !== 'inline' && style.display !== 'contents') {
                 const box = parent.getBoundingClientRect();
+                const hidden = window.hidesText(parent, style, box);
                 const left = box.left + parent.clientLeft, top = box.top + parent.clientTop;
                 clip = {
                   left: x ? Math.max(clip.left, left) : clip.left,
-                  right: x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
+                  right: hidden ? -Infinity : x ? Math.min(clip.right, left + parent.clientWidth) : clip.right,
                   top: y ? Math.max(clip.top, top) : clip.top,
-                  bottom: y ? Math.min(clip.bottom, top + parent.clientHeight) : clip.bottom
+                  bottom: y ? Math.min(clip.bottom, top + parent.clientHeight) : clip.bottom,
+                  open: window.clipsOneAxis(style) && box.width && box.height
+                    ? [...clip.open, {parent, box}] : clip.open
                 };
               }
               clips.set(parent, clip);
               return clip;
             }
+            // When only a link repaints, WebKit skips a box that clips one axis unless the repaint touches the box.
+            // Text outside the box disappears and can’t be clicked. A transparent outline extends what WebKit checks.
+            const spills = new Set();
             const links = [...document.links];
             const visible = links.map(link => {
               if (!link.checkVisibility({visibilityProperty: true, opacityProperty: true})) return false;
               const clip = clipFor(link.parentElement);
-              return [...link.getClientRects()].some(box =>
+              const shown = [...link.getClientRects()].filter(box =>
                 Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
                 Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
+              clip.open.filter(({box}) => shown.some(piece =>
+                piece.left < box.left || piece.right > box.right || piece.top < box.top || piece.bottom > box.bottom
+              )).forEach(({parent}) => spills.add(parent));
+              return shown.length > 0;
             });
+            for (const box of document.querySelectorAll('[data-spill]')) {
+              if (!spills.has(box)) box.removeAttribute('data-spill');
+            }
+            spills.forEach(box => box.setAttribute('data-spill', ''));
             links.forEach((link, i) => {
               const index = visible[i] ? 0 : -1;
               if (link.tabIndex !== index) link.tabIndex = index;
