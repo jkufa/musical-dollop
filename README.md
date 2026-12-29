@@ -138,8 +138,9 @@ email from Focus.
 **Esc** closes the menu and keeps any choice you’ve made. If you’re still waiting, the request
 continues in the background. Look for the result on the email or press **⇧⌘A** to return to it.
 For a different email in the conversation, right-click its header and choose **Ask Delight**. Review its
-suggestions under that header. In narrow readers, Approve and Dismiss move below each suggestion.
-If you resize while using Tab, focus stays on the same action.
+suggestions under that header. In narrow readers, **Approve** and **Dismiss** move below each
+suggestion. Both buttons highlight when pressed. To cancel a click, drag off the button before
+you release it. If you resize while using Tab, focus stays on the same action.
 
 See [how Delight suggests changes](docs/focus.md#how-delight-suggests-changes) for eligibility, failures
 and the limits of this trial.
@@ -205,11 +206,14 @@ history when you fold it or switch Spaces. Clicking the selected conversation fo
 Hover over a shortened From address to see the full sender. Sample drafts say **Simulation**.
 Connected preview accounts can’t send mail. On a real account with delivery paused,
 **Enable Sending…** opens Accounts at that address’s sending checkbox. You choose whether to turn it
-on. You can keep writing while delivery is paused.
+on. You can keep writing while delivery is paused. To review account settings at any time, click
+**Gmail** or **iCloud** beside the draft’s discard button.
 
 Choose Command guide at the bottom of the sidebar or press ⌘/ to see all shortcuts.
 Ari’s Work thread has six earlier messages. Click their count to scan previews, click a
-sender to read one message, or choose Expand All. The latest message stays open.
+sender to read one message, or choose **Expand All**. With Keyboard navigation on, use Tab to
+move the focus ring between the count and **Expand All**, then press Space to use the focused
+button. The latest message stays open.
 
 1. In Work, try ⌥⌘Z for Zen Mode on Ari’s thread. Press ⇧⌘R to reply to everyone. Type a line, move
    the caret into the middle and press Escape to fold the draft.

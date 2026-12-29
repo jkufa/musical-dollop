@@ -13,15 +13,19 @@ extension NSView {
 
     private var descendants: [NSView] { [self] + subviews.flatMap(\.descendants) }
 
-    private var ringShapes: [NSView] { descendants.filter { "\(type(of: $0))".hasSuffix("FocusRingView") } }
+    private var ringShapes: [NSView] {
+        descendants.filter { view in
+            let mask = view.focusRingMaskBounds
+            return !mask.isEmpty && mask != view.bounds
+        }
+    }
 
     func historyButton(_ suffix: String, sourceLocation: SourceLocation = #_sourceLocation) throws -> TextButton {
-        let buttons = ringShapes.lazy.compactMap { shape -> TextButton? in
-            shape.enclosingControl(named: suffix).map { control in
-                TextButton(control: control, frame: self.convert(shape.bounds, from: shape))
-            }
-        }
-        return try #require(buttons.first, "No button named “…\(suffix)”", sourceLocation: sourceLocation)
+        let window = try #require(self.window, sourceLocation: sourceLocation)
+        let leafControls = descendants.lazy.filter { $0.subviews.isEmpty && !$0.bounds.isEmpty }
+            .compactMap { $0.enclosingControl(named: suffix) }
+        let button = try #require(leafControls.first, "No button named “…\(suffix)”", sourceLocation: sourceLocation)
+        return TextButton(control: button, frame: convert(window.convertFromScreen(button.frame), from: nil))
     }
 
     private func enclosingControl(named suffix: String) -> SheetControl? {
