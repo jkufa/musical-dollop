@@ -377,6 +377,13 @@ nonisolated struct ReaderInput: Equatable {
           for (const change of ['focus', 'blur', 'scroll', 'load']) {
             document.addEventListener(change, updateRing, true);
           }
+          // WebKit keeps a focused link in the accessibility tree even with aria-hidden, and doesn’t look again once
+          // the focus moves on. Set the attribute anew so a link that a new width hid leaves the tree too.
+          document.addEventListener('blur', ({target}) => {
+            if (!target.ariaHidden) return;
+            target.ariaHidden = null;
+            target.ariaHidden = 'true';
+          }, true);
           window.addEventListener('resize', updateRing);
           matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateRing);
           document.addEventListener('click', event => {

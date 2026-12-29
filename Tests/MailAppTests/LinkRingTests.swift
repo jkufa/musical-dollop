@@ -118,7 +118,7 @@ extension HotkeyTests {
         }
     }
 
-    private nonisolated static let pixel =
+    nonisolated static let pixel =
         "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
     @Test(

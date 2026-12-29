@@ -100,6 +100,116 @@ extension HotkeyTests {
             #expect(app.window.firstResponder is NSView)
         }
     }
+
+    @Test func voiceOverSkipsOnlyTheLinksWithNothingToShow() async throws {
+        let app = try TestWindow.showing(
+            """
+            <p><a href="https://example.org/shown">Shown</a></p>\(Self.hiddenLinks)
+            <div style="opacity:0"><a href="https://example.org/j" aria-label="Faded">Faded</a></div>
+            <div style="height:0; overflow:hidden"><a href="https://example.org/k"><img alt="Folded"></a></div>
+            <div style="height:12px; overflow:hidden"><a href="https://example.org/partial">Partial</a></div>
+            <a href="https://example.org/picture"><img src="\(Self.pixel)" width="40" height="20"></a>
+            <a href="https://example.org/missing"><img alt="Map of the gallery"></a>
+            <a href="https://example.org/label" aria-label="Open the map"></a>
+            <a href="https://example.org/contents" style="display:contents">Contents</a>
+            <table width="1600"><tr><td width="1500">Notes</td>
+            <td><a href="https://example.org/table">Table</a></td></tr></table>
+            <div dir="rtl"><div style="width:1600px"><div style="float:right; width:1300px">Notes</div>
+            <a href="https://example.org/beyond">Beyond</a></div></div>
+            \(String(repeating: "<p>Line</p>", count: 60))
+            <a href="https://example.org/below">Below</a>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.waitForExposedLinks(
+            ["shown", "partial", "picture", "missing", "label", "contents", "table", "beyond", "below"], in: body)
+    }
+
+    @Test func voiceOverFollowsLinksAsTheReaderWidthChanges() async throws {
+        let app = try TestWindow.showing(
+            """
+            <style>.narrow { opacity: 0; }
+            @media (max-width: 500px) {
+              .narrow { opacity: 1; } .wide { max-height: 0; overflow: hidden; }
+            }</style>
+            <a href="https://example.org/always">Always</a>
+            <div class="wide"><p><a href="https://example.org/wide">Wide</a></p></div>
+            <div class="narrow"><a href="https://example.org/narrow">Narrow</a></div>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        for (width, links) in [(1220, ["always", "wide"]), (910, ["always", "narrow"]), (1220, ["always", "wide"])] {
+            app.window.setContentSize(NSSize(width: width, height: 720))
+            try await app.until { (body.bounds.width > 500) == (width == 1220) }
+            try await app.waitForExposedLinks(links, in: body)
+        }
+    }
+
+    @Test func aFocusedLinkThatDisappearsIsHiddenAgainOnceFocusMovesOn() async throws {
+        let app = try TestWindow.showing(
+            """
+            <style>@media (max-width: 500px) { .wide { opacity: 0; } }</style>
+            <a href="https://example.org/always">Always</a>
+            <a class="wide" href="https://example.org/wide">Wide</a>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try app.focus(MessageWebView.self)
+        try await app.waitForExposedLinks(["always", "wide"], in: body)
+        _ = try await body.callAsyncJavaScript("document.links[1].focus()", contentWorld: .defaultClient)
+        app.window.setContentSize(NSSize(width: 910, height: 720))
+        try await app.waitForExposedLinks(["always"], in: body)
+        let changes = try await body.callAsyncJavaScript(
+            """
+            const observer = new MutationObserver(() => {});
+            observer.observe(document.links[1], {attributeFilter: ['aria-hidden'], attributeOldValue: true});
+            document.links[0].focus();
+            return observer.takeRecords().map(({oldValue}) => oldValue ?? 'none');
+            """, contentWorld: .defaultClient)
+        #expect(changes as? [String] == ["true", "none"])
+        try await app.waitForExposedLinks(["always"], in: body)
+    }
+
+    @Test func voiceOverFollowsLinksAsTheAppearanceChanges() async throws {
+        let app = try TestWindow.showing(
+            """
+            <html><head><style>
+            body { background-color: #ffffff; color: #171717; } .dark { opacity: 0; }
+            @media (prefers-color-scheme: dark) {
+              body { background-color: #0a0a0a !important; color: #ededed !important; }
+              .dark { opacity: 1 !important; } .light { opacity: 0 !important; }
+            }</style></head><body>
+            <div class="light"><a href="https://example.org/light">Light</a></div>
+            <div class="dark"><a href="https://example.org/dark">Dark</a></div></body></html>
+            """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        for (appearance, link) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark"), (.aqua, "light")] {
+            app.window.appearance = NSAppearance(named: appearance)
+            try await app.waitForExposedLinks([link], in: body)
+        }
+    }
+
+    @Test func voiceOverFindsALinkOnceItsPictureLoads() async throws {
+        let app = try TestWindow.showing(
+            "<p>Proofs</p><a href='https://example.org/picture'><img src='\(Self.pixel)'></a>")
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.waitForExposedLinks(["picture"], in: body)
+        let source = try await body.callAsyncJavaScript(
+            """
+            const image = document.querySelector('img');
+            image.replaceWith(new Image());
+            return image.src;
+            """, contentWorld: .defaultClient)
+        body.findVisibleLink()
+        try await app.waitForExposedLinks([], in: body)
+        _ = try await body.callAsyncJavaScript(
+            "document.querySelector('img').src = source", arguments: ["source": try #require(source)],
+            contentWorld: .defaultClient)
+        try await app.waitForExposedLinks(["picture"], in: body)
+    }
 }
 
 extension TestWindow {
@@ -148,6 +258,21 @@ extension TestWindow {
                     with: .keyDown, location: .zero, modifierFlags: backward ? .shift : [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                     characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 48)))
+    }
+
+    func waitForExposedLinks(_ paths: [String], in body: MessageWebView) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        var exposed: [String]?
+        while exposed != paths, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+            exposed =
+                try await body.callAsyncJavaScript(
+                    """
+                    return [...document.links].filter(link => !link.closest('[aria-hidden="true"]'))
+                      .map(link => new URL(link.href).pathname.slice(1));
+                    """, contentWorld: .defaultClient) as? [String]
+        }
+        #expect(exposed == paths)
     }
 
     func waitForLink(_ name: String, in body: MessageWebView) async throws {
