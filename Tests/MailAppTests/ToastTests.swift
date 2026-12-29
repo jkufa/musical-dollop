@@ -248,20 +248,23 @@ struct ToastTests {
         let toasts = ToastSurface(workspace, reduceMotion: true, over: backdrop, variant: variant)
         defer { toasts.close() }
         toasts.receiveClicks()
-        func contrastWhilePressing(_ title: String) throws -> Double {
-            let control = try #require(toasts.frame(of: title))
-            let area = try #require(toasts.drawnFrame(of: title))
-            var contrast = 0.0
-            try toasts.press(
-                at: CGPoint(x: control.midX, y: control.midY), releasingAt: CGPoint(x: control.midX, y: 290),
-                whileHeld: { contrast = try toasts.image().textContrast(in: area) })
-            return contrast
-        }
         workspace.run(.settle)
-        #expect(try contrastWhilePressing("Undo settle") >= 4.5)
-        #expect(try contrastWhilePressing("Dismiss") >= 3)
+        #expect(try toasts.contrastWhilePressing("Undo settle") >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Dismiss") >= 3)
         _ = try #require(workspace.sendReply())
-        #expect(try contrastWhilePressing("Undo send") >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Undo send") >= 4.5)
+    }
+
+    @Test(arguments: SeededToast.all)
+    fileprivate func pressedActionsStayReadableInSeededPalettes(_ toast: SeededToast) throws {
+        let workspace = Workspace()
+        let toasts = ToastSurface(
+            workspace, reduceMotion: true, over: toast.backdrop, variant: toast.variant, palette: try toast.palette())
+        defer { toasts.close() }
+        toasts.receiveClicks()
+        workspace.run(.settle)
+        #expect(try toasts.contrastWhilePressing("Undo settle") >= 4.5)
+        #expect(try toasts.contrastWhilePressing("Dismiss") >= 3)
     }
 
     @Test func focusRingsClearTheLettering() throws {
@@ -712,6 +715,29 @@ extension SpaceSession {
     fileprivate var toastPhases: [Toast.Phase] { toastsFromBottom.map(\.phase) }
 }
 
+private struct SeededToast: CustomTestStringConvertible {
+    let seed: String
+    let neutrals: NeutralStyle
+    let variant: PaletteVariant
+    let backdrop: MailBackdrop
+
+    static let all = ["#686868", "#009933", "#FF99FF"].flatMap { seed in
+        NeutralStyle.allCases.flatMap { neutrals in
+            PaletteVariant.all.flatMap { variant in
+                [MailBackdrop.white, .black, .yellow, .blue].map { backdrop in
+                    Self(seed: seed, neutrals: neutrals, variant: variant, backdrop: backdrop)
+                }
+            }
+        }
+    }
+
+    var testDescription: String { "\(seed) \(neutrals) \(variant.scheme) \(variant.contrast) over \(backdrop)" }
+
+    @MainActor func palette() throws -> SeedPalette {
+        SeedPalette(seed: try SRGB(hex: seed), neutrals: neutrals, system: .system())
+    }
+}
+
 private final class ClickCounter: NSView {
     private(set) var clicks = 0
 
@@ -759,8 +785,13 @@ private struct ToastSurface {
         }
     }
 
-    init(_ workspace: Workspace, reduceMotion: Bool, over backdrop: MailBackdrop, variant: PaletteVariant) {
-        self.init(workspace, reduceMotion: reduceMotion, dark: variant.scheme == .dark) { $0.over(backdrop, variant) }
+    init(
+        _ workspace: Workspace, reduceMotion: Bool, over backdrop: MailBackdrop, variant: PaletteVariant,
+        palette: SeedPalette? = nil
+    ) {
+        self.init(workspace, reduceMotion: reduceMotion, dark: variant.scheme == .dark) { toasts in
+            toasts.over(backdrop, variant).environment(\.designPalette, palette)
+        }
     }
 
     private init(
@@ -856,6 +887,16 @@ private struct ToastSurface {
         try window.press(
             at: window.convertPoint(fromScreen: start), releasingAt: end.map(window.convertPoint(fromScreen:)),
             whileHeld: whileHeld, beforeRelease: beforeRelease)
+    }
+
+    func contrastWhilePressing(_ title: String) throws -> Double {
+        let control = try #require(frame(of: title))
+        let area = try #require(drawnFrame(of: title))
+        var contrast = 0.0
+        try press(
+            at: CGPoint(x: control.midX, y: control.midY), releasingAt: CGPoint(x: control.midX, y: 290),
+            whileHeld: { contrast = try image().textContrast(in: area) })
+        return contrast
     }
 
     func checkFocusRing(around title: String) throws {
