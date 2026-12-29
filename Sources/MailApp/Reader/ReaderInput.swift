@@ -8,10 +8,6 @@ nonisolated struct ReaderPage: Sendable {
     let html: ReaderHTML
     let trackers: Set<Int>
     let text: String
-
-    var isUncoloredText: Bool {
-        !html.hasAuthorColors && !html.hasDarkDesign && html.invisibleImages.count == html.images.count
-    }
 }
 
 nonisolated struct ReaderInput: Equatable {

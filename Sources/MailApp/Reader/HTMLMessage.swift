@@ -8,7 +8,6 @@ struct HTMLMessage: View {
     @State private var document = ReaderDocument()
     @Environment(\.mailTheme) private var theme
     @Environment(\.readerServices) private var services
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let input = ReaderInput(
@@ -22,13 +21,10 @@ struct HTMLMessage: View {
                 ReaderCanvas(input: input, document: document)
                     .frame(maxWidth: .infinity)
                     .frame(height: document.height)
-                    .blendMode(hidesDarkCanvas ? .lighten : .normal)
                     .background { ReadingMark(message: message.id, landmarks: document.landmarks) }
             }
         }
     }
-
-    private var hidesDarkCanvas: Bool { colorScheme == .dark && document.isUncoloredText }
 
     @ViewBuilder private var imageControls: some View {
         switch document.remote {

@@ -10,7 +10,6 @@ final class ReaderDocument: NSObject {
     private(set) var height: CGFloat = 24
     private(set) var remote = RemoteImages.unavailable
     private(set) var failure: (input: ReaderInput, text: String)?
-    private(set) var isUncoloredText = false
 
     private weak var view: MessageWebView?
     @ObservationIgnored private var services = ReaderServices()
@@ -94,7 +93,6 @@ final class ReaderDocument: NSObject {
             guard let self, generation == self.generation, let view else { return }
             guard let result else { return fail() }
             prepared = result
-            isUncoloredText = result.isUncoloredText
             updateAppearance()
             expectingDocument = true
             navigation = view.loadHTMLString(result.text, baseURL: nil)
