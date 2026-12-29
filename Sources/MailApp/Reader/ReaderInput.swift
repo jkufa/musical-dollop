@@ -327,7 +327,7 @@ nonisolated struct ReaderInput: Equatable {
           });
           // WebKit can’t paint a focus ring past the edge of the message or a scrolling table.
           // It also follows empty padding across nearby text. Hide that ring and have LinkRing draw all of it.
-          let ringed, sentRing = '[[],0]';
+          let ringed, sentRing = '[]';
           const updateRing = () => {
             const active = document.activeElement;
             const shown = active?.matches('a[href]:focus-visible') && active.tabIndex >= 0 &&
@@ -354,8 +354,8 @@ nonisolated struct ReaderInput: Equatable {
             const ring = !isReplaced ? [] : visible.map(({left, top, right, bottom}, i) =>
               [left, top, right - left, bottom - top, fits[i].top, fits[i].bottom, fits[i].corner]
             ).filter(([, , width, height]) => width > 0 && height > 0);
-            const layout = JSON.stringify([ring, radius]);
-            if (layout !== sentRing) send({ring, radius});
+            const layout = JSON.stringify(ring);
+            if (layout !== sentRing) send({ring});
             sentRing = layout;
           };
           window.updateRing = updateRing;
