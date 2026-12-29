@@ -1,8 +1,6 @@
 import AppKit
 import Testing
 
-@testable import MailApp
-
 struct TextButton {
     let control: SheetControl
     let frame: CGRect
