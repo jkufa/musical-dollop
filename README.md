@@ -351,8 +351,8 @@ sender’s link colors and adjusts the default blue for links on solid backgroun
 Delight leaves hidden previews out of the links it offers to VoiceOver. When resizing the
 window, switching appearances or loading a picture reveals a link, it becomes available again.
 If a picture can’t load, its link stays available under its label or alternative text.
-If a link disappears while it has focus, Return no longer opens it. Tab continues from
-the same place.
+When a focused link disappears, Tab continues from the same place. Pressing Return or
+clicking the empty space no longer opens the link.
 
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the

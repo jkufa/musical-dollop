@@ -377,10 +377,16 @@ nonisolated struct ReaderInput: Equatable {
           for (const change of ['focus', 'blur', 'scroll', 'load']) {
             document.addEventListener(change, updateRing, true);
           }
-          // A link that Tab skips can still take the focus from a click. Let the click open it without that.
-          document.addEventListener('mousedown', event => {
-            if (event.target.closest('a[tabindex="-1"]')) event.preventDefault();
-          });
+          // A link that shows nothing looks like blank space, so a click there neither opens nor focuses it.
+          // Return sends a click too.
+          for (const type of ['mousedown', 'click', 'auxclick']) {
+            document.addEventListener(type, event => {
+              const link = event.target.closest('a[href]');
+              if (!link || !window.showsNothing?.(link)) return;
+              event.preventDefault();
+              event.stopPropagation();
+            }, true);
+          }
           window.addEventListener('resize', updateRing);
           matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateRing);
           document.addEventListener('click', event => {

@@ -193,8 +193,12 @@ final class MessageWebView: WKWebView {
               reaches.set(parent, reach);
               return reach;
             }
-            const isUnderlined = (part, link) => getComputedStyle(part).textDecorationLine !== 'none' ||
-              (part !== link && isUnderlined(part.parentElement, link));
+            function isUnderlined(part, link) {
+              const {textDecorationLine, textDecorationColor, display, float} = getComputedStyle(part);
+              if (textDecorationLine !== 'none' && !/^rgba.*, 0\\)$/.test(textDecorationColor)) return true;
+              const isApart = display.startsWith('inline-') || float !== 'none';
+              return part !== link && !isApart && isUnderlined(part.parentElement, link);
+            }
             // Find out whether any text, image or paint in a link can show, so Tab never stops at empty padding.
             // Return nothing for a link that has none of these.
             function showsLabel(link) {
@@ -309,10 +313,12 @@ final class MessageWebView: WKWebView {
             });
             // VoiceOver skips a link only if the sender’s own markup hides it. The page and its tables can cut off
             // words too, as in a wide right-to-left message, so look past their edges.
-            reaches.clear();
-            reaches.set(document.body, everywhere);
-            for (const region of document.querySelectorAll('delight-body, delight-table')) {
-              reaches.set(region, reachFor(region.parentElement));
+            function lookPastPage() {
+              reaches.clear();
+              reaches.set(document.body, everywhere);
+              for (const region of document.querySelectorAll('delight-body, delight-table')) {
+                reaches.set(region, reachFor(region.parentElement));
+              }
             }
             // A link without a size has nothing to cut off, even right at the edge of a box that fits its contents.
             const overlaps = (start, end, [from, to]) => start < end
@@ -322,8 +328,14 @@ final class MessageWebView: WKWebView {
               return [...link.getClientRects()].some(box =>
                 overlaps(box.left, box.right, x) && overlaps(box.top, box.bottom, y));
             }
-            const hidden = links.map((link, i) =>
-              !visible[i] && !showsLabel(link) && !(hasName(link) && isWithinReach(link)));
+            const showsNothing = link => !showsLabel(link) && !(hasName(link) && isWithinReach(link));
+            lookPastPage();
+            const hidden = links.map((link, i) => !visible[i] && showsNothing(link));
+            // The layout can change between this scan and a click, so measure again.
+            window.showsNothing = link => {
+              lookPastPage();
+              return showsNothing(link);
+            };
             for (const box of document.querySelectorAll('[data-spill]')) {
               if (spills.has(box)) continue;
               box.removeAttribute('data-spill');
@@ -358,9 +370,11 @@ final class MessageWebView: WKWebView {
               // WebKit ignores aria-hidden on a focused link, and Return would still open it. Taking the link out for a
               // moment ends its focus. Unlike blur(), that lets Tab go on from the same place.
               if (link === document.activeElement && (hidden[i] || link.tabIndex > index)) {
-                const {parentElement, nextSibling} = link;
+                const {parentElement, nextSibling} = link, selection = getSelection();
+                const {anchorNode, anchorOffset, focusNode, focusOffset} = selection;
                 link.remove();
                 parentElement.insertBefore(link, nextSibling);
+                if (anchorNode) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
               }
               if (link.tabIndex !== index) link.tabIndex = index;
               // The filter drops this attribute from mail, so every value here comes from an earlier scan.
