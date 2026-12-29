@@ -223,6 +223,64 @@ extension HotkeyTests {
         #expect(try await body.page().layout == before.layout)
     }
 
+    private nonisolated static func openingNotes(dark: Bool) -> String {
+        let clear = dark ? "color:#bfe6ff" : ""
+        let filled = dark ? "color:#bfe6ff; background:#103964 content-box" : "background:#ddd content-box"
+        let button = dark ? "color:white; background:#0b3674" : "background:#eee"
+        func notes(_ link: String, _ style: String = "") -> String {
+            "<div style='margin-top:48px; \(style)'>Before the opening<br>\(link)<br>We need an extra copy.</div>"
+        }
+        let hidden = EdgeLink.link("padding:24px 0", text: "First<br>Second")
+        return """
+            <html><body style='\(dark ? "color:#eee; background:#252525" : "")'>
+            <div style='height:60px'>Directions and proof sheets</div>
+            <div style='width:80px; height:24px; overflow:clip; white-space:nowrap'>\(spacer)\(hidden)</div>
+            \(notes(EdgeLink.link("\(filled); padding:20px 0"), "padding-left:22px"))
+            \(notes(EdgeLink.link("\(clear); padding:20px 0")))
+            \(notes(EdgeLink.link("display:inline-block; padding:8px 20px; \(button)")))
+            </body></html>
+            """
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true],
+        [1, 2] as [CGFloat])
+    func theRingStandsApartFromTheLinesAroundIt(dark: Bool, scale: CGFloat) async throws {
+        let app = try TestWindow.showing(Self.openingNotes(dark: dark))
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        app.moveToDisplay(withScale: scale)
+        let body = try await app.loadedBody()
+        let ratio = try await body.callAsyncJavaScript("return devicePixelRatio", contentWorld: .defaultClient)
+        try #require(ratio as? CGFloat == scale)
+        try await app.until { body.canBecomeKeyView }
+        try await app.wait {
+            let lines = try await body.linesOutsideLinks().map { app.host.convert($0, from: body) }
+            let image = try SurfaceImage(app.host)
+            return lines.count == 7 && lines.allSatisfy { image.textContrast(in: $0) > 4.5 }
+        }
+        let page = try await body.page()
+        let unfocused = try SurfaceImage(app.host)
+        for (links, backward) in [([1, 2, 3], false), ([3, 2, 1], true)] {
+            try await app.tabInto(body, backward: backward)
+            for link in links {
+                if link != links[0] { try app.pressTab(backward: backward, in: body) }
+                try await app.wait { try await body.focusedLink() == link && body.ring != nil }
+                await app.settle()
+                let ring = try #require(body.ring)
+                let text = try await body.textAroundPadding()
+                let box = try #require(link == 3 ? try await body.page().focused.first : text.link.first)
+                #expect(try ring.isUnbroken(around: box))
+                let space = try app.clearSpaceBetweenRingAndText(
+                    around: box, in: body, since: unfocused, scale: scale)
+                #expect(
+                    space.above >= LinkRing.clearance && space.below >= LinkRing.clearance, "Link \(link): \(space)")
+                #expect(text.isPaddingUnderPointer)
+                #expect(try await body.page().layout == page.layout)
+            }
+        }
+    }
+
     private nonisolated static func boxed(_ style: String, _ markup: String) -> String {
         "<div class='box' style='height:24px; overflow:clip; \(style)'>\(markup)</div>"
     }
@@ -1402,6 +1460,21 @@ extension MessageWebView {
         return CGRect(x: sides[0], y: sides[1], width: sides[2], height: sides[3])
     }
 
+    fileprivate func linesOutsideLinks() async throws -> [CGRect] {
+        let result = try await callAsyncJavaScript(
+            """
+            const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const range = new Range(), lines = [];
+            while (texts.nextNode()) {
+              if (!texts.currentNode.data.trim() || texts.currentNode.parentElement.closest('a')) continue;
+              range.selectNodeContents(texts.currentNode);
+              lines.push(...[...range.getClientRects()].map(box => [box.x, box.y, box.width, box.height]));
+            }
+            return lines;
+            """, contentWorld: .defaultClient)
+        return try #require(result as? [[Double]]).map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+    }
+
     fileprivate func linkBox() async throws -> CGRect {
         let result = try await callAsyncJavaScript(
             """
@@ -1574,6 +1647,45 @@ extension TestWindow {
             let contrastsOverOnePoint = zip(contrasts, contrasts.dropFirst()).map { min($0, $1) }
             #expect(contrastsOverOnePoint.contains { $0 >= (crossesColors ? 3 : least) }, "\(contrasts)")
         }
+    }
+
+    fileprivate func wait(for ready: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try await !ready() {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    fileprivate func moveToDisplay(withScale scale: CGFloat) {
+        let previous = window.backingScaleFactor
+        window.scale = scale
+        NotificationCenter.default.post(
+            name: NSWindow.didChangeBackingPropertiesNotification, object: window,
+            userInfo: [NSWindow.oldScaleFactorUserInfoKey: previous])
+    }
+
+    fileprivate func clearSpaceBetweenRingAndText(
+        around box: CGRect, in body: MessageWebView, since unfocused: SurfaceImage, scale: CGFloat
+    ) throws -> (above: CGFloat, below: CGFloat) {
+        let focused = try SurfaceImage(host)
+        let background = unfocused.color(at: host.convert(CGPoint(x: body.bounds.maxX - 4, y: 4), from: body))
+        let area = box.insetBy(dx: -LinkRing.margin, dy: -20).integral
+        let columns = Array(stride(from: area.minX + 0.5 / scale, to: area.maxX, by: 1 / scale))
+        let rows = Array(stride(from: area.minY + 0.5 / scale, to: area.maxY, by: 1 / scale))
+        func places(in row: CGFloat) -> [CGPoint] {
+            columns.map { host.convert(CGPoint(x: $0, y: row), from: body) }
+        }
+        let ring = rows.filter { row in
+            places(in: row).contains { focused.color(at: $0).differs(from: unfocused.color(at: $0)) }
+        }
+        let text = rows.filter { row in
+            places(in: row).contains { unfocused.color(at: $0).differs(from: background) }
+        }
+        let (top, bottom) = (try #require(ring.first), try #require(ring.last))
+        let above = try #require(text.last { $0 < box.minY })
+        let below = try #require(text.first { $0 > box.maxY })
+        return (top - above - 1 / scale, below - bottom - 1 / scale)
     }
 
     fileprivate func color(at point: CGPoint, in body: MessageWebView) -> NSColor? {

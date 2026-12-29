@@ -414,6 +414,7 @@ final class LinkRing: NSView {
     private nonisolated static let width: CGFloat = 3.5
     private nonisolated static let edge: CGFloat = 1
     nonisolated static let reach = gap + width
+    nonisolated static let clearance: CGFloat = 1
     nonisolated static let margin: CGFloat = 8
     nonisolated static let mostShapes = 64
     private var shapes: [Shape] = []
