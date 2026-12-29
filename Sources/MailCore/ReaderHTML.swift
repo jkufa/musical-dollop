@@ -56,26 +56,6 @@ public struct ReaderHTML: Sendable {
     }
 }
 
-private struct BodyAttributeColors {
-    static let keywordsThatNameNoColor: Set<String> = [
-        "transparent", "currentcolor", "inherit", "initial", "unset", "revert",
-    ]
-
-    var background: String?
-    var text: String?
-
-    var stylesheetBelowSenderCSS: String {
-        let colors = [("bgcolor", "background-color", background), ("text", "color", text)]
-            .compactMap { attribute, property, value in value.map { (attribute, property, $0) } }
-        guard !colors.isEmpty else { return "" }
-        let attributes = colors.map { "[\($0.0)=\"\($0.2)\"]" }.joined()
-        let declarations = colors.map { "\($0.1):\($0.2)" }.joined(separator: ";")
-        let rule = ":where(\(ReaderHTML.bodyElement)\(attributes)){\(declarations)}"
-        let ruleIfBackgroundPaints = background.map { "@supports (color:\($0)){\(rule)}" } ?? rule
-        return "<style>@media (prefers-color-scheme:light){\(ruleIfBackgroundPaints)}</style>"
-    }
-}
-
 private struct ReaderHTMLWriter {
     private enum Visibility { case shown, shownInDarkMode, hidden }
 
@@ -91,9 +71,11 @@ private struct ReaderHTMLWriter {
     private var omittedImages = 0
     private var nodes = 0
     private var sheets: ReaderHTMLStyles
+    private var bodies: [ReaderHTMLBody] = []
+    private var defaultTextSurface: ReaderHTMLBody.Surface?
+    private var defaultTextSurfaces: Set<ReaderHTMLBody.Surface> = []
     private lazy var languagePattern = /[a-zA-Z0-9-]{1,63}/
     private lazy var colorPattern = /(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,32})/
-    private lazy var opaqueColorPattern = /#(?:[0-9a-fA-F]{3}){1,2}|[a-zA-Z]{1,32}/
     private lazy var fontSizePattern = /[+-]?[1-7]/
 
     var dropsDarkColors: Bool { sheets.dropsDarkColors }
@@ -106,15 +88,15 @@ private struct ReaderHTMLWriter {
     mutating func serialize(_ root: xmlNodePtr) -> ReaderHTML? {
         guard visit(root, depth: 0, visibility: .shown), markup.utf8.count <= 2_000_000 else { return nil }
         let text = searchable.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard
-            hasVisibleImage
-                || text.unicodeScalars.contains(where: { scalar in
-                    !scalar.properties.isDefaultIgnorableCodePoint && !scalar.properties.isWhitespace
-                })
-        else { return nil }
+        guard hasVisibleImage || Self.isReadable(text) else { return nil }
         if forDisplay && sheets.hasRules {
             markup = "<div data-reader-body>\(markup)</div>"
         }
+        let bodyRules = bodies.map { body in
+            body.rulesBelowSenderCSS(in: sheets, showingDefaultTextOn: defaultTextSurfaces)
+        }
+        .joined()
+        if !bodyRules.isEmpty { markup = "<style>\(bodyRules)</style>\(markup)" }
         let hasAuthorColors = hasColorAttribute || sheets.hasLightColors
         let shownImages =
             hasAuthorColors && !sheets.hasDarkBackground ? visibleImages : visibleImages.union(darkModeImages)
@@ -122,6 +104,12 @@ private struct ReaderHTMLWriter {
             markup: markup, text: text, images: images,
             invisibleImages: Set(images.indices).subtracting(shownImages), omittedImages: omittedImages,
             hasAuthorColors: hasAuthorColors, hasDarkDesign: sheets.hasDarkBackground)
+    }
+
+    private static func isReadable(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            !scalar.properties.isDefaultIgnorableCodePoint && !scalar.properties.isWhitespace
+        }
     }
 
     private mutating func visit(_ node: xmlNodePtr, depth: Int, visibility: Visibility) -> Bool {
@@ -132,7 +120,10 @@ private struct ReaderHTMLWriter {
             if let content = item.content {
                 let value = String(cString: content)
                 markup += Self.escape(value)
-                if visibility == .shown { searchable += value }
+                if visibility == .shown {
+                    searchable += value
+                    if let surface = defaultTextSurface, Self.isReadable(value) { defaultTextSurfaces.insert(surface) }
+                }
             }
             return true
         }
@@ -153,10 +144,30 @@ private struct ReaderHTMLWriter {
         let block = Self.blocks.contains(tag)
         if block { searchable += " " }
         let element = open(tag, attributes: attributes, style: style, visibility: rendered)
+        let outerSurface = defaultTextSurface
+        defaultTextSurface = surfaceOfDefaultText(in: tag, attributes: attributes, style: style)
+        defer { defaultTextSurface = outerSurface }
         guard children(item.children, head: tag == "head", depth: depth + 1, visibility: rendered) else { return false }
         if let element, !Self.void.contains(element) { markup += "</\(element)>" }
         if block { searchable += " " }
         return true
+    }
+
+    private mutating func surfaceOfDefaultText(
+        in tag: String, attributes: [String: String], style: String
+    ) -> ReaderHTMLBody.Surface? {
+        if tag == "body", forDisplay {
+            let body = ReaderHTMLBody(attributes, style: style)
+            bodies.append(body)
+            return body.hasAttributeColors ? .body : nil
+        }
+        guard let surface = defaultTextSurface else { return nil }
+        let colors = ReaderHTMLStyles.colors(in: style)
+        let isFont = tag == "font" && attributes["color"].flatMap(ReaderHTMLColor.init) != nil
+        let isLink = tag == "a" && attributes["href"].map(Self.validLink) == true
+        if colors.text != nil || isFont || isLink { return nil }
+        let cellFill = Self.tableParts.contains(tag) ? attributes["bgcolor"] : nil
+        return (colors.background ?? cellFill).map { .nested($0) } ?? surface
     }
 
     private static func visibility(
@@ -203,10 +214,7 @@ private struct ReaderHTMLWriter {
         guard container || Self.allowed.contains(tag) else { return nil }
         let standIn = tag == "body" ? ReaderHTML.bodyElement : ReaderHTML.rootElement
         let element = container && forDisplay ? standIn : tag
-        let bodyColors = tag == "body" ? bodyColors(attributes) : BodyAttributeColors()
-        if forDisplay { markup += bodyColors.stylesheetBelowSenderCSS }
         var fields = fields(for: tag, attributes: attributes)
-        if let text = bodyColors.text { fields += Self.field("text", text) }
         if !style.isEmpty { fields += Self.field("style", style) }
         if tag == "a", attributes["id"] == nil, let name = attributes["name"], Self.validID(name) {
             fields += Self.field("id", name)
@@ -215,21 +223,6 @@ private struct ReaderHTMLWriter {
         if container && fields.isEmpty && !forDisplay { return nil }
         markup += "<\(element)\(fields)>"
         return element
-    }
-
-    private mutating func bodyColors(_ attributes: [String: String]) -> BodyAttributeColors {
-        let background = attributes["bgcolor"].flatMap { opaqueColor($0) }
-        let namesBackground = attributes["bgcolor"] != nil || !attributes["background", default: ""].isEmpty
-        let losesBackgroundBehindText = namesBackground && background == nil
-        guard !losesBackgroundBehindText else { return BodyAttributeColors() }
-        return BodyAttributeColors(background: background, text: attributes["text"].flatMap { opaqueColor($0) })
-    }
-
-    private mutating func opaqueColor(_ value: String) -> String? {
-        let isColor =
-            value.wholeMatch(of: opaqueColorPattern) != nil
-            && !BodyAttributeColors.keywordsThatNameNoColor.contains(value.lowercased())
-        return isColor ? value : nil
     }
 
     private mutating func image(_ attributes: [String: String], style: String, visibility: Visibility) -> String {
@@ -355,6 +348,7 @@ private struct ReaderHTMLWriter {
         case "role": return ["presentation", "none", "img"].contains(value.lowercased())
         case "class", "title", "aria-label": return value.utf8.count <= 2048
         case "alt": return tag == "img" && value.utf8.count <= 2048
+        case "text": return tag == "body" && ReaderHTMLColor(value) != nil
         default: return presentation(key, value: value, tag: tag)
         }
     }
@@ -398,6 +392,7 @@ private struct ReaderHTMLWriter {
         "input", "select", "textarea", "datalist", "dialog", "xmp", "plaintext",
     ]
     private static let void: Set<String> = ["hr", "br", "wbr", "img", "col"]
+    private static let tableParts: Set<String> = ["table", "thead", "tbody", "tfoot", "tr", "td", "th"]
     private static let blocks: Set<String> = [
         "div", "p", "section", "article", "aside", "main", "header", "footer", "nav", "address", "center", "blockquote",
         "pre", "figure", "figcaption", "ol", "ul", "li", "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "br",

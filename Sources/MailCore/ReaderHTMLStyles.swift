@@ -8,6 +8,7 @@ struct ReaderHTMLStyles {
     private var darkOverrides: [DarkOverride] = []
     private var namesHiddenElsewhere: Set<String> = []
     private let keepsDark: Bool
+    private(set) var colorRules: [ColorRule] = []
     private(set) var hasRules = false
     private(set) var hasLightColors = false
     private(set) var hasDarkBackground = false
@@ -84,8 +85,7 @@ struct ReaderHTMLStyles {
 
         var css: String { "\(key):\(value)" + (isImportant ? " !important" : "") }
         var paintsBackground: Bool {
-            key.hasPrefix("background")
-                && !["none", "transparent", "inherit", "initial", "unset"].contains(value.lowercased())
+            key.hasPrefix("background") && !ReaderHTMLStyles.valuesWithoutPaint.contains(value.lowercased())
         }
     }
 
@@ -198,6 +198,7 @@ struct ReaderHTMLStyles {
         let styles = declarations(content, in: context)
         guard !styles.isEmpty else { return "" }
         if !context.light { recordVisibility(styles, for: selectors.map(\.source), in: context) }
+        recordColors(styles, for: selectors, in: context)
         return selectors.map(\.css).joined(separator: ",") + "{\(styles.map(\.css).joined(separator: ";"))}"
     }
 
@@ -270,6 +271,20 @@ struct ReaderHTMLStyles {
                 let names = subject.matches(of: hookPattern).map { String($0.1) }
                 namesHiddenElsewhere.formUnion(names)
             }
+        }
+    }
+
+    private mutating func recordColors(
+        _ declarations: [Declaration], for selectors: [Selector], in context: Context
+    ) {
+        let colored = declarations.filter { $0.key == "color" || $0.key.hasPrefix("background") }
+        guard !colored.isEmpty else { return }
+        let colors = Self.colors(in: colored.map(\.css).joined(separator: ";"))
+        colorRules += selectors.map { selector in
+            ColorRule(
+                selector: String(selector.source), css: selector.css, colors: colors,
+                isImportant: colored.contains(where: \.isImportant), isDark: context.dark,
+                alwaysApplies: context.anyWidth && !context.light)
         }
     }
 
@@ -375,6 +390,8 @@ struct ReaderHTMLStyles {
         default: return false
         }
     }
+
+    static let valuesWithoutPaint: Set<String> = ["none", "transparent", "inherit", "initial", "unset"]
 
     private static let attributesKeptVerbatim: Set<Substring> = [
         "class", "id", "bgcolor", "color", "width", "height", "align", "valign", "role", "dir", "lang", "href",

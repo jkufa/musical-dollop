@@ -30,7 +30,7 @@ struct BodyColorTests {
         let app = try await BodyWindow(
             importing: "<html><body bgcolor='#20354a' text='white'>\(Self.directions)</body></html>", dark: dark)
         defer { app.close() }
-        let lines = try await app.frames("p, a")
+        let lines = try await app.lines()
         try #require(lines.count == 3)
         try await app.wait {
             let image = try app.image()
@@ -76,14 +76,18 @@ struct BodyColorTests {
             testDescription: "dark design that leaves the page alone",
             markup: "<style>@media (prefers-color-scheme:dark){.card{background:#111}}</style>"
                 + "<body bgcolor='#ffffff'>Map</body>",
-            dark: true, background: clear, text: white),
+            dark: true, background: white, text: black),
+        Letter(
+            testDescription: "text color from a stylesheet",
+            markup: "<style>body{color:#fc0}</style><body bgcolor='#000000'>Map</body>",
+            background: black, text: "rgb(255, 204, 0)"),
     ])
     func theSendersCSSWins(letter: Letter) async throws { try await expectColors(of: letter) }
 
     @Test(arguments: [
         Letter(
             testDescription: "no text color", markup: "<body bgcolor='Navy'>Map</body>",
-            background: "rgb(0, 0, 128)", text: black),
+            background: "rgb(0, 0, 128)", text: white),
         Letter(
             testDescription: "no page color", markup: "<body text='#704411'>Map</body>", background: clear,
             text: "rgb(112, 68, 17)"),
@@ -106,6 +110,128 @@ struct BodyColorTests {
             of: Letter(
                 testDescription: unsupported, markup: "<body bgcolor='\(unsupported)' text='white'>Map</body>",
                 background: Self.clear, text: Self.black))
+    }
+
+    struct Page: CustomTestStringConvertible, Sendable {
+        let testDescription: String
+        let markup: String
+
+        init(_ testDescription: String, _ markup: String) {
+            self.testDescription = testDescription
+            self.markup = markup
+        }
+    }
+
+    private nonisolated static let route = """
+        <div style='padding:16px'><p style='margin:0'>Meet outside the bakery at nine.</p>\
+        <a href='https://example.org/tour'>Details of the route</a></div>
+        """
+    private nonisolated static let card = "<tr><td>Bring a paper map.</td></tr></table>"
+
+    private nonisolated static func darkDesign(_ rules: String, _ body: String) -> String {
+        "<style>@media (prefers-color-scheme:dark){\(rules)}</style>\(body)"
+    }
+
+    @Test(
+        arguments: [
+            Page("plain mail", route),
+            Page("dark page", "<body bgcolor='#000000'>\(route)</body>"),
+            Page(
+                "dark page around a white card",
+                "<body bgcolor='#333333'><table bgcolor='#ffffff'>\(card)<p style='color:#ccc'>North Pier</p></body>"),
+            Page(
+                "dark page above a white card", "<body bgcolor='#333333'>\(route)<table bgcolor='#fff'>\(card)</body>"),
+            Page(
+                "dark page above a white card from a stylesheet",
+                "<style>.card{background:#fff}</style><body bgcolor='#000'>\(route)<table class='card'>\(card)</body>"),
+            Page("dark page above a dark card", "<body bgcolor='#000'>\(route)<table bgcolor='#222'>\(card)</body>"),
+        ], [false, true])
+    func aPageColorWithoutATextColorKeepsWordsLegible(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    @Test(
+        arguments: [
+            Page("white text alone", "<body text='white'>\(route)</body>"),
+            Page(
+                "white text without its picture",
+                "<body text='white' style='background:#000 url(https://example.org/night.png)'>\(route)</body>"),
+            Page("white text on a navy table", "<body text='white'><table bgcolor='navy'>\(card)</body>"),
+            Page(
+                "white text on a page that CSS turns white",
+                "<body bgcolor='#000000' text='white' style='background:#fff'>\(route)</body>"),
+        ], [false, true])
+    func aTextColorWithoutItsBackgroundKeepsWordsLegible(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    private nonisolated static let whitePage = "<body bgcolor='white' text='black'>"
+    private nonisolated static let footer = "<div class='footer'>North Pier</div></body>"
+
+    @Test(
+        arguments: [
+            Page(
+                "dark footer",
+                darkDesign(
+                    ".footer{background:#111;color:#fff}",
+                    "\(whitePage)<div style='background:white'>\(route)</div>\(footer)")),
+            Page(
+                "dark footer without a page text color",
+                darkDesign(
+                    ".footer{background:#111} .footer b{color:#eee}",
+                    "<body bgcolor='white'><div style='background:white'>\(route)</div>\(footer)")),
+            Page(
+                "dark footer without a text color",
+                darkDesign(".footer{background:#111}", "\(whitePage)<p style='color:#222'>Hello</p>\(route)\(footer)")),
+            Page(
+                "dark footer in a narrow window",
+                "<style>@media (prefers-color-scheme:dark) and (max-width:300px){.footer{background:#111}}</style>"
+                    + darkDesign(".map{background:#111}", "\(whitePage)\(route)\(footer)")),
+            Page(
+                "light words for a dark page",
+                darkDesign(".footer{background:#111} p{color:#eee}", "\(whitePage)\(route)\(footer)")),
+            Page(
+                "dark page",
+                darkDesign("body{background:#142138;color:#fff}", "\(whitePage)\(route)\(footer)")),
+            Page(
+                "dark page from a class",
+                darkDesign(
+                    ".mail{background:#142138}", "<body class='mail' bgcolor='white' text='black'>\(route)\(footer)")),
+        ], [false, true])
+    func aDarkDesignKeepsWordsLegible(page: Page, dark: Bool) async throws {
+        try await expectLegibleWords(in: page, dark: dark)
+    }
+
+    @Test func namedColorsMatchWebKit() async throws {
+        let app = try await BodyWindow(importing: "<p>Map</p>")
+        defer { app.close() }
+        let names = ReaderHTMLColor.names.keys.sorted()
+        let painted = try await app.evaluate(
+            """
+            (() => {
+              const pen = document.createElement('canvas').getContext('2d');
+              return '\(names.joined(separator: " "))'.split(' ').map(name => {
+                pen.fillStyle = '#010203';
+                pen.fillStyle = name;
+                return parseInt(pen.fillStyle.slice(1), 16);
+              }).join(' ');
+            })()
+            """)
+        #expect(painted.split(separator: " ").map { Int($0) } == names.map { ReaderHTMLColor.names[$0] })
+    }
+
+    private func expectLegibleWords(in page: Page, dark: Bool) async throws {
+        let app = try await BodyWindow(cached: page.markup, dark: dark)
+        defer { app.close() }
+        let lines = try await app.lines()
+        try #require(!lines.isEmpty)
+        var contrasts: [Double] = []
+        for _ in 0..<40 where contrasts.isEmpty || contrasts.contains(where: { $0 < 4.5 }) {
+            try await Task.sleep(for: .milliseconds(25))
+            let image = try app.image()
+            contrasts = lines.map(image.textContrast)
+        }
+        #expect(contrasts.allSatisfy { $0 >= 4.5 })
     }
 
     private func expectColors(of letter: Letter) async throws {
@@ -147,8 +273,7 @@ private final class BodyWindow {
     private let host: NSHostingView<AnyView>
     private let web: MessageWebView
 
-    init(importing markup: String, dark: Bool = false) async throws {
-        _ = NSApplication.shared
+    convenience init(importing markup: String, dark: Bool = false) async throws {
         let raw = """
             From: Walks <walks@example.org>
             Subject: Directions
@@ -157,7 +282,19 @@ private final class BodyWindow {
             \(markup)
             """
         let message = RemoteMessage(id: "directions", raw: Data(raw.utf8), unread: false)
-        let thread = try #require(WireMail.threads([message], account: "reader@example.org").first)
+        try await self.init(#require(WireMail.threads([message], account: "reader@example.org").first), dark: dark)
+    }
+
+    convenience init(cached markup: String, dark: Bool) async throws {
+        let message = MailMessage(
+            id: 1, sender: "Walks", address: "walks@example.org", timestamp: "", body: .html(markup),
+            bodyText: "Directions")
+        try await self.init(
+            MailThread(id: 1, subject: "Directions", preview: "", unread: false, latest: message), dark: dark)
+    }
+
+    private init(_ thread: MailThread, dark: Bool) async throws {
+        _ = NSApplication.shared
         host = NSHostingView(rootView: AnyView(ThreadReader(thread: thread, reading: false, replying: false)))
         host.sizingOptions = []
         window = NSWindow(
@@ -203,15 +340,21 @@ private final class BodyWindow {
         try await evaluate("getComputedStyle(document.querySelector('\(selector)')).\(property)")
     }
 
-    func frames(_ selector: String) async throws -> [CGRect] {
+    func lines() async throws -> [CGRect] {
         let boxes = try await evaluate(
             """
-            [...document.querySelectorAll('\(selector)')].map(element => {
-              const range = new Range();
-              range.selectNodeContents(element);
-              const {x, y, width, height} = range.getBoundingClientRect();
-              return [x, y, width, height].join();
-            }).join(';')
+            (() => {
+              const words = document.createTreeWalker(document.querySelector('delight-html'), NodeFilter.SHOW_TEXT);
+              const boxes = [];
+              while (words.nextNode()) {
+                if (words.currentNode.parentElement.closest('style') || !words.currentNode.data.trim()) continue;
+                const range = new Range();
+                range.selectNodeContents(words.currentNode);
+                const {x, y, width, height} = range.getBoundingClientRect();
+                boxes.push([x, y, width, height].join());
+              }
+              return boxes.join(';');
+            })()
             """)
         return boxes.split(separator: ";").compactMap { box in
             let sides = box.split(separator: ",").compactMap { Double($0) }
