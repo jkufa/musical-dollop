@@ -96,19 +96,45 @@ nonisolated struct ReaderInput: Equatable {
               top: y ? top : -Infinity, bottom: y ? top + element.clientHeight : Infinity
             };
           };
-          const fragments = element => {
-            const boxes = [...element.getClientRects()];
+          // Lines make no room for the vertical padding of inline text, so it can reach over the text above and below.
+          // Find the padding on each side that the sender left unpainted.
+          const emptyPadding = element => {
+            const style = getComputedStyle(element);
+            if (style.display !== 'inline' || element.localName === 'img') return;
+            const isClear = color => /^rgba.*, 0\\)$/.test(color);
+            const hasBorder = side =>
+              parseFloat(style[`border${side}Width`]) > 0 && !isClear(style[`border${side}Color`]);
+            // WebKit rounds lengths down to 1/64 of a pixel.
+            const [top, bottom] = ['Top', 'Bottom'].map(side => hasBorder(side) ? 0 :
+              Math.floor(64 * (parseFloat(style[`padding${side}`]) + parseFloat(style[`border${side}Width`]))) / 64);
+            if (!top && !bottom) return;
+            const isPainted = !isClear(style.backgroundColor) || style.backgroundImage !== 'none' ||
+              hasBorder('Left') || hasBorder('Right');
+            return isPainted ? undefined : {top, bottom};
+          };
+          const trimmed = (element, boxes) => {
+            const padding = boxes.length ? emptyPadding(element) : undefined;
+            return !padding ? boxes : boxes.map(box => ({
+              left: box.left, right: box.right, top: box.top + padding.top, bottom: box.bottom - padding.bottom,
+              padded: box
+            }));
+          };
+          const fragments = (element, trims) => {
+            const all = [...element.getClientRects()];
+            const boxes = trims ? trimmed(element, all) : all;
             if (!element.childElementCount) return boxes;
             const area = crop(element);
             if (area?.both) return boxes;
-            const children = [...element.children].flatMap(fragments);
-            return boxes.concat(area ? children.map(child => intersection(child, area)) : children);
+            const children = [...element.children].flatMap(child => fragments(child, trims));
+            return boxes.concat(!area ? children : children.map(child => ({
+              ...intersection(child, area), padded: child.padded && intersection(child.padded, area)
+            })));
           };
+          const isInline = link => getComputedStyle(link).display === 'inline';
+          const hasArea = box => box.right > box.left && box.bottom > box.top;
           // Bound the shapes to draw. A link with more separate pieces gets one ring around all of them.
-          const boxesOf = link => {
-            const inline = getComputedStyle(link).display === 'inline';
-            const all = (inline ? fragments(link) : [...link.getClientRects()])
-              .filter(box => box.right > box.left && box.bottom > box.top);
+          const merged = pieces => {
+            const all = pieces.filter(hasArea);
             const boxes = [];
             for (const box of all) {
               if (!boxes.some(outer => contains(outer, box))) boxes.push(box);
@@ -116,6 +142,7 @@ nonisolated struct ReaderInput: Equatable {
             }
             return boxes;
           };
+          const boxesOf = link => merged(isInline(link) ? fragments(link, false) : [...link.getClientRects()]);
           const paintedArea = link => {
             let area = {left: 0, top: 0, right: innerWidth, bottom: innerHeight};
             for (let parent = link.parentElement; parent !== document.body; parent = parent.parentElement) {
@@ -124,40 +151,52 @@ nonisolated struct ReaderInput: Equatable {
             }
             return area;
           };
+          // Keep the ring beside the text, or around the padding if nothing else shows.
+          const ringOf = link => {
+            const area = paintedArea(link);
+            const pieces = isInline(link) ? fragments(link, true) : [];
+            const boxes = merged(pieces);
+            if (!boxes.some(box => box.top < area.bottom && box.bottom > area.top)) {
+              return {area, boxes: boxesOf(link), isTrimmed: false};
+            }
+            const isTrimmed = pieces.some(({padded}) =>
+              padded && hasArea(padded) && !boxes.some(box => contains(box, padded)));
+            return {area, boxes, isTrimmed};
+          };
           document.addEventListener('focusin', event => {
             if (!event.target.matches('a[href]')) return;
-            const boxes = boxesOf(event.target);
+            const {area, boxes} = ringOf(event.target);
             if (!boxes.length) return;
-            const visible = intersection(boxes.reduce(union), paintedArea(event.target));
+            const visible = intersection(boxes.reduce(union), area);
             if (visible.bottom <= visible.top) return;
             const top = visible.top - \(LinkRing.margin), bottom = visible.bottom + \(LinkRing.margin);
             send({reveal: top, extent: Math.ceil(bottom - top)});
           });
           // WebKit can’t paint a focus ring past the edge of the message or a scrolling table.
-          // When it would lose a side, hide that ring and have LinkRing draw all of it.
+          // It also follows empty padding across nearby text. Hide that ring and have LinkRing draw all of it.
           let ringed, sentRing = '[[],0]';
           const updateRing = () => {
             const active = document.activeElement;
             const shown = active?.matches('a[href]:focus-visible') && active.tabIndex >= 0 &&
               active.checkVisibility({visibilityProperty: true, opacityProperty: true});
             const link = shown ? active : undefined;
-            const area = link && paintedArea(link);
-            const boxes = link ? boxesOf(link) : [];
+            const {area, boxes, isTrimmed} = link ? ringOf(link) : {boxes: []};
             const reach = \(LinkRing.reach);
-            const clipped = boxes.some(box =>
+            const isReplaced = isTrimmed || boxes.some(box =>
               box.left - reach < area.left || box.right + reach > area.right ||
               box.top - reach < area.top || box.bottom + reach > area.bottom);
-            const next = clipped ? link : undefined;
+            const next = isReplaced ? link : undefined;
             if (next !== ringed) {
               ringed?.removeAttribute('data-ring');
               next?.setAttribute('data-ring', '');
               ringed = next;
             }
-            const ring = !clipped ? [] : boxes.map(box => {
+            const ring = !isReplaced ? [] : boxes.map(box => {
               const {left, top, right, bottom} = intersection(box, area);
               return [left, top, right - left, bottom - top];
             }).filter(([, , width, height]) => width > 0 && height > 0);
-            const radius = clipped ? parseFloat(getComputedStyle(link).borderTopLeftRadius) : 0;
+            const isRounded = isReplaced && !emptyPadding(link);
+            const radius = isRounded ? parseFloat(getComputedStyle(link).borderTopLeftRadius) : 0;
             const layout = JSON.stringify([ring, radius]);
             if (layout !== sentRing) send({ring, radius});
             sentRing = layout;

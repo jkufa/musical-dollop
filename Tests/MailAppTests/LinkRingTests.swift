@@ -125,7 +125,10 @@ extension HotkeyTests {
         .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
         arguments: [
             EdgeLink("image", EdgeLink.link(text: "<img src='\(pixel)' width='120' height='90'>")),
-            EdgeLink("padded", EdgeLink.link("padding:16px 20px")),
+            EdgeLink("padded image", EdgeLink.link(text: "<img src='\(pixel)' height='90' style='padding:12px'>")),
+            EdgeLink("button", EdgeLink.link("display:inline-block; padding:16px 20px; border-radius:8px")),
+            EdgeLink("filled", EdgeLink.link("padding:16px 20px; background:#ddd")),
+            EdgeLink("bordered", EdgeLink.link("padding:16px 20px; border:1px solid #999")),
         ])
     func aTallLinkIsRevealedAndRingedInFull(link: EdgeLink) async throws {
         let app = try TestWindow.showing(
@@ -149,15 +152,87 @@ extension HotkeyTests {
         try await app.until { app.showsWholeRing(around: [shown], in: body) }
     }
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled }, arguments: [false, true])
-    func tabRevealsTheVisiblePartOfAPaddedLink(backward: Bool) async throws {
+    private nonisolated static let padded = EdgeLink.link("padding:20px 0")
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: [
+            EdgeLink("above a paragraph", "\(padded)<p>By the window</p>"),
+            EdgeLink("between paragraphs", EdgeLink.between(padded)),
+            EdgeLink("in a sentence", "<p>Before the opening<br>See the \(padded) by noon<br>Then hang the map</p>"),
+            EdgeLink(
+                "wrapped",
+                EdgeLink.between(
+                    "<div style='width:110px'>\(EdgeLink.link("padding:20px 0", text: "Open the contact sheet"))</div>")
+            ),
+            EdgeLink(
+                "padded words",
+                EdgeLink.between(EdgeLink.link(text: "<span style='padding:20px 0'>Contact sheet</span>"))),
+            EdgeLink("fractional", EdgeLink.between(EdgeLink.link("padding:1.37em 0", text: "Contact <b>sheet</b>"))),
+            EdgeLink("wide", EdgeLink.between(EdgeLink.link("padding:20px 30px; border-radius:20px"))),
+            EdgeLink(
+                "transparent border", EdgeLink.between(EdgeLink.link("border:solid transparent; border-width:20px 0"))),
+            EdgeLink("huge", EdgeLink.between(EdgeLink.link("padding:800px 0"))),
+            EdgeLink("table", "<table><tr><td>\(EdgeLink.between(padded))</td></tr></table>"),
+            EdgeLink(
+                "nested table",
+                "<table><tr><td><table><tr><td>Proofs</td></tr><tr><td>\(padded)</td></tr></table>Map</td></tr></table>"
+            ),
+            EdgeLink(
+                "image", EdgeLink.between(EdgeLink.link("padding:60px 0", text: "<img src='\(pixel)' height='40'>"))),
+        ], [false, true])
+    func theRingLeavesTheTextAroundAPaddedLinkClear(link: EdgeLink, backward: Bool) async throws {
+        let app = try TestWindow.showing(
+            "<p>\(EdgeLink.link(text: "First"))</p>\(link.markup)<p>\(EdgeLink.link(text: "Last"))</p>")
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let before = try await body.page()
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink(backward ? "Last" : "First", in: body)
+        let start = try await body.page().focused
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForNextLink(after: start, in: body)
+
+        let text = try await body.textAroundPadding()
+        try await app.until { app.showsWholeRing(around: text.link, in: body) }
+        let ring = try #require(body.ring)
+        let shown = text.link.reduce(CGRect.null) { $0.union($1) }
+        #expect(ring.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
+        #expect(!text.nearby.isEmpty)
+        #expect(try text.nearby.allSatisfy { try !ring.paints(over: $0) })
+        #expect(text.isPaddingUnderPointer)
+        #expect(try await body.page().layout == before.layout)
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func aLinkShowingOnlyItsPaddingKeepsItsRing() async throws {
+        let app = try TestWindow.showing(
+            """
+            <p>Proofs</p><div style="height:24px; overflow:clip"><br><br>\(EdgeLink.link("padding:40px 0"))</div>
+            <p>By the window</p>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        try await app.until { body.ring != nil }
+        let ring = try #require(body.ring)
+        let height = ring.frame.height - 2 * LinkRing.margin
+        #expect(height > 8 && height < 24)
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: ["", "; background:#ddd"], [false, true])
+    func tabRevealsTheVisiblePartOfAPaddedLink(fill: String, backward: Bool) async throws {
         let space = String(repeating: "<p>Check the blue paper.</p>", count: 40)
         let app = try TestWindow.showing(
             """
             \(EdgeLink.link(text: "First"))
             \(space)
             <div style="height:24px;overflow:clip">
-              <a href="https://example.org"><span style="padding:800px 0">Read</span></a>
+              <a href="https://example.org"><span style="padding:800px 0\(fill)">Read</span></a>
             </div>
             \(space)
             \(EdgeLink.link(text: "Last"))
@@ -170,12 +245,19 @@ extension HotkeyTests {
         try app.pressTab(backward: backward, in: body)
         try await app.waitForLink("Read", in: body)
         let ring = try #require(body.ring)
-        #expect(ring.frame.height == 24 + 2 * LinkRing.margin)
+        guard fill.isEmpty else {
+            #expect(ring.frame.height == 24 + 2 * LinkRing.margin)
+            return
+        }
+        let shown = try await body.textAroundPadding().link.reduce(CGRect.null) { $0.union($1) }
+        #expect(ring.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
     }
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
-    func aVeryLongLinkDrawsItsRingQuickly() async throws {
-        let lines = String(repeating: "Check the blue paper<br>", count: 3_000)
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: ["Check the blue paper<br>", "<span style='padding:20px 0'>Check the blue paper</span><br>"])
+    func aVeryLongLinkDrawsItsRingQuickly(line: String) async throws {
+        let lines = String(repeating: line, count: 3_000)
         let app = try TestWindow.showing("<p>Proofs</p>\(EdgeLink.link("border-radius:6px", text: lines))")
         defer { app.close() }
         let body = try await app.loadedBody()
@@ -189,6 +271,10 @@ extension HotkeyTests {
         let image = try #require(ring.bitmapImageRepForCachingDisplay(in: area))
         let drawing = ContinuousClock().measure { ring.cacheDisplay(in: area, to: image) }
         #expect(drawing < .milliseconds(500))
+        let update = try await body.callAsyncJavaScript(
+            "const start = performance.now(); window.updateRing(); return performance.now() - start",
+            contentWorld: .defaultClient)
+        #expect(try #require(update as? Double) < 250)
     }
 
     private nonisolated static let horizontal = "height:24px; overflow:clip visible; margin-bottom:84px"
@@ -636,6 +722,12 @@ private struct RenderedPage: Equatable {
     let focused: [CGRect]
 }
 
+private struct PaddedText {
+    let link: [CGRect]
+    let nearby: [CGRect]
+    let isPaddingUnderPointer: Bool
+}
+
 extension MessageWebView {
     var ring: LinkRing? {
         subviews.lazy.compactMap { $0 as? LinkRing }.first { !$0.isHidden }
@@ -669,6 +761,51 @@ extension MessageWebView {
 }
 
 extension MessageWebView {
+    fileprivate func textAroundPadding() async throws -> PaddedText {
+        let result = try await callAsyncJavaScript(
+            """
+            const sides = box => [box.x, box.y, box.width, box.height];
+            const link = document.activeElement, parts = [link, ...link.querySelectorAll('*')];
+            const boxes = () => parts.flatMap(part => [...part.getClientRects()])
+              .filter(box => box.width && box.height);
+            const area = link.closest('delight-table')?.getBoundingClientRect() ?? {bottom: innerHeight};
+            const lowest = boxes().sort((a, b) => b.bottom - a.bottom)[0];
+            const edge = Math.min(lowest.bottom, area.bottom) - 1;
+            const middle = lowest.left + lowest.width / 2;
+            const hit = document.elementsFromPoint(middle, edge).some(hit => link.contains(hit));
+            const styles = parts.map(part => part.getAttribute('style'));
+            for (const part of parts.filter(part => part.localName !== 'img')) {
+              part.style.setProperty('padding-block', '0', 'important');
+              part.style.setProperty('border-block', 'none', 'important');
+            }
+            const bare = boxes().map(sides);
+            parts.forEach((part, i) => {
+              if (styles[i] === null) part.removeAttribute('style'); else part.setAttribute('style', styles[i]);
+            });
+            const nearby = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode()) {
+              if (link.contains(texts.currentNode) || !texts.currentNode.data.trim()) continue;
+              const range = new Range();
+              range.selectNodeContents(texts.currentNode);
+              nearby.push(...[...range.getClientRects()].map(sides));
+            }
+            return {link: bare, nearby, hit};
+            """, contentWorld: .defaultClient)
+        let values = try #require(result as? [String: Any])
+        func boxes(_ key: String) throws -> [CGRect] {
+            try #require(values[key] as? [[Double]]).map { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
+        }
+        let link = try boxes("link").sorted { ($0.minY, -$0.width) < ($1.minY, -$1.width) }
+            .reduce(into: [CGRect]()) { pieces, box in
+                if !pieces.contains(where: { $0.insetBy(dx: -0.1, dy: -0.1).contains(box) }) { pieces.append(box) }
+            }
+        let onOtherLines = try boxes("nearby").filter { text in
+            link.allSatisfy { $0.minY >= text.maxY || $0.maxY <= text.minY }
+        }
+        return PaddedText(
+            link: link, nearby: onOtherLines, isPaddingUnderPointer: try #require(values["hit"] as? Bool))
+    }
+
     func showsWholeLabel(of name: String) async throws -> Bool {
         let link = try await label(name)
         let area = link.box.insetBy(dx: -8, dy: -8).intersection(bounds).integral
@@ -739,6 +876,21 @@ private struct Snapshot {
     }
 }
 
+extension LinkRing {
+    fileprivate func paints(over text: CGRect) throws -> Bool {
+        let image = try #require(bitmapImageRepForCachingDisplay(in: bounds))
+        cacheDisplay(in: bounds, to: image)
+        let scale = CGFloat(image.pixelsWide) / bounds.width
+        let area = text.offsetBy(dx: -frame.minX, dy: -frame.minY).intersection(bounds)
+        guard !area.isNull else { return false }
+        return (Int(area.minX * scale)..<Int(area.maxX * scale)).contains { column in
+            (Int(area.minY * scale)..<Int(area.maxY * scale)).contains { row in
+                (image.colorAt(x: column, y: row)?.alphaComponent ?? 0) > 0.05
+            }
+        }
+    }
+}
+
 extension TestWindow {
     fileprivate func showsWholeRing(around boxes: [CGRect], in body: MessageWebView) -> Bool {
         guard let first = boxes.first, let last = boxes.last, let rendering = Rendering(host) else { return false }
@@ -781,6 +933,14 @@ extension TestWindow {
 
     fileprivate func waitForNoLink(in body: MessageWebView) async throws {
         try await waitForFocus(false, in: body)
+    }
+
+    fileprivate func waitForNextLink(after link: [CGRect], in body: MessageWebView) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try await [link, []].contains(body.page().focused) {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
     private func waitForFocus(_ focused: Bool, in body: MessageWebView) async throws {
