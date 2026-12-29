@@ -136,6 +136,54 @@ final class MessageWebView: WKWebView {
               return clip;
             }
             const isVisible = element => element.checkVisibility({visibilityProperty: true, opacityProperty: true});
+            // Fixed edges always hide what is past them. A visible scroll view can bring the rest of its contents in.
+            const reaches = new Map([[document.body, {x: [-Infinity, Infinity], y: [-Infinity, Infinity]}]]);
+            function reachFor(parent) {
+              if (reaches.has(parent)) return reaches.get(parent);
+              let reach = reachFor(parent.parentElement);
+              const {display, overflowX, overflowY} = getComputedStyle(parent);
+              if (display !== 'inline' && display !== 'contents' && overflowX + overflowY !== 'visiblevisible') {
+                const box = parent.getBoundingClientRect();
+                const along = (overflow, start, size, length, [from, to]) => {
+                  if (overflow === 'visible') return [from, to];
+                  const shown = [Math.max(from, start), Math.min(to, start + size)];
+                  return !clipsAxis(overflow) && length > size && shown[0] < shown[1] ? [-Infinity, Infinity] : shown;
+                };
+                reach = {
+                  x: along(overflowX, box.left + parent.clientLeft, parent.clientWidth, parent.scrollWidth, reach.x),
+                  y: along(overflowY, box.top + parent.clientTop, parent.clientHeight, parent.scrollHeight, reach.y)
+                };
+              }
+              reaches.set(parent, reach);
+              return reach;
+            }
+            // Find out whether any text, image or paint in a link can show, so Tab never stops at empty padding.
+            // Return nothing for a link that has none of these.
+            function showsLabel(link) {
+              const parts = document.createTreeWalker(link, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+              const range = new Range();
+              let part, shows, textParent, hasVisibleText;
+              // Leave the link itself for last, because its first words usually settle this.
+              do {
+                part = parts.nextNode() ?? link;
+                const isText = part.nodeType === Node.TEXT_NODE;
+                if (isText && part.parentElement !== textParent) {
+                  textParent = part.parentElement;
+                  hasVisibleText = isVisible(textParent);
+                }
+                const counts = isText ? hasVisibleText && part.data.trim() : part.localName !== 'br' && isVisible(part);
+                if (!counts) continue;
+                if (isText) range.selectNodeContents(part);
+                const {x, y} = reachFor(part.parentElement);
+                for (const box of isText ? range.getClientRects() : window.paintedBoxes(part)) {
+                  if (box.right <= box.left || box.bottom <= box.top) continue;
+                  shows = Math.max(box.left, x[0]) < Math.min(box.right, x[1]) &&
+                    Math.max(box.top, y[0]) < Math.min(box.bottom, y[1]);
+                  if (shows) return true;
+                }
+              } while (part !== link);
+              return shows;
+            }
             // WebKit skips a box that clips one axis when a repaint or click misses the box itself. Focusing a link
             // outside the box would erase its text. A transparent outline extends the area WebKit checks.
             const spills = new Map();
@@ -198,7 +246,7 @@ final class MessageWebView: WKWebView {
             const visible = links.map(link => {
               if (!isVisible(link)) return false;
               const clip = clipFor(link.parentElement);
-              const shown = [...link.getClientRects()].some(box =>
+              const shown = showsLabel(link) ?? [...link.getClientRects()].some(box =>
                 Math.max(box.left, clip.left) < Math.min(box.right, clip.right) &&
                 Math.max(box.top, clip.top) < Math.min(box.bottom, clip.bottom));
               if (shown && clip.boxes.length) extendBoxes(link, clip);

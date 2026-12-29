@@ -129,6 +129,10 @@ extension HotkeyTests {
             EdgeLink("button", EdgeLink.link("display:inline-block; padding:16px 20px; border-radius:8px")),
             EdgeLink("filled", EdgeLink.link("padding:16px 20px; background:#ddd")),
             EdgeLink("bordered", EdgeLink.link("padding:16px 20px; border:1px solid #999")),
+            EdgeLink("filled padding", EdgeLink.link("padding:16px 20px; background:#ddd padding-box")),
+            EdgeLink(
+                "filled under a gradient",
+                EdgeLink.link("padding:16px 20px; background:linear-gradient(#ccc, rgba(9,9,9,.2)) content-box, #ddd")),
         ])
     func aTallLinkIsRevealedAndRingedInFull(link: EdgeLink) async throws {
         let app = try TestWindow.showing(
@@ -172,6 +176,16 @@ extension HotkeyTests {
             EdgeLink("wide", EdgeLink.between(EdgeLink.link("padding:20px 30px; border-radius:20px"))),
             EdgeLink(
                 "transparent border", EdgeLink.between(EdgeLink.link("border:solid transparent; border-width:20px 0"))),
+            EdgeLink("filled text", EdgeLink.between(EdgeLink.link("background:#ddd content-box; padding:20px 0"))),
+            EdgeLink(
+                "gradient behind the text",
+                EdgeLink.between(
+                    EdgeLink.link(
+                        "background:linear-gradient(#ddd, rgba(9,9,9,.2)) content-box, transparent; padding:20px 0"))),
+            EdgeLink(
+                "fill inside a clear border",
+                EdgeLink.between(
+                    EdgeLink.link("background:#ddd padding-box; border:solid transparent; border-width:20px 0"))),
             EdgeLink("huge", EdgeLink.between(EdgeLink.link("padding:800px 0"))),
             EdgeLink("table", "<table><tr><td>\(EdgeLink.between(padded))</td></tr></table>"),
             EdgeLink(
@@ -205,21 +219,145 @@ extension HotkeyTests {
         #expect(try await body.page().layout == before.layout)
     }
 
-    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
-    func aLinkShowingOnlyItsPaddingKeepsItsRing() async throws {
+    private nonisolated static func boxed(_ style: String, _ markup: String) -> String {
+        "<div class='box' style='height:24px; overflow:clip; \(style)'>\(markup)</div>"
+    }
+
+    private nonisolated static func below(_ link: String) -> String { boxed("", "<br><br>\(link)") }
+
+    private nonisolated static let spacer = "<span style='display:inline-block; width:120px'></span>"
+
+    private nonisolated static func table(_ link: String) -> String {
+        "<table width='1600'><tr><td>\(link)</td></tr></table>"
+    }
+
+    private nonisolated static let blankLinks = [
+        EdgeLink("below", below(EdgeLink.link("padding:40px 0"))),
+        EdgeLink("below a hidden edge", below(EdgeLink.link("padding:40px 0")).replacing("clip", with: "hidden")),
+        EdgeLink(
+            "below a line cut off at the side",
+            boxed("width:80px; white-space:nowrap", spacer + EdgeLink.link("padding:24px 0", text: "First<br>Second"))),
+        EdgeLink("past the side", boxed("width:80px; white-space:nowrap", EdgeLink.link("padding-left:90px"))),
+        EdgeLink("block padding", boxed("", EdgeLink.link("display:block; padding:40px 0"))),
+        EdgeLink("button without a fill", boxed("", EdgeLink.link("display:inline-block; padding:40px 12px"))),
+        EdgeLink("fill behind the text", below(EdgeLink.link("padding:40px 0; background:#ddd content-box"))),
+        EdgeLink("underline", below(EdgeLink.link("padding:40px 0; border-bottom:2px solid #999"))),
+        EdgeLink("padded words", below(EdgeLink.link(text: "<span style='padding:40px 0'>Contact sheet</span>"))),
+        EdgeLink("image", below(EdgeLink.link("padding:60px 0", text: "<img src='\(pixel)' width='20' height='20'>"))),
+        EdgeLink("hidden words", below(EdgeLink.link("padding:40px 0", text: "Map<i style='opacity:0'>Proofs</i>"))),
+        EdgeLink("table", boxed("", table(EdgeLink.link("display:block; padding:40px 0")))),
+        EdgeLink(
+            "cuts itself off",
+            "<div class='box'>\(EdgeLink.link("display:block; height:0; padding-top:24px; overflow:hidden"))</div>"),
+    ]
+
+    private nonisolated static let image = "<img src='\(pixel)' width='20' height='16' style='background:#999'>"
+
+    private nonisolated static let shownLinks = [
+        EdgeLink("text", boxed("", EdgeLink.link("padding:40px 0"))),
+        EdgeLink(
+            "second line",
+            boxed(
+                "width:80px; height:48px; white-space:nowrap", spacer + EdgeLink.link("padding:24px 0", text: "A<br>B"))
+        ),
+        EdgeLink("fill", below(EdgeLink.link("padding:40px 0; background:#bbb"))),
+        EdgeLink("filled words", below(EdgeLink.link(text: "<b style='padding:40px 0; background:#bbb'>Map</b>"))),
+        EdgeLink("gradient", below(EdgeLink.link("padding:40px 0; background:linear-gradient(#bbb,#999)"))),
+        EdgeLink("block fill", boxed("", EdgeLink.link("display:block; width:99px; padding:40px 0; background:#bbb"))),
+        EdgeLink("top border", below(EdgeLink.link("padding-top:30px; border-top:8px solid #999"))),
+        EdgeLink("image", boxed("", EdgeLink.link("padding:9px 0", text: "\(image)<br>Map"))),
+        EdgeLink("top of an image", boxed("", EdgeLink.link(text: image.replacing("16", with: "90")))),
+    ]
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: blankLinks.map { ($0, false) } + shownLinks.map { ($0, true) }, [false, true])
+    func tabStopsAtACutOffLinkOnlyIfSomethingShows(link: (EdgeLink, Bool), backward: Bool) async throws {
+        let (link, shows) = link
         let app = try TestWindow.showing(
             """
-            <p>Proofs</p><div style="height:24px; overflow:clip"><br><br>\(EdgeLink.link("padding:40px 0"))</div>
-            <p>By the window</p>
+            <p>\(EdgeLink.link(text: "First"))</p>
+            \(link.markup)
+            <p>\(EdgeLink.link(text: "Last"))</p>
             """)
+        defer { app.close() }
+        app.window.appearance = NSAppearance(named: .aqua)
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        let area = try await body.visibleArea(ofLink: 1)
+        #expect(area.width > 2 && area.height > 8)
+        #expect(try await body.isBlank(in: area) == !shows)
+        #expect(try await body.hitsLink(1, at: CGPoint(x: area.midX, y: area.midY)))
+
+        try await app.tabInto(body, backward: backward)
+        try await app.waitForLink(backward ? "Last" : "First", in: body)
+        let start = try await body.page().focused
+        try app.pressTab(backward: backward, in: body)
+        try await app.waitForNextLink(after: start, in: body)
+        #expect(try await body.focusedLink() == (shows ? 1 : backward ? 0 : 2))
+        try await app.until { body.ring != nil }
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func tabSkipsAScrollingTablePastAFixedEdge() async throws {
+        let app = try TestWindow.showing(
+            "\(Self.below(Self.table(EdgeLink.link("padding:40px 0", text: "Hidden"))))<p>\(EdgeLink.link())</p>")
         defer { app.close() }
         let body = try await app.loadedBody()
         try await app.until { body.canBecomeKeyView }
         try await app.tabInto(body)
-        try await app.until { body.ring != nil }
-        let ring = try #require(body.ring)
-        let height = ring.frame.height - 2 * LinkRing.margin
-        #expect(height > 8 && height < 24)
+        try await app.waitForLink("Contact sheet", in: body)
+    }
+
+    @Test(.enabled { await NSApplication.shared.isFullKeyboardAccessEnabled })
+    func theRingStaysWithPaddingWhileItsTextIsScrolledAway() async throws {
+        let app = try TestWindow.showing(
+            EdgeLink.between(
+                """
+                <div style="height:40px; overflow:hidden"><div class="box" style="height:40px; overflow:auto">
+                <br><br>\(EdgeLink.link("padding:40px 0"))<br><br><br></div></div>
+                """))
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body)
+        for (offset, showsText) in [(0, false), (36, true), (0, false)] {
+            _ = try await body.callAsyncJavaScript(
+                "document.querySelector('.box').scrollTop = offset", arguments: ["offset": offset],
+                contentWorld: .defaultClient)
+            body.findVisibleLink()
+            let shown =
+                try await showsText
+                ? body.textAroundPadding().link.reduce(CGRect.null) { $0.union($1) } : body.visibleArea(ofLink: 0)
+            #expect(shown.height > 8)
+            try await app.until { app.showsWholeRing(around: [shown], in: body) }
+            #expect(body.canBecomeKeyView)
+            #expect(body.ring?.frame == shown.insetBy(dx: -LinkRing.margin, dy: -LinkRing.margin).integral)
+        }
+    }
+
+    @Test(
+        .enabled { await NSApplication.shared.isFullKeyboardAccessEnabled },
+        arguments: ["visible", "hidden"], [false, true])
+    func tabRevealsThePaddedTextAcrossAWideTable(overflow: String, backward: Bool) async throws {
+        let app = try TestWindow.showing(
+            """
+            <div style="overflow:\(overflow)">
+            <table width="1600"><tr><td width="1200">\(String(repeating: "Check the blue paper.<br>", count: 120))</td>
+            <td>\(EdgeLink.link("padding:1200px 0"))</td></tr></table></div>
+            """)
+        defer { app.close() }
+        let body = try await app.loadedBody()
+        try await app.until { body.canBecomeKeyView }
+        try await app.tabInto(body, backward: backward)
+        let clip = try #require(body.enclosingScrollView?.contentView)
+        let blank = LinkRing.margin - LinkRing.reach
+        try await app.until {
+            body.ring.map { ring in
+                let painted = ring.bounds.insetBy(dx: blank, dy: blank)
+                return painted.height < 40 && clip.bounds.contains(clip.convert(painted, from: ring))
+            } == true
+        }
     }
 
     @Test(
@@ -825,7 +963,36 @@ extension MessageWebView {
     }
 
     fileprivate func isBlank(at name: String) async throws -> Bool {
-        let area = try await label(name).box.intersection(bounds)
+        try await isBlank(in: label(name).box.intersection(bounds))
+    }
+
+    fileprivate func focusedLink() async throws -> Int? {
+        try await callAsyncJavaScript(
+            "return [...document.links].indexOf(document.activeElement)", contentWorld: .defaultClient) as? Int
+    }
+
+    fileprivate func hitsLink(_ index: Int, at point: CGPoint) async throws -> Bool {
+        try await callAsyncJavaScript(
+            "return document.links[index].contains(document.elementFromPoint(x, y))",
+            arguments: ["index": index, "x": point.x, "y": point.y], contentWorld: .defaultClient) as? Bool == true
+    }
+
+    fileprivate func visibleArea(ofLink index: Int) async throws -> CGRect {
+        let result = try await callAsyncJavaScript(
+            """
+            const link = document.links[index], clip = link.closest('.box').getBoundingClientRect();
+            const boxes = [link, ...link.querySelectorAll('*')].flatMap(part => [...part.getClientRects()]);
+            return boxes.map(box => {
+              const left = Math.max(box.left, clip.left), top = Math.max(box.top, clip.top);
+              return [left, top, Math.min(box.right, clip.right) - left, Math.min(box.bottom, clip.bottom) - top];
+            }).filter(([, , width, height]) => width > 0 && height > 0);
+            """, arguments: ["index": index], contentWorld: .defaultClient)
+        return try #require(result as? [[Double]]).reduce(CGRect.null) { area, box in
+            area.union(CGRect(x: box[0], y: box[1], width: box[2], height: box[3]))
+        }
+    }
+
+    fileprivate func isBlank(in area: CGRect) async throws -> Bool {
         let whole = try await snapshot(bounds)
         let background = try #require(whole.color(at: CGPoint(x: bounds.maxX - 2, y: area.midY)))
         return !area.isEmpty && points(in: area).allSatisfy { whole.color(at: $0)?.differs(from: background) == false }
