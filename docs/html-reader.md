@@ -44,6 +44,16 @@ Give each expanded HTML message a focusable view immediately. A constant app-own
 
 Vertical scrolling over a body should move the conversation. Preserve horizontal movement where needed, keyboard activation, copy, reply anchoring and the user’s position as images arrive. Instantiate WebKit only for displayed HTML. Reuse unchanged documents, invalidate old content on selection changes and release handlers, observers and loads on teardown. A toast or draft edit should cause **zero document reloads**.
 
+### Leave room at the edges of a light page
+
+In a dark window, a light newsletter can have a visible edge right against its first letter.
+WebKit reports which edges need space along with the document height and reading landmarks.
+The native reader can extend a solid light background into the existing side insets, up to
+12 points on each side. Space above and below the page participates in layout so it stays
+clear of the header and image controls. The web view keeps its width and the background
+accepts no clicks. Leave the sender’s own margins, full-width backgrounds and dark designs
+intact. Hold the visible paragraph or the end of the message when the appearance changes.
+
 ## Use the sender’s dark design or none
 
 Many senders ship dark colors in a `prefers-color-scheme` media query. Delight applies them and never invents its own. Recoloring helps with mail that has no dark design, but clients that do it get reports of [lost button backgrounds](https://bugzilla.mozilla.org/show_bug.cgi?id=2092929) and [white text on white](https://bugzilla.mozilla.org/show_bug.cgi?id=1992554).

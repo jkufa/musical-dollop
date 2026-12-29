@@ -339,10 +339,11 @@ The body fits the reading column and scrolls with the rest of the conversation. 
 mail, Delight keeps supported formatting, tables, links and inline images from the sender’s
 HTML. Web links open in your default browser. Email links open your default mail app.
 
-The inbox and reader toolbars share one background color. When the sender sets no colors,
-the message blends into the reader in light and dark mode, even if it includes pictures.
-In dark mode, Delight also uses a sender’s dark version if it can show it in full.
-Other messages keep their light background.
+The inbox and reader toolbars share one background color. Messages without custom colors
+blend into the reader in both appearances. In Dark Mode, Delight uses the sender’s dark
+design when it can show it in full. Even a colored illustration can give a newsletter like
+**Field Notes** a light background. If the words reach the edge of the page, Delight extends
+that background into the margin so the text keeps its line breaks.
 
 Images included with the message can display offline. To fetch images from the web, choose
 **Load Remote Images** on that message. This contacts image hosts directly and can tell the
